@@ -2,10 +2,7 @@ import type {
   ListItemsResults,
   SearchCriteria,
 } from "../../common/SearchTypes";
-import {
-  ComparisonOperators,
-  LogicalOperators,
-} from "../../common/SearchTypes";
+import { ComparisonOperators } from "../../common/SearchTypes";
 import { runDbxRequest } from "./DBXRequest";
 import { createDbxRuntime } from "./DBXRuntime";
 import { DBX_TYPE_INFO_MAP } from "./DBXScenarioConfig";
@@ -114,8 +111,7 @@ const runFullTextSearch = async <T extends Record<any, any>>(
       {
         itemsPerPage: 10,
         criteria: {
-          logicalOperator: LogicalOperators.AND,
-          fieldCriteria: [
+          and: [
             {
               fieldName: "lastName",
               operator: ComparisonOperators.LIKE,
@@ -157,8 +153,7 @@ const runDbxIndexCollisionScenario = async () => {
     runtime,
     "Author",
     {
-      logicalOperator: LogicalOperators.AND,
-      fieldCriteria: [
+      and: [
         {
           fieldName: "lastName",
           operator: ComparisonOperators.EQUALS,
@@ -172,8 +167,7 @@ const runDbxIndexCollisionScenario = async () => {
     runtime,
     "Customer",
     {
-      logicalOperator: LogicalOperators.AND,
-      fieldCriteria: [
+      and: [
         {
           fieldName: "lastName",
           operator: ComparisonOperators.EQUALS,
@@ -187,8 +181,7 @@ const runDbxIndexCollisionScenario = async () => {
     runtime,
     "Author",
     {
-      logicalOperator: LogicalOperators.AND,
-      fieldCriteria: [
+      and: [
         {
           fieldName: "score",
           operator: ComparisonOperators.GREATER_THAN_OR_EQUAL,

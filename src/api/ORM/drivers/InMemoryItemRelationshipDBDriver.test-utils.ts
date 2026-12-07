@@ -1,8 +1,5 @@
 import { InMemoryItemRelationshipDBDriver } from "./InMemoryItemRelationshipDBDriver";
-import {
-  ComparisonOperators,
-  LogicalOperators,
-} from "../../../common/SearchTypes";
+import { ComparisonOperators } from "../../../common/SearchTypes";
 import type {
   BaseItemRelationshipInfo,
   ItemRelationshipInfo,
@@ -42,8 +39,7 @@ const runInMemoryRelationshipDriverScenario = async () => {
     itemsPerPage: 10,
     sortFields: [{ field: "toTypePrimaryFieldValue" }],
     criteria: {
-      logicalOperator: LogicalOperators.AND,
-      fieldCriteria: [
+      and: [
         {
           fieldName: "fromTypeName",
           operator: ComparisonOperators.EQUALS,
@@ -62,8 +58,7 @@ const runInMemoryRelationshipDriverScenario = async () => {
     itemsPerPage: 1,
     sortFields: [{ field: "toTypePrimaryFieldValue" }],
     criteria: {
-      logicalOperator: LogicalOperators.AND,
-      fieldCriteria: [
+      and: [
         {
           fieldName: "fromTypePrimaryFieldValue",
           operator: ComparisonOperators.EQUALS,
@@ -76,8 +71,7 @@ const runInMemoryRelationshipDriverScenario = async () => {
     itemsPerPage: 1,
     sortFields: [{ field: "toTypePrimaryFieldValue" }],
     criteria: {
-      logicalOperator: LogicalOperators.AND,
-      fieldCriteria: [
+      and: [
         {
           fieldName: "fromTypePrimaryFieldValue",
           operator: ComparisonOperators.EQUALS,
@@ -97,8 +91,7 @@ const runInMemoryRelationshipDriverScenario = async () => {
   const afterDelete = await driver.listItems({
     itemsPerPage: 10,
     criteria: {
-      logicalOperator: LogicalOperators.AND,
-      fieldCriteria: [
+      and: [
         {
           fieldName: "fromTypeFieldName",
           operator: ComparisonOperators.EQUALS,

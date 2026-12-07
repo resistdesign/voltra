@@ -1,7 +1,6 @@
 import {
   ComparisonOperators,
   type FieldCriterion,
-  LogicalOperators,
   type SearchCriteria,
 } from "../../common/SearchTypes";
 import type { TypeInfoMap } from "../../common/TypeParsing/TypeInfo";
@@ -143,8 +142,7 @@ const runSingleCriterionSearch = async (
   criterion: FieldCriterion,
 ): Promise<string[]> => {
   const criteria: SearchCriteria = {
-    logicalOperator: LogicalOperators.AND,
-    fieldCriteria: [criterion],
+    and: [criterion],
   };
   const result = await orm.list("Record", { itemsPerPage: 50, criteria }, [
     "id",
@@ -298,7 +296,8 @@ const runOperatorCoverageScenario = async () => {
 };
 
 let cachedScenarioPromise:
-  Promise<Awaited<ReturnType<typeof runOperatorCoverageScenario>>> | undefined;
+  | Promise<Awaited<ReturnType<typeof runOperatorCoverageScenario>>>
+  | undefined;
 
 const getScenario = async () => {
   if (!cachedScenarioPromise) {

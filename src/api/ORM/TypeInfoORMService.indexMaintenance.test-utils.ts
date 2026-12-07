@@ -7,10 +7,7 @@ import { InMemoryDataItemDBDriver } from "./drivers/InMemoryDataItemDBDriver";
 import { InMemoryItemRelationshipDBDriver } from "./drivers/InMemoryItemRelationshipDBDriver";
 import type { DataItemDBDriver } from "./drivers/common/Types";
 import { ItemRelationshipInfoIdentifyingKeys } from "../../common/ItemRelationshipInfoTypes";
-import {
-  ComparisonOperators,
-  LogicalOperators,
-} from "../../common/SearchTypes";
+import { ComparisonOperators } from "../../common/SearchTypes";
 import type {
   TypeInfoDataItem,
   TypeInfoMap,
@@ -252,8 +249,7 @@ const runIndexMaintenanceScenario = async () => {
   const staleListBeforeRepair = await ormV1.list("Book", {
     itemsPerPage: 10,
     criteria: {
-      logicalOperator: LogicalOperators.AND,
-      fieldCriteria: [
+      and: [
         {
           fieldName: "title",
           operator: ComparisonOperators.CONTAINS,
@@ -640,8 +636,7 @@ export const runSharedStructuredDocumentIdentityScenario = async () => {
   const listed = await orm.list("Book", {
     itemsPerPage: 10,
     criteria: {
-      logicalOperator: LogicalOperators.AND,
-      fieldCriteria: [
+      and: [
         { fieldName: "rating", operator: ComparisonOperators.EQUALS, value: 3 },
       ],
     },

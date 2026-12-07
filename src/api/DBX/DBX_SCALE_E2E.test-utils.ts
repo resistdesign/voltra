@@ -2,10 +2,7 @@ import type {
   ListItemsResults,
   SearchCriteria,
 } from "../../common/SearchTypes";
-import {
-  ComparisonOperators,
-  LogicalOperators,
-} from "../../common/SearchTypes";
+import { ComparisonOperators } from "../../common/SearchTypes";
 import {
   assertDbxPagingInvariants,
   assertDbxStableOrdering,
@@ -84,8 +81,7 @@ const buildScalePosts = (count: number): Array<Omit<Post, "id">> => {
 };
 
 const buildPublishedCriteria = (): SearchCriteria => ({
-  logicalOperator: LogicalOperators.AND,
-  fieldCriteria: [
+  and: [
     {
       fieldName: "status",
       operator: ComparisonOperators.EQUALS,
@@ -205,7 +201,9 @@ const runDbxScaleScenarioWithSize = async (datasetSize: number) => {
   const publishedSample = sampleEdges(publishedIds, 5);
 
   const pagingTranscript = paging.transcript;
-  const firstIdsByPage = pagingTranscript.idsByPage.map((ids) => ids[0] ?? null);
+  const firstIdsByPage = pagingTranscript.idsByPage.map(
+    (ids) => ids[0] ?? null,
+  );
   const lastIdsByPage = pagingTranscript.idsByPage.map(
     (ids) => ids[ids.length - 1] ?? null,
   );

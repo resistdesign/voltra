@@ -1,6 +1,5 @@
 import {
   ComparisonOperators,
-  LogicalOperators,
   type ListItemsResults,
 } from "../../common/SearchTypes";
 import { runDbxRequest } from "./DBXRequest";
@@ -189,8 +188,7 @@ const runFullTextSearch = async (
       {
         itemsPerPage: 10,
         criteria: {
-          logicalOperator: LogicalOperators.AND,
-          fieldCriteria: [
+          and: [
             {
               fieldName: indexField,
               operator,

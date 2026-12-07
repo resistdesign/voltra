@@ -4,16 +4,18 @@
 import {
   TypeInfo,
   TypeInfoDataItem,
-  TypeInfoField,
   TypeInfoMap,
 } from "./TypeParsing/TypeInfo";
 import {
   ComparisonOperators,
   FieldCriterion,
-  LogicalOperators,
   SearchCriteria,
   SortField,
 } from "./SearchTypes";
+import {
+  validateSearchCriteria,
+  validateSearchFields,
+} from "./SearchValidation";
 import { normalizeIndexText } from "./TextNormalization";
 
 /**
@@ -217,17 +219,32 @@ export const compare = (
   fieldCriterion: FieldCriterion,
   fieldValue: any,
 ): boolean => {
+  validateSearchCriteria(fieldCriterion);
   const {
     operator,
     value: criterionValue,
     valueOptions: criterionValueOptions,
   } = fieldCriterion;
   const comparator = operator ? COMPARATORS[operator] : undefined;
+  const rangeOperators = [
+    ComparisonOperators.GREATER_THAN,
+    ComparisonOperators.GREATER_THAN_OR_EQUAL,
+    ComparisonOperators.LESS_THAN,
+    ComparisonOperators.LESS_THAN_OR_EQUAL,
+    ComparisonOperators.BETWEEN,
+    ComparisonOperators.NOT_BETWEEN,
+  ];
+  if (
+    rangeOperators.includes(operator) &&
+    typeof fieldValue !== typeof (criterionValueOptions?.[0] ?? criterionValue)
+  ) {
+    return operator === ComparisonOperators.NOT_BETWEEN;
+  }
 
   if (comparator) {
     return comparator(criterionValue, criterionValueOptions, fieldValue);
   } else {
-    return false;
+    throw new Error("INVALID_SEARCH_OPERATOR");
   }
 };
 
@@ -242,18 +259,42 @@ export const compareArray = (
   fieldCriterion: FieldCriterion,
   fieldValue: any[] | undefined,
 ) => {
-  if (Array.isArray(fieldValue)) {
-    const { operator } = fieldCriterion;
-    const isArrayOperator =
-      operator === ComparisonOperators.CONTAINS ||
-      operator === ComparisonOperators.NOT_CONTAINS;
-
-    return isArrayOperator
-      ? compare(fieldCriterion, fieldValue)
-      : fieldValue.some((value) => compare(fieldCriterion, value));
-  } else {
-    return false;
-  }
+  validateSearchCriteria(fieldCriterion);
+  const { operator } = fieldCriterion;
+  if (
+    [ComparisonOperators.EXISTS, ComparisonOperators.NOT_EXISTS].includes(
+      operator,
+    )
+  )
+    return compare(fieldCriterion, fieldValue);
+  if (operator === ComparisonOperators.IS_EMPTY) return !fieldValue?.length;
+  if (operator === ComparisonOperators.IS_NOT_EMPTY)
+    return !!fieldValue?.length;
+  if (
+    operator === ComparisonOperators.CONTAINS ||
+    operator === ComparisonOperators.NOT_CONTAINS
+  )
+    return compare(fieldCriterion, fieldValue);
+  if (!Array.isArray(fieldValue)) return compare(fieldCriterion, fieldValue);
+  const positive = (
+    {
+      [ComparisonOperators.NOT_EQUALS]: ComparisonOperators.EQUALS,
+      [ComparisonOperators.NOT_IN]: ComparisonOperators.IN,
+      [ComparisonOperators.NOT_LIKE]: ComparisonOperators.LIKE,
+      [ComparisonOperators.NOT_BETWEEN]: ComparisonOperators.BETWEEN,
+      [ComparisonOperators.DOES_NOT_START_WITH]:
+        ComparisonOperators.STARTS_WITH,
+      [ComparisonOperators.DOES_NOT_END_WITH]: ComparisonOperators.ENDS_WITH,
+    } as Record<string, ComparisonOperators>
+  )[operator];
+  if (positive)
+    return !fieldValue.some((value) =>
+      compare(
+        { ...fieldCriterion, operator: positive } as FieldCriterion,
+        value,
+      ),
+    );
+  return fieldValue.some((value) => compare(fieldCriterion, value));
 };
 
 /**
@@ -268,21 +309,40 @@ export const doesTypeInfoDataItemMatchSearchCriteria = (
   if (typeof item !== "object" || item === null) {
     return false;
   }
-  const fields = typeInfoMap?.[typeInfoName ?? ""]?.fields ?? {};
-  const { logicalOperator, fieldCriteria } = searchCriteria;
-  const comparableCriteria = fieldCriteria.filter(
-    (criterion) => !fields[criterion.fieldName]?.typeReference,
-  );
-  const matches = (fieldCriterion: FieldCriterion): boolean => {
-    const field = fields[fieldCriterion.fieldName];
-    const value = item[fieldCriterion.fieldName];
-    return field?.array
-      ? compareArray(fieldCriterion, value as any[] | undefined)
-      : compare(fieldCriterion, value);
+  const leaves = validateSearchCriteria(searchCriteria);
+  if (typeInfoMap && typeInfoName) {
+    const result = validateSearchFields(
+      typeInfoName,
+      typeInfoMap,
+      leaves,
+      true,
+    );
+    if (
+      !result.valid ||
+      typeInfoMap[typeInfoName]?.tags?.deniedOperations?.READ
+    )
+      throw new Error("INVALID_SEARCH_FIELD");
+  }
+  const fields = typeInfoMap?.[typeInfoName ?? ""]?.fields;
+  for (const leaf of leaves) {
+    if (
+      fields &&
+      (!fields[leaf.fieldName] || fields[leaf.fieldName].typeReference)
+    ) {
+      throw new Error("INVALID_SEARCH_FIELD");
+    }
+  }
+  const matches = (node: SearchCriteria): boolean => {
+    if ("and" in node) return node.and!.every(matches);
+    if ("or" in node) return node.or!.some(matches);
+    if ("not" in node) return !matches(node.not!);
+    const field = fields?.[node.fieldName];
+    const value = item[node.fieldName];
+    return field?.array || Array.isArray(value)
+      ? compareArray(node, value as any[] | undefined)
+      : compare(node, value);
   };
-  return logicalOperator === LogicalOperators.OR
-    ? comparableCriteria.some(matches)
-    : comparableCriteria.every(matches);
+  return matches(searchCriteria);
 };
 
 /**
@@ -300,6 +360,20 @@ export const getFilterTypeInfoDataItemsBySearchCriteria = (
   typeInfoName?: string,
   typeInfoMap?: TypeInfoMap,
 ) => {
+  validateSearchCriteria(searchCriteria);
+  if (typeInfoMap && typeInfoName) {
+    const result = validateSearchFields(
+      typeInfoName,
+      typeInfoMap,
+      validateSearchCriteria(searchCriteria),
+      true,
+    );
+    if (
+      !result.valid ||
+      typeInfoMap[typeInfoName]?.tags?.deniedOperations?.READ
+    )
+      throw new Error("INVALID_SEARCH_FIELD");
+  }
   return items.filter((item) =>
     doesTypeInfoDataItemMatchSearchCriteria(
       searchCriteria,

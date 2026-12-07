@@ -1,3 +1,4 @@
+import { validateSearchCriteria } from "../../../common/SearchValidation";
 import {
   DATA_ITEM_DB_DRIVER_ERRORS,
   DataItemDBDriver,
@@ -223,6 +224,7 @@ export class InMemoryDataItemDBDriver<
     config: ListItemsConfig,
     selectedFields?: (keyof ItemType)[],
   ): Promise<ListItemsResults<ItemType>> => {
+    if (config.criteria !== undefined) validateSearchCriteria(config.criteria);
     const { itemsPerPage = 10, cursor, sortFields, criteria } = config;
 
     const allItems = Array.from(this.items.values());

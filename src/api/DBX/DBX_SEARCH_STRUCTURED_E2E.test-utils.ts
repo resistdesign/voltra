@@ -2,10 +2,7 @@ import type {
   ListItemsResults,
   SearchCriteria,
 } from "../../common/SearchTypes";
-import {
-  ComparisonOperators,
-  LogicalOperators,
-} from "../../common/SearchTypes";
+import { ComparisonOperators } from "../../common/SearchTypes";
 import { runDbxRequest } from "./DBXRequest";
 import { createDbxRuntime } from "./DBXRuntime";
 import { DBX_TYPE_INFO_MAP } from "./DBXScenarioConfig";
@@ -116,8 +113,7 @@ export const runDbxStructuredSearchScenario = async () => {
   }
 
   const publishedResults = await runStructuredSearch(runtime, {
-    logicalOperator: LogicalOperators.AND,
-    fieldCriteria: [
+    and: [
       {
         fieldName: "status",
         operator: ComparisonOperators.EQUALS,
@@ -127,8 +123,7 @@ export const runDbxStructuredSearchScenario = async () => {
   });
 
   const alphaTagResults = await runStructuredSearch(runtime, {
-    logicalOperator: LogicalOperators.AND,
-    fieldCriteria: [
+    and: [
       {
         fieldName: "tags",
         operator: ComparisonOperators.CONTAINS,
@@ -138,8 +133,7 @@ export const runDbxStructuredSearchScenario = async () => {
   });
 
   const scoreBetweenResults = await runStructuredSearch(runtime, {
-    logicalOperator: LogicalOperators.AND,
-    fieldCriteria: [
+    and: [
       {
         fieldName: "score",
         operator: ComparisonOperators.BETWEEN,
@@ -149,8 +143,7 @@ export const runDbxStructuredSearchScenario = async () => {
   });
 
   const statusInResults = await runStructuredSearch(runtime, {
-    logicalOperator: LogicalOperators.AND,
-    fieldCriteria: [
+    and: [
       {
         fieldName: "status",
         operator: ComparisonOperators.IN,
@@ -160,8 +153,7 @@ export const runDbxStructuredSearchScenario = async () => {
   });
 
   const publishedAlphaResults = await runStructuredSearch(runtime, {
-    logicalOperator: LogicalOperators.AND,
-    fieldCriteria: [
+    and: [
       {
         fieldName: "status",
         operator: ComparisonOperators.EQUALS,
@@ -176,8 +168,7 @@ export const runDbxStructuredSearchScenario = async () => {
   });
 
   const draftOrHighScoreResults = await runStructuredSearch(runtime, {
-    logicalOperator: LogicalOperators.OR,
-    fieldCriteria: [
+    or: [
       {
         fieldName: "status",
         operator: ComparisonOperators.EQUALS,
@@ -194,8 +185,7 @@ export const runDbxStructuredSearchScenario = async () => {
   const publishedPage1 = await runStructuredSearch(
     runtime,
     {
-      logicalOperator: LogicalOperators.AND,
-      fieldCriteria: [
+      and: [
         {
           fieldName: "status",
           operator: ComparisonOperators.EQUALS,
@@ -209,8 +199,7 @@ export const runDbxStructuredSearchScenario = async () => {
   const publishedPage2 = await runStructuredSearch(
     runtime,
     {
-      logicalOperator: LogicalOperators.AND,
-      fieldCriteria: [
+      and: [
         {
           fieldName: "status",
           operator: ComparisonOperators.EQUALS,
@@ -222,8 +211,7 @@ export const runDbxStructuredSearchScenario = async () => {
   );
 
   const denseAndPublishedNews = await runStructuredSearch(runtime, {
-    logicalOperator: LogicalOperators.AND,
-    fieldCriteria: [
+    and: [
       {
         fieldName: "status",
         operator: ComparisonOperators.EQUALS,
@@ -253,8 +241,7 @@ export const runDbxStructuredSearchScenario = async () => {
   });
 
   const denseAndPublishedAlpha = await runStructuredSearch(runtime, {
-    logicalOperator: LogicalOperators.AND,
-    fieldCriteria: [
+    and: [
       {
         fieldName: "status",
         operator: ComparisonOperators.EQUALS,
@@ -289,8 +276,7 @@ export const runDbxStructuredSearchScenario = async () => {
   });
 
   const denseAndContradiction = await runStructuredSearch(runtime, {
-    logicalOperator: LogicalOperators.AND,
-    fieldCriteria: [
+    and: [
       {
         fieldName: "status",
         operator: ComparisonOperators.EQUALS,
@@ -320,8 +306,7 @@ export const runDbxStructuredSearchScenario = async () => {
   });
 
   const denseOrWide = await runStructuredSearch(runtime, {
-    logicalOperator: LogicalOperators.OR,
-    fieldCriteria: [
+    or: [
       {
         fieldName: "status",
         operator: ComparisonOperators.EQUALS,
@@ -351,8 +336,7 @@ export const runDbxStructuredSearchScenario = async () => {
   });
 
   const denseOrDeltaOnly = await runStructuredSearch(runtime, {
-    logicalOperator: LogicalOperators.OR,
-    fieldCriteria: [
+    or: [
       {
         fieldName: "status",
         operator: ComparisonOperators.EQUALS,
@@ -387,8 +371,7 @@ export const runDbxStructuredSearchScenario = async () => {
   });
 
   const denseAndWithIn = await runStructuredSearch(runtime, {
-    logicalOperator: LogicalOperators.AND,
-    fieldCriteria: [
+    and: [
       {
         fieldName: "status",
         operator: ComparisonOperators.IN,
@@ -428,8 +411,7 @@ export const runDbxStructuredSearchScenario = async () => {
   });
 
   const denseAndWithLike = await runStructuredSearch(runtime, {
-    logicalOperator: LogicalOperators.AND,
-    fieldCriteria: [
+    and: [
       {
         fieldName: "title",
         operator: ComparisonOperators.LIKE,
@@ -459,8 +441,7 @@ export const runDbxStructuredSearchScenario = async () => {
   });
 
   const denseOrAlphaGamma = await runStructuredSearch(runtime, {
-    logicalOperator: LogicalOperators.OR,
-    fieldCriteria: [
+    or: [
       {
         fieldName: "tags",
         operator: ComparisonOperators.CONTAINS,
@@ -505,8 +486,7 @@ export const runDbxStructuredSearchScenario = async () => {
   });
 
   const denseAndAlphaDraft = await runStructuredSearch(runtime, {
-    logicalOperator: LogicalOperators.AND,
-    fieldCriteria: [
+    and: [
       {
         fieldName: "status",
         operator: ComparisonOperators.EQUALS,
@@ -556,8 +536,7 @@ export const runDbxStructuredSearchScenario = async () => {
   });
 
   const denseAndBetaExact = await runStructuredSearch(runtime, {
-    logicalOperator: LogicalOperators.AND,
-    fieldCriteria: [
+    and: [
       {
         fieldName: "status",
         operator: ComparisonOperators.EQUALS,
@@ -624,8 +603,7 @@ export const runDbxStructuredSearchScenario = async () => {
   });
 
   const afterUpdatePublished = await runStructuredSearch(runtime, {
-    logicalOperator: LogicalOperators.AND,
-    fieldCriteria: [
+    and: [
       {
         fieldName: "status",
         operator: ComparisonOperators.EQUALS,
@@ -641,8 +619,7 @@ export const runDbxStructuredSearchScenario = async () => {
   });
 
   const afterDeletePublished = await runStructuredSearch(runtime, {
-    logicalOperator: LogicalOperators.AND,
-    fieldCriteria: [
+    and: [
       {
         fieldName: "status",
         operator: ComparisonOperators.EQUALS,
@@ -823,8 +800,7 @@ export const runDbxStructuredOccupancyE2EScenario = async () => {
         {
           itemsPerPage: 10,
           criteria: {
-            logicalOperator: LogicalOperators.AND,
-            fieldCriteria: [
+            and: [
               {
                 fieldName: "age",
                 operator: ComparisonOperators.BETWEEN,

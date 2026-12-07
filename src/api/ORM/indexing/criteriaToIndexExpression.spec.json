@@ -6,8 +6,7 @@
       "conditions": [
         "Record",
         {
-          "logicalOperator": "AND",
-          "fieldCriteria": [
+          "and": [
             {
               "fieldName": "state",
               "operator": "IN",
@@ -42,8 +41,7 @@
       "conditions": [
         "Profile",
         {
-          "logicalOperator": "AND",
-          "fieldCriteria": [
+          "and": [
             {
               "fieldName": "pronouns",
               "operator": "IN",
@@ -82,8 +80,7 @@
       "conditions": [
         "Record",
         {
-          "logicalOperator": "AND",
-          "fieldCriteria": [
+          "and": [
             {
               "fieldName": "title",
               "operator": "CASE_INSENSITIVE_CONTAINS",
@@ -111,8 +108,7 @@
       "conditions": [
         "Record",
         {
-          "logicalOperator": "AND",
-          "fieldCriteria": [
+          "and": [
             {
               "fieldName": "score",
               "operator": "BETWEEN",

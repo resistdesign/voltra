@@ -2,10 +2,7 @@ import { TypeInfoORMService } from "./TypeInfoORMService";
 import { InMemoryDataItemDBDriver } from "./drivers/InMemoryDataItemDBDriver";
 import { InMemoryItemRelationshipDBDriver } from "./drivers/InMemoryItemRelationshipDBDriver";
 import { StructuredInMemoryBackend } from "./drivers/InMemoryDataItemDBDriver/Indexing/StructuredInMemoryBackend";
-import {
-  ComparisonOperators,
-  LogicalOperators,
-} from "../../common/SearchTypes";
+import { ComparisonOperators } from "../../common/SearchTypes";
 import type {
   TypeInfoMap,
   TypeInfoDataItem,
@@ -174,8 +171,7 @@ const runTypeInfoORMStructuredScenario = async () => {
   const news = await orm.list("Post", {
     itemsPerPage: 10,
     criteria: {
-      logicalOperator: LogicalOperators.AND,
-      fieldCriteria: [
+      and: [
         {
           fieldName: "category",
           operator: ComparisonOperators.EQUALS,
@@ -188,8 +184,7 @@ const runTypeInfoORMStructuredScenario = async () => {
   const tagsB = await orm.list("Post", {
     itemsPerPage: 10,
     criteria: {
-      logicalOperator: LogicalOperators.AND,
-      fieldCriteria: [
+      and: [
         {
           fieldName: "tags",
           operator: ComparisonOperators.CONTAINS,
@@ -202,8 +197,7 @@ const runTypeInfoORMStructuredScenario = async () => {
   const scoreBetween = await orm.list("Post", {
     itemsPerPage: 10,
     criteria: {
-      logicalOperator: LogicalOperators.AND,
-      fieldCriteria: [
+      and: [
         {
           fieldName: "score",
           operator: ComparisonOperators.BETWEEN,
@@ -216,8 +210,7 @@ const runTypeInfoORMStructuredScenario = async () => {
   const page1 = await orm.list("Post", {
     itemsPerPage: 1,
     criteria: {
-      logicalOperator: LogicalOperators.AND,
-      fieldCriteria: [
+      and: [
         {
           fieldName: "category",
           operator: ComparisonOperators.EQUALS,
@@ -230,8 +223,7 @@ const runTypeInfoORMStructuredScenario = async () => {
     itemsPerPage: 1,
     cursor: page1.cursor,
     criteria: {
-      logicalOperator: LogicalOperators.AND,
-      fieldCriteria: [
+      and: [
         {
           fieldName: "category",
           operator: ComparisonOperators.EQUALS,
@@ -245,8 +237,7 @@ const runTypeInfoORMStructuredScenario = async () => {
     itemsPerPage: 3,
     sortFields: [{ field: "title", reverse: true }],
     criteria: {
-      logicalOperator: LogicalOperators.AND,
-      fieldCriteria: [
+      and: [
         {
           fieldName: "score",
           operator: ComparisonOperators.BETWEEN,
@@ -264,8 +255,7 @@ const runTypeInfoORMStructuredScenario = async () => {
   const hydrationFilled = await orm.list("Post", {
     itemsPerPage: 2,
     criteria: {
-      logicalOperator: LogicalOperators.AND,
-      fieldCriteria: [
+      and: [
         {
           fieldName: "category",
           operator: ComparisonOperators.EQUALS,
@@ -282,8 +272,7 @@ const runTypeInfoORMStructuredScenario = async () => {
       itemsPerPage: 1,
       cursor: "not-a-structured-cursor",
       criteria: {
-        logicalOperator: LogicalOperators.AND,
-        fieldCriteria: [
+        and: [
           {
             fieldName: "category",
             operator: ComparisonOperators.EQUALS,
@@ -306,8 +295,7 @@ const runTypeInfoORMStructuredScenario = async () => {
   const afterUpdate = await orm.list("Post", {
     itemsPerPage: 10,
     criteria: {
-      logicalOperator: LogicalOperators.AND,
-      fieldCriteria: [
+      and: [
         {
           fieldName: "category",
           operator: ComparisonOperators.EQUALS,
@@ -322,8 +310,7 @@ const runTypeInfoORMStructuredScenario = async () => {
   const unindexedTitleQuery = await orm.list("Post", {
     itemsPerPage: 10,
     criteria: {
-      logicalOperator: LogicalOperators.AND,
-      fieldCriteria: [
+      and: [
         {
           fieldName: "id",
           operator: ComparisonOperators.EQUALS,
@@ -396,8 +383,7 @@ const runTypeInfoORMStructuredScenario = async () => {
   const noteByTitle = await noteOrm.list("Note", {
     itemsPerPage: 10,
     criteria: {
-      logicalOperator: LogicalOperators.AND,
-      fieldCriteria: [
+      and: [
         {
           fieldName: "title",
           operator: ComparisonOperators.EQUALS,

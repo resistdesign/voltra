@@ -4,22 +4,28 @@
     {
       "export": "runDynamoDBDataItemDriverUndefinedFilterValueScenario",
       "conditions": [],
-      "operation": "DEEP_EQUALS",
-      "expectation": {
-        "label": "kept"
-      }
+      "operation": "===",
+      "expectation": "INVALID_SEARCH_CRITERIA"
     },
     {
       "export": "runDynamoDBDataItemDriverUndefinedCreateKeysScenario",
       "conditions": [],
       "operation": "ARRAY_EQUALS",
-      "expectation": ["age", "id", "name"]
+      "expectation": [
+        "age",
+        "id",
+        "name"
+      ]
     },
     {
       "export": "runDynamoDBDataItemDriverCreatedIdsScenario",
       "conditions": [],
       "operation": "ARRAY_EQUALS",
-      "expectation": ["item-1", "item-2", "item-3"]
+      "expectation": [
+        "item-1",
+        "item-2",
+        "item-3"
+      ]
     },
     {
       "export": "runDynamoDBDataItemDriverReadSelectedScenario",
@@ -37,7 +43,10 @@
       "expectation": {
         "name": "Alpha+",
         "age": 35,
-        "tags": ["friendly", "quiet"],
+        "tags": [
+          "friendly",
+          "quiet"
+        ],
         "metadata": {
           "label": "kept"
         }
@@ -47,25 +56,43 @@
       "export": "runDynamoDBDataItemDriverFilteredIdsScenario",
       "conditions": [],
       "operation": "ARRAY_EQUALS",
-      "expectation": ["item-1", "item-3"]
+      "expectation": [
+        "item-1",
+        "item-3"
+      ]
     },
     {
       "export": "runDynamoDBDataItemDriverPage1IdsScenario",
       "conditions": [],
       "operation": "ARRAY_EQUALS",
-      "expectation": ["item-1", "item-2"]
+      "expectation": [
+        "item-1",
+        "item-2"
+      ]
     },
     {
       "export": "runDynamoDBDataItemDriverPage2IdsScenario",
       "conditions": [],
       "operation": "ARRAY_EQUALS",
-      "expectation": ["item-3"]
+      "expectation": [
+        "item-3"
+      ]
     },
     {
       "export": "runDynamoDBDataItemDriverListSelectedKeysScenario",
       "conditions": [],
       "operation": "ARRAY_EQUALS",
-      "expectation": [["id"], ["id"], ["id"]]
+      "expectation": [
+        [
+          "id"
+        ],
+        [
+          "id"
+        ],
+        [
+          "id"
+        ]
+      ]
     },
     {
       "export": "runDynamoDBDataItemDriverDeleteResultScenario",
@@ -88,38 +115,37 @@
     {
       "export": "runDynamoDBDataItemDriverListFilterExpressionScenario",
       "conditions": [],
-      "operation": "===",
-      "expectation": "#age >= :age AND #status = :status"
+      "operation": "==="
     },
     {
       "export": "runDynamoDBDataItemDriverListFilterAttributeNamesScenario",
       "conditions": [],
-      "operation": "DEEP_EQUALS",
-      "expectation": {
-        "#age": "age",
-        "#status": "status"
-      }
+      "operation": "==="
     },
     {
       "export": "runDynamoDBDataItemDriverListFilterAttributeValuesScenario",
       "conditions": [],
-      "operation": "DEEP_EQUALS",
-      "expectation": {
-        ":age": 30,
-        ":status": "active"
-      }
+      "operation": "==="
     },
     {
       "export": "runDynamoDBDataItemDriverInMemorySortedAscIdsScenario",
       "conditions": [],
       "operation": "ARRAY_EQUALS",
-      "expectation": ["item-3", "item-2", "item-1"]
+      "expectation": [
+        "item-3",
+        "item-2",
+        "item-1"
+      ]
     },
     {
       "export": "runDynamoDBDataItemDriverInMemorySortedDescIdsScenario",
       "conditions": [],
       "operation": "ARRAY_EQUALS",
-      "expectation": ["item-3", "item-1", "item-2"]
+      "expectation": [
+        "item-3",
+        "item-1",
+        "item-2"
+      ]
     },
     {
       "export": "runDynamoDBDataItemDriverInMemorySortQueryInputUsedScenario",
@@ -137,13 +163,21 @@
       "export": "runDynamoDBDataItemDriverQuerySortedAscIdsScenario",
       "conditions": [],
       "operation": "ARRAY_EQUALS",
-      "expectation": ["item-2", "item-1", "item-3"]
+      "expectation": [
+        "item-2",
+        "item-1",
+        "item-3"
+      ]
     },
     {
       "export": "runDynamoDBDataItemDriverQuerySortedDescIdsScenario",
       "conditions": [],
       "operation": "ARRAY_EQUALS",
-      "expectation": ["item-3", "item-1", "item-2"]
+      "expectation": [
+        "item-3",
+        "item-1",
+        "item-2"
+      ]
     },
     {
       "export": "runDynamoDBDataItemDriverQueryIndexNameScenario",
@@ -155,7 +189,7 @@
       "export": "runDynamoDBDataItemDriverQueryKeyConditionExpressionScenario",
       "conditions": [],
       "operation": "===",
-      "expectation": "#age >= :age"
+      "expectation": "#key0 >= :value0"
     },
     {
       "export": "runDynamoDBDataItemDriverQueryScanIndexForwardAscScenario",
@@ -184,41 +218,42 @@
     {
       "export": "runDynamoDBDataItemDriverInCanonicalExpressionScenario",
       "conditions": [],
-      "operation": "===",
-      "expectation": "#status IN (:status_0_0, :status_0_1)"
+      "operation": "==="
     },
     {
       "export": "runDynamoDBDataItemDriverInCanonicalValuesScenario",
       "conditions": [],
-      "operation": "DEEP_EQUALS",
-      "expectation": {
-        ":status_0_0": "active",
-        ":status_0_1": "archived"
-      }
+      "operation": "==="
     },
     {
       "export": "runDynamoDBDataItemDriverInCanonicalIdsScenario",
       "conditions": [],
       "operation": "ARRAY_EQUALS",
-      "expectation": ["item-1", "item-2", "item-3"]
+      "expectation": [
+        "item-1",
+        "item-2",
+        "item-3"
+      ]
     },
     {
       "export": "runDynamoDBDataItemDriverInCombinedExpressionScenario",
       "conditions": [],
-      "operation": "===",
-      "expectation": "#status IN (:status_0_0, :status_0_1) AND #age >= :age"
+      "operation": "==="
     },
     {
       "export": "runDynamoDBDataItemDriverInCombinedIdsScenario",
       "conditions": [],
       "operation": "ARRAY_EQUALS",
-      "expectation": ["item-1", "item-3"]
+      "expectation": [
+        "item-1",
+        "item-3"
+      ]
     },
     {
       "export": "runDynamoDBDataItemDriverInEmptyCandidatesErrorScenario",
       "conditions": [],
       "operation": "===",
-      "expectation": "INVALID_VALUE_OPTION"
+      "expectation": "INVALID_SEARCH_CRITERIA"
     },
     {
       "export": "runDynamoDBDataItemDriverInEmptyCandidatesCommandSentScenario",

@@ -1,6 +1,5 @@
 import {
   ComparisonOperators,
-  LogicalOperators,
   type SearchCriteria,
 } from "../../common/SearchTypes";
 import type {
@@ -96,8 +95,7 @@ const buildScenario = async () => {
   }
 
   const mixedAndCriteria: SearchCriteria = {
-    logicalOperator: LogicalOperators.AND,
-    fieldCriteria: [
+    and: [
       {
         fieldName: "state",
         operator: ComparisonOperators.EQUALS,
@@ -117,8 +115,7 @@ const buildScenario = async () => {
   const mixedOr = await orm.list("Record", {
     itemsPerPage: 10,
     criteria: {
-      logicalOperator: LogicalOperators.OR,
-      fieldCriteria: [
+      or: [
         {
           fieldName: "title",
           operator: ComparisonOperators.TEXT_PHRASE,
@@ -137,8 +134,7 @@ const buildScenario = async () => {
   const refilled = await orm.list("Record", {
     itemsPerPage: 2,
     criteria: {
-      logicalOperator: LogicalOperators.AND,
-      fieldCriteria: [
+      and: [
         {
           fieldName: "state",
           operator: ComparisonOperators.EQUALS,

@@ -6,8 +6,7 @@
       "conditions": [],
       "operation": "DEEP_EQUALS",
       "expectation": {
-        "logicalOperator": "AND",
-        "fieldCriteria": [
+        "and": [
           {
             "fieldName": "title",
             "operator": "LIKE",
@@ -29,8 +28,7 @@
         "itemsPerPage": 10,
         "cursor": "cursor-1",
         "criteria": {
-          "logicalOperator": "AND",
-          "fieldCriteria": [
+          "and": [
             {
               "fieldName": "title",
               "operator": "LIKE",
