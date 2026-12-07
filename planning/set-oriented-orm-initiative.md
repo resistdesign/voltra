@@ -38,8 +38,23 @@ The existing DAC helper now takes the operation-path list together so per-value 
 
 ## #428 delivery and next session
 
-PR: https://github.com/resistdesign/voltra/pull/432 (bot-authored, against main). Implementation commit: 225569dd0. All #428 implementation/checklist work is complete; the initiative plan stays active for the mandatory later phases. Owner review/merge remains external; no agent review, approval, merge, release or deployment was performed. Initial GitHub checks are pending/running at handoff.
+PR: https://github.com/resistdesign/voltra/pull/432 (bot-authored, against main). Implementation commit: 225569dd0. All #428 implementation/checklist work is complete; the initiative plan stays active for the mandatory later phases. Owner review/merge remains external; no agent review, approval, merge, release or deployment was performed. Initial #428 GitHub checks passed before the owner-requested organization refinement.
 
 Final local verification: 1,038 core + 58 native specs, 6 DBX medium specs, package/declaration build, full-source tsc, package export validation, consumer install/type/import smoke (including recursive types and rejected legacy syntax), Astro/TypeDoc, demo API and IaC builds, and git diff --check all pass. Local Yarn commands used an empty NODE_AUTH_TOKEN for configuration expansion; no registry credentials were read or persisted.
 
 Next: after owner merge of #432, start #429 from updated main. Implement native ordered execution/stateless pagination before #430 and #431; do not release between phases. Keep this single active plan and update it with each merged issue's handoff.
+
+## PR #432 owner review — service organization
+
+Owner review: https://github.com/resistdesign/voltra/pull/432#discussion_r4832749056. Refactor the entire TypeInfoORMService file into the API-surface wrapper and utility functions in its component folder, preserving behavior and storage-driver isolation.
+
+- [x] Move service contracts into the component folder and keep the public class as a thin API wrapper.
+- [x] Extract implementation by responsibility: access/validation, drivers, observability, queries, indexing/mutation, maintenance, relationships and CRUD; use explicit shared context and typed function dependencies.
+- [x] Verify public contracts, bound callbacks, observation behavior and authorization with existing specs, package/consumer checks and site/TypeDoc builds.
+- [ ] Update the same PR and record verification and review handoff here.
+
+Next: map existing method dependencies, then extract contracts and implementation without changing query behavior.
+
+Review implementation: TypeInfoORMService.ts now contains constructor/observer wiring and the 24 bound public methods (about 540 lines including public documentation, down from about 4,100). Its component folder holds the 26 unchanged public contracts in Types.ts, per-instance dependencies/state in ServiceContext.ts, and standalone utility modules for access, validation, queries/canonical evaluation, drivers, item shaping, CRUD, relationships, observability, index fields/mutations, descriptors, inspection, cleanup and schema reconciliation. Pure helpers stay context-free; stateful helpers take explicit typed context. Calls between public operations use the bound API reference to preserve nested observations. No implementation inheritance/mixins, runtime binding casts, new package exports, or backend-specific code were introduced.
+
+Refactor audit: all 65 extracted function bodies match the original AST after normalizing explicit context/dependency calls; all 24 public method signatures and 26 public contract type declarations are unchanged. Existing 1,038 core and 58 native specs pass. Package/declaration build, exports and consumer smoke, all 6 DBX medium specs, Astro/TypeDoc, demo API and IaC builds, and diff checks pass.
