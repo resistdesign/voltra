@@ -8,7 +8,7 @@ Authoritative scope: #428 → #429 → #430 → #431. No release until all four 
 - [x] Integrate recursive compilation/execution and authorized canonical universe semantics.
 - [x] Enforce TypeInfo/configured restrictions and DAC on every predicate, order and projection.
 - [x] Update all callers, drivers, examples, exports and native JSON regressions.
-- [~] Run build, specs, export/consumer and demo checks; review, commit, push and open focused PR.
+- [x] Run build, specs, export/consumer and demo checks; review, commit, push and open focused PR.
 
 Syntax: ordinary `{ fieldName: "age", operator: ComparisonOperators.GREATER_THAN, value: 18 }`; groups `{ and: [leaf, { or: [leaf, leaf] }] }`; unary `{ not: leaf }`. No relationship predicates until #431. Empty groups are rejected. Maximum depth 16, 64 leaves and 32 OR branches; malformed/unsupported operands fail explicitly. No parallel legacy syntax.
 
@@ -32,6 +32,14 @@ NOT is compiled to a canonical expression handled by the existing unified engine
 
 Operator rules: strict equality (null differs from missing); EXISTS excludes null/missing; IS_EMPTY includes null/missing/empty string and empty collections; positive array comparisons are existential, negative comparisons complement positive membership; inclusive same-type ranges reject reversed endpoints. Unknown/custom operators, malformed shapes/operands and relationships fail explicitly. See src/api/Indexing/README.md for examples and full access semantics.
 
-Validation so far: 1,038 core and 58 native specs passed; package build, exports/consumer smoke, Astro/TypeDoc, demo API and IaC builds passed. A test-fixture TypeDoc field-type error was corrected and the site build rerun successfully. Final regressions cover stale sort mirrors, missing/unknown field access, mixed operation-group array grants, malformed falsy input, and scan/tree budget overflow. DBX medium (6 specs), full-source TypeScript checking and diff review are included in the final verification. Commit/push/PR remain. #429–#431 remain unimplemented, sequential and mandatory after owner merge.
+Validation so far: 1,038 core and 58 native specs passed; package build, exports/consumer smoke, Astro/TypeDoc, demo API and IaC builds passed. A test-fixture TypeDoc field-type error was corrected and the site build rerun successfully. Final regressions cover stale sort mirrors, missing/unknown field access, mixed operation-group array grants, malformed falsy input, and scan/tree budget overflow. DBX medium (6 specs), full-source TypeScript checking and diff review are included in the final verification. Implementation committed and pushed; PR #432 is open for owner review. #429–#431 remain unimplemented, sequential and mandatory after owner merge.
 
 The existing DAC helper now takes the operation-path list together so per-value grants are combined across READ/operation groups before requiring access to every collection value. All in-repository callers and native fixtures use that contract. A request shares one bounded canonical universe across its negated branches; cursors store no result collection or server-side state.
+
+## #428 delivery and next session
+
+PR: https://github.com/resistdesign/voltra/pull/432 (bot-authored, against main). Implementation commit: 225569dd0. All #428 implementation/checklist work is complete; the initiative plan stays active for the mandatory later phases. Owner review/merge remains external; no agent review, approval, merge, release or deployment was performed. Initial GitHub checks are pending/running at handoff.
+
+Final local verification: 1,038 core + 58 native specs, 6 DBX medium specs, package/declaration build, full-source tsc, package export validation, consumer install/type/import smoke (including recursive types and rejected legacy syntax), Astro/TypeDoc, demo API and IaC builds, and git diff --check all pass. Local Yarn commands used an empty NODE_AUTH_TOKEN for configuration expansion; no registry credentials were read or persisted.
+
+Next: after owner merge of #432, start #429 from updated main. Implement native ordered execution/stateless pagination before #430 and #431; do not release between phases. Keep this single active plan and update it with each merged issue's handoff.
