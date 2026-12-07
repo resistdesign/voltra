@@ -1,7 +1,11 @@
 /**
  * Validation rules for search criteria against TypeInfo definitions.
  */
-import { ComparisonOperators, FieldCriterion } from "./SearchTypes";
+import {
+  ComparisonOperators,
+  FieldCriterion,
+  SearchCriteria,
+} from "./SearchTypes";
 import {
   CustomTypeInfoFieldValidatorMap,
   getErrorDescriptor,
@@ -60,18 +64,26 @@ export const validateSearchFields = (
     const { fields = {} } = typeInfo;
 
     for (const f of searchFields) {
-      const { fieldName, operator, customOperator, value, valueOptions } = f;
+      const { fieldName, operator, value, valueOptions } = f;
 
-      if (
-        !customOperator &&
-        (!operator || !Object.values(ComparisonOperators).includes(operator))
-      ) {
+      if (!operator || !Object.values(ComparisonOperators).includes(operator)) {
         results.valid = false;
         results.errorMap[fieldName] = [
           getErrorDescriptor(SEARCH_VALIDATION_ERRORS.INVALID_OPERATOR),
         ];
       } else {
-        const tIF = fields[fieldName];
+        try {
+          validateSearchCriteria(f);
+        } catch {
+          results.valid = false;
+          results.errorMap[fieldName] = [
+            getErrorDescriptor(SEARCH_VALIDATION_ERRORS.INVALID_VALUE_OPTION),
+          ];
+          continue;
+        }
+        const tIF = Object.hasOwn(fields, fieldName)
+          ? fields[fieldName]
+          : undefined;
 
         if (tIF) {
           const { typeReference, tags = {} } = tIF;
@@ -134,8 +146,149 @@ export const validateSearchFields = (
     }
   } else {
     results.valid = false;
-    results.error = getErrorDescriptor(SEARCH_VALIDATION_ERRORS.INVALID_TYPE_INFO);
+    results.error = getErrorDescriptor(
+      SEARCH_VALIDATION_ERRORS.INVALID_TYPE_INFO,
+    );
   }
 
   return results;
+};
+
+/** Shared limits applied before evaluation, compilation, or storage access. */
+export const SEARCH_CRITERIA_LIMITS = {
+  maxDepth: 16,
+  maxLeaves: 64,
+  maxOrBranches: 32,
+};
+
+/**
+ * Validate the complete serializable expression and return every leaf in order.
+ * Throws INVALID_SEARCH_CRITERIA for malformed shapes/operands and limits.
+ * Empty IN/NOT_IN option sets are invalid, as are empty AND/OR groups.
+ */
+export const validateSearchCriteria = (
+  criteria: SearchCriteria,
+  limits: Partial<typeof SEARCH_CRITERIA_LIMITS> = {},
+): FieldCriterion[] => {
+  const budget = { ...SEARCH_CRITERIA_LIMITS, ...limits };
+  const leaves: FieldCriterion[] = [];
+  let branches = 0;
+  const fail = (): never => {
+    throw new Error("INVALID_SEARCH_CRITERIA");
+  };
+  const visit = (input: unknown, depth: number): void => {
+    if (
+      depth > budget.maxDepth ||
+      !input ||
+      typeof input !== "object" ||
+      Array.isArray(input)
+    )
+      fail();
+    const node = input as Record<string, any>;
+    const keys = Object.keys(node);
+    const shapes = ["and", "or", "not", "fieldName"].filter(
+      (key) => key in node,
+    );
+    if (shapes.length !== 1) fail();
+    const shape = shapes[0];
+    if (shape !== "fieldName") {
+      if (keys.length !== 1) fail();
+      if (shape === "not") {
+        visit(node.not, depth + 1);
+        return;
+      }
+      const children = node[shape];
+      if (!Array.isArray(children) || !children.length) fail();
+      if (shape === "or") branches += children.length;
+      if (branches > budget.maxOrBranches || children.length > budget.maxLeaves)
+        fail();
+      children.forEach((child: unknown) => visit(child, depth + 1));
+      return;
+    }
+    if (
+      typeof node.fieldName !== "string" ||
+      !node.fieldName ||
+      !Object.values(ComparisonOperators).includes(node.operator)
+    )
+      fail();
+    if (
+      keys.some(
+        (key) =>
+          !["fieldName", "operator", "value", "valueOptions"].includes(key),
+      )
+    )
+      fail();
+    const options =
+      node.operator === ComparisonOperators.IN ||
+      node.operator === ComparisonOperators.NOT_IN;
+    const range =
+      node.operator === ComparisonOperators.BETWEEN ||
+      node.operator === ComparisonOperators.NOT_BETWEEN;
+    const valueless = OPERATORS_WITHOUT_VALUES.has(node.operator);
+    if (
+      valueless
+        ? "value" in node || "valueOptions" in node
+        : options || range
+          ? "value" in node ||
+            !Array.isArray(node.valueOptions) ||
+            !node.valueOptions.length ||
+            (range && node.valueOptions.length !== 2)
+          : !("value" in node) || "valueOptions" in node
+    )
+      fail();
+    const values = valueless
+      ? []
+      : options || range
+        ? node.valueOptions
+        : [node.value];
+    if (
+      values.some(
+        (v: unknown) =>
+          (v !== null && !["string", "number", "boolean"].includes(typeof v)) ||
+          (typeof v === "number" && !Number.isFinite(v)),
+      )
+    )
+      fail();
+    const textOperators = [
+      ComparisonOperators.LIKE,
+      ComparisonOperators.NOT_LIKE,
+      ComparisonOperators.STARTS_WITH,
+      ComparisonOperators.ENDS_WITH,
+      ComparisonOperators.DOES_NOT_START_WITH,
+      ComparisonOperators.DOES_NOT_END_WITH,
+      ComparisonOperators.CASE_INSENSITIVE_EQUALS,
+      ComparisonOperators.CASE_INSENSITIVE_CONTAINS,
+      ComparisonOperators.TEXT_EXACT,
+      ComparisonOperators.TEXT_PHRASE,
+      ComparisonOperators.TEXT_PREFIX,
+      ComparisonOperators.TEXT_LOSSY,
+    ];
+    if (textOperators.includes(node.operator) && typeof node.value !== "string")
+      fail();
+    if (
+      range &&
+      (values.some(
+        (value: unknown) =>
+          typeof value !== "string" && typeof value !== "number",
+      ) ||
+        typeof values[0] !== typeof values[1] ||
+        values[0] > values[1])
+    )
+      fail();
+    if (
+      [
+        ComparisonOperators.GREATER_THAN,
+        ComparisonOperators.GREATER_THAN_OR_EQUAL,
+        ComparisonOperators.LESS_THAN,
+        ComparisonOperators.LESS_THAN_OR_EQUAL,
+      ].includes(node.operator) &&
+      typeof node.value !== "string" &&
+      typeof node.value !== "number"
+    )
+      fail();
+    leaves.push(node as FieldCriterion);
+    if (leaves.length > budget.maxLeaves) fail();
+  };
+  visit(criteria, 1);
+  return leaves;
 };

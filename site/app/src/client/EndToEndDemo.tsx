@@ -10,6 +10,7 @@ import { TypeInfoORMClient } from "../../../../src/app/utils";
 import { getSimpleId } from "../../../../src/common/IdGeneration";
 import {
   ComparisonOperators,
+  type FieldCriterion,
   type ListItemsConfig,
   type ListItemsResults,
   type ListRelationshipsConfig,
@@ -405,8 +406,7 @@ export const EndToEndDemo: FC = () => {
 
       if (trimmedQuery) {
         config.criteria = {
-          logicalOperator: LogicalOperators.AND,
-          fieldCriteria: [
+          and: [
             {
               fieldName: carSearchField,
               operator: carSearchOperator,
@@ -430,26 +430,27 @@ export const EndToEndDemo: FC = () => {
         });
 
         if (activeFilters.length > 0) {
-          config.criteria = {
-            logicalOperator: filtersOperator,
-            fieldCriteria: activeFilters.map((filter) => {
-              const values = getFilterValues(filter);
+          const predicates: FieldCriterion[] = activeFilters.map((filter) => {
+            const values = getFilterValues(filter);
 
-              if (filter.operator === ComparisonOperators.IN) {
-                return {
-                  fieldName: filter.fieldName,
-                  operator: filter.operator,
-                  valueOptions: values,
-                };
-              }
-
+            if (filter.operator === ComparisonOperators.IN) {
               return {
                 fieldName: filter.fieldName,
                 operator: filter.operator,
-                value: values[0],
+                valueOptions: values,
               };
-            }),
-          };
+            }
+
+            return {
+              fieldName: filter.fieldName,
+              operator: filter.operator,
+              value: values[0],
+            };
+          });
+          config.criteria =
+            filtersOperator === LogicalOperators.OR
+              ? { or: predicates }
+              : { and: predicates };
         }
       }
 

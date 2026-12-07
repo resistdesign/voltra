@@ -12,7 +12,6 @@ import {
   SupportedDataItemDBDriverEntry,
 } from "./common/Types";
 import {
-  AttributeValue,
   DeleteItemCommand,
   DynamoDBClient,
   DynamoDBClientConfig,
@@ -39,134 +38,54 @@ import {
 } from "../../../common/TypeInfoORM";
 import {
   ComparisonOperators,
-  FieldCriterion,
   ListItemsConfig,
   ListItemsResults,
-  LogicalOperators,
   SearchCriteria,
 } from "../../../common/SearchTypes";
-import { getSortedItems } from "../../../common/SearchUtils";
-import { SEARCH_VALIDATION_ERRORS } from "../../../common/SearchValidation";
+import {
+  getFilterTypeInfoDataItemsBySearchCriteria,
+  getSortedItems,
+} from "../../../common/SearchUtils";
+import { validateSearchCriteria } from "../../../common/SearchValidation";
 import ConfigTypeInfoMap from "./DynamoDBDataItemDBDriver/ConfigTypeInfoMap.json";
 import type { DynamoDBSpecificConfig } from "./DynamoDBDataItemDBDriver/ConfigTypes";
 import { DYNAMODB_MARSHALL_OPTIONS } from "./DynamoDBDataItemDBDriver/MarshallOptions";
 
-const DynamoDBOperatorMappings: Partial<
-  Record<ComparisonOperators, (fieldName: string) => string>
-> = {
-  [ComparisonOperators.EQUALS]: (fieldName) => `#${fieldName} = :${fieldName}`,
-  [ComparisonOperators.NOT_EQUALS]: (fieldName) =>
-    `#${fieldName} <> :${fieldName}`,
-  [ComparisonOperators.GREATER_THAN]: (fieldName) =>
-    `#${fieldName} > :${fieldName}`,
-  [ComparisonOperators.GREATER_THAN_OR_EQUAL]: (fieldName) =>
-    `#${fieldName} >= :${fieldName}`,
-  [ComparisonOperators.LESS_THAN]: (fieldName) =>
-    `#${fieldName} < :${fieldName}`,
-  [ComparisonOperators.LESS_THAN_OR_EQUAL]: (fieldName) =>
-    `#${fieldName} <= :${fieldName}`,
-  [ComparisonOperators.LIKE]: (fieldName) =>
-    `contains(#${fieldName}, :${fieldName})`,
-  [ComparisonOperators.EXISTS]: (fieldName) =>
-    `attribute_exists(#${fieldName})`,
-  [ComparisonOperators.NOT_EXISTS]: (fieldName) =>
-    `attribute_not_exists(#${fieldName})`,
-  [ComparisonOperators.IS_EMPTY]: (fieldName) => `size(#${fieldName}) = 0`,
-  [ComparisonOperators.IS_NOT_EMPTY]: (fieldName) => `size(#${fieldName}) > 0`,
-  [ComparisonOperators.BETWEEN]: (fieldName) =>
-    `#${fieldName} BETWEEN :${fieldName}_start AND :${fieldName}_end`,
-  [ComparisonOperators.CONTAINS]: (fieldName) =>
-    `contains(#${fieldName}, :${fieldName})`,
-  [ComparisonOperators.STARTS_WITH]: (fieldName) =>
-    `begins_with(#${fieldName}, :${fieldName})`,
-};
-
-const DynamoDBLogicalOperatorMappings: Record<LogicalOperators, string> = {
-  [LogicalOperators.AND]: "AND",
-  [LogicalOperators.OR]: "OR",
-};
-
-type FilterExpressionOutput = {
-  /**
-   * Filter expression string for DynamoDB scans.
-   */
-  FilterExpression?: string;
-  /**
-   * Attribute name mappings used in expressions.
-   */
-  ExpressionAttributeNames?: Record<string, string>;
-  /**
-   * Attribute value mappings used in expressions.
-   */
-  ExpressionAttributeValues?: Record<string, AttributeValue>;
-};
-
-const createFilterExpression = (
-  fieldCriteria: FieldCriterion[],
-  logicalOperator: LogicalOperators,
-): FilterExpressionOutput => {
-  let output: FilterExpressionOutput = {};
-
-  if (fieldCriteria && fieldCriteria.length > 0) {
-    const expressions: string[] = [];
-    const attributeNames: Record<string, string> = {};
-    const attributeValues: Record<string, any> = {};
-
-    for (const [criterionIndex, criterion] of fieldCriteria.entries()) {
-      const { fieldName, operator, value, valueOptions } = criterion;
-
-      attributeNames[`#${fieldName}`] = fieldName;
-
-      if (operator === ComparisonOperators.IN) {
-        const values = valueOptions;
-
-        if (!values || values.length === 0) {
-          throw {
-            message: SEARCH_VALIDATION_ERRORS.INVALID_VALUE_OPTION,
-            operator,
-            fieldName,
-          };
-        }
-
-        const placeholders = values.map((entry, valueIndex) => {
-          const placeholder = `:${fieldName}_${criterionIndex}_${valueIndex}`;
-
-          attributeValues[placeholder] = entry;
-
-          return placeholder;
-        });
-
-        expressions.push(`#${fieldName} IN (${placeholders.join(", ")})`);
-
-        continue;
-      }
-
-      const createExpression =
-        DynamoDBOperatorMappings[operator as ComparisonOperators];
-
-      if (!createExpression) {
-        throw {
-          message:
-            DATA_ITEM_DB_DRIVER_ERRORS.SEARCH_COMPARISON_OPERATOR_NOT_SUPPORTED,
-          operator,
-          fieldName,
-        };
-      }
-
-      expressions.push(createExpression(fieldName));
-      attributeValues[`:${fieldName}`] = value;
+/** Compile explicit scalar GSI key predicates without flattening Boolean meaning. */
+const createKeyConditionExpression = (criteria: SearchCriteria) => {
+  validateSearchCriteria(criteria);
+  const operations: Partial<Record<ComparisonOperators, string>> = {
+    [ComparisonOperators.EQUALS]: "=",
+    [ComparisonOperators.GREATER_THAN]: ">",
+    [ComparisonOperators.GREATER_THAN_OR_EQUAL]: ">=",
+    [ComparisonOperators.LESS_THAN]: "<",
+    [ComparisonOperators.LESS_THAN_OR_EQUAL]: "<=",
+  };
+  const names: Record<string, string> = {};
+  const values: Record<string, any> = {};
+  let sequence = 0;
+  const compile = (node: SearchCriteria): string => {
+    if ("and" in node) return node.and!.map(compile).join(" AND ");
+    if (!("operator" in node)) throw new Error("UNSUPPORTED_GSI_KEY_CRITERIA");
+    const index = sequence++;
+    const name = `#key${index}`;
+    const operand = `:value${index}`;
+    names[name] = node.fieldName;
+    if (node.operator === ComparisonOperators.BETWEEN) {
+      values[`${operand}Lower`] = node.valueOptions[0];
+      values[`${operand}Upper`] = node.valueOptions[1];
+      return `${name} BETWEEN ${operand}Lower AND ${operand}Upper`;
     }
-
-    output = {
-      FilterExpression: expressions.join(
-        ` ${DynamoDBLogicalOperatorMappings[logicalOperator]} `,
-      ),
-      ExpressionAttributeNames: attributeNames,
-      ExpressionAttributeValues: marshall(attributeValues, DYNAMODB_MARSHALL_OPTIONS),
-    };
-  }
-
-  return output;
+    if (!operations[node.operator])
+      throw new Error("UNSUPPORTED_GSI_KEY_CRITERIA");
+    values[operand] = node.value;
+    return `${name} ${operations[node.operator]} ${operand}`;
+  };
+  return {
+    FilterExpression: compile(criteria),
+    ExpressionAttributeNames: names,
+    ExpressionAttributeValues: marshall(values, DYNAMODB_MARSHALL_OPTIONS),
+  };
 };
 
 const buildUpdateExpression = (
@@ -481,24 +400,22 @@ export class DynamoDBDataItemDBDriver<
     selectedFields?: (keyof ItemType)[],
   ): Promise<ListItemsResults<ItemType>> => {
     const { tableName } = this.config;
-    const {
-      itemsPerPage = 10,
-      cursor,
-      sortFields,
-      criteria: {
-        logicalOperator = LogicalOperators.AND,
-        fieldCriteria = [],
-      } = {} as SearchCriteria,
-    } = config;
+    const { itemsPerPage = 10, cursor, sortFields, criteria } = config;
     const {
       ProjectionExpression,
       ExpressionAttributeNames: selectFieldParamsAttributeNames,
-    } = buildSelectedFieldParams(selectedFields);
+    } = buildSelectedFieldParams(criteria ? undefined : selectedFields);
     const {
       FilterExpression,
       ExpressionAttributeNames,
       ExpressionAttributeValues,
-    } = createFilterExpression(fieldCriteria, logicalOperator);
+    } =
+      this.specificConfig.useFirstSortFieldAsIndexName &&
+      sortFields?.[0]?.field &&
+      criteria
+        ? createKeyConditionExpression(criteria)
+        : {};
+    if (criteria !== undefined) validateSearchCriteria(criteria);
     const primarySortField = sortFields?.[0];
     const indexName = this.specificConfig.useFirstSortFieldAsIndexName
       ? primarySortField?.field
@@ -508,7 +425,7 @@ export class DynamoDBDataItemDBDriver<
     const params: ScanCommandInput = {
       TableName: tableName,
       Select:
-        selectedFields && selectedFields.length > 0
+        !criteria && selectedFields && selectedFields.length > 0
           ? "SPECIFIC_ATTRIBUTES"
           : "ALL_ATTRIBUTES",
       ...(ProjectionExpression
@@ -560,6 +477,7 @@ export class DynamoDBDataItemDBDriver<
     const commandInput = indexName
       ? ({
           ...params,
+          FilterExpression: undefined,
           IndexName: indexName,
           KeyConditionExpression: FilterExpression,
           ExclusiveStartKey: structuredCursor,
@@ -580,12 +498,25 @@ export class DynamoDBDataItemDBDriver<
     const unmarshalledItems = Items.map((item) => unmarshall(item) as ItemType);
 
     // Query results arrive in GSI order; scans still require in-memory sorting.
+    const matchingItems = criteria
+      ? getFilterTypeInfoDataItemsBySearchCriteria(criteria, unmarshalledItems)
+      : unmarshalledItems;
     const sortedItems = indexName
-      ? unmarshalledItems
-      : getSortedItems(sortFields, unmarshalledItems);
+      ? matchingItems
+      : getSortedItems(sortFields, matchingItems);
+    const projectedItems =
+      criteria && selectedFields?.length
+        ? sortedItems.map((item) =>
+            Object.fromEntries(
+              selectedFields
+                .filter((field) => field in item)
+                .map((field) => [field, (item as ItemType)[field]]),
+            ),
+          )
+        : sortedItems;
 
     return {
-      items: sortedItems as ItemType[],
+      items: projectedItems as ItemType[],
       cursor: LastEvaluatedKey
         ? JSON.stringify(unmarshall(LastEvaluatedKey))
         : undefined,

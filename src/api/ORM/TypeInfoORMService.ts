@@ -26,14 +26,15 @@ import {
 } from "../../common/TypeParsing/Validation";
 import {
   ComparisonOperators,
-  FieldCriterion,
   ListItemsConfig,
   ListItemsResults,
   ListRelationshipsConfig,
-  LogicalOperators,
   SearchCriteria,
 } from "../../common/SearchTypes";
-import { validateSearchFields } from "../../common/SearchValidation";
+import {
+  validateSearchCriteria,
+  validateSearchFields,
+} from "../../common/SearchValidation";
 import { validateRelationshipItem } from "../../common/ItemRelationships";
 import {
   DeleteRelationshipResults,
@@ -87,12 +88,12 @@ import { qualifyIndexField } from "../Indexing/fieldQualification";
 import type { IndexMutationScope } from "../Indexing/Types";
 import {
   searchIndex,
+  fingerprintIndexQuery,
   IndexQueryError,
   IndexQueryErrorCode,
   type IndexBackend,
   type IndexedFieldCapabilities,
   type IndexedFieldsByType,
-  type IndexExpression,
   type IndexSearchDiagnostics,
   type IndexSearchLimits,
 } from "../Indexing/query";
@@ -117,7 +118,6 @@ import type {
 } from "../Indexing/structured/StructuredOccupancy";
 import {
   doesTypeInfoDataItemMatchSearchCriteria,
-  getFilterTypeInfoDataItemsBySearchCriteria,
   getSortedItems,
 } from "../../common/SearchUtils";
 import { DATA_ITEM_DB_DRIVER_ERRORS } from "./drivers/common";
@@ -722,32 +722,36 @@ export class TypeInfoORMService implements TypeInfoORMAPI {
       typeof config.criteria === "object" && config.criteria !== null
         ? (config.criteria as Record<string, unknown>)
         : undefined;
-    const rawFieldCriteria = Array.isArray(criteria?.fieldCriteria)
-      ? criteria?.fieldCriteria
-      : [];
-    const fieldCriteria = rawFieldCriteria.map((criterion) => {
-      const value =
-        typeof criterion === "object" && criterion !== null
-          ? (criterion as Record<string, unknown>)
-          : {};
-
+    let describedNodes = 0;
+    const describe = (input: unknown, depth = 1): unknown => {
+      if (
+        ++describedNodes > 128 ||
+        !input ||
+        typeof input !== "object" ||
+        depth > 16
+      )
+        return "invalid";
+      const node = input as Record<string, any>;
+      if ("not" in node) return { not: describe(node.not, depth + 1) };
+      for (const group of ["and", "or"]) {
+        if (Array.isArray(node[group]))
+          return {
+            [group]: node[group]
+              .slice(0, 64)
+              .map((child: unknown) => describe(child, depth + 1)),
+          };
+      }
       return {
         fieldName:
-          typeof value.fieldName === "string" ? value.fieldName : undefined,
-        operator:
-          typeof value.operator === "string" ? value.operator : undefined,
-        customOperator:
-          typeof value.customOperator === "string"
-            ? value.customOperator
-            : undefined,
-        operand:
-          Array.isArray(value.valueOptions)
-            ? `options:${value.valueOptions.length}`
-            : "value" in value
-              ? "value"
-              : "none",
+          typeof node.fieldName === "string" ? node.fieldName : undefined,
+        operator: typeof node.operator === "string" ? node.operator : undefined,
+        operand: Array.isArray(node.valueOptions)
+          ? `options:${node.valueOptions.length}`
+          : "value" in node
+            ? "value"
+            : "none",
       };
-    });
+    };
     const sortFields = Array.isArray(config.sortFields)
       ? config.sortFields.map((sortField) => {
           const value =
@@ -768,11 +772,7 @@ export class TypeInfoORMService implements TypeInfoORMAPI {
       : undefined;
 
     return JSON.stringify({
-      logicalOperator:
-        typeof criteria?.logicalOperator === "string"
-          ? criteria.logicalOperator
-          : undefined,
-      fieldCriteria,
+      criteria: describe(criteria),
       sortFields,
       itemsPerPage:
         typeof config.itemsPerPage === "number" ? config.itemsPerPage : undefined,
@@ -800,8 +800,10 @@ export class TypeInfoORMService implements TypeInfoORMAPI {
             ? (result as { items: unknown[] }).items.length
             : undefined;
 
-        const queryFingerprint =
-          this.getObservedOperationQueryFingerprint(operation, args);
+        const queryFingerprint = this.getObservedOperationQueryFingerprint(
+          operation,
+          args,
+        );
         await this.emitOperationObservation({
           operation,
           typeName: this.getObservedOperationTypeName(args),
@@ -814,8 +816,10 @@ export class TypeInfoORMService implements TypeInfoORMAPI {
 
         return result;
       } catch (error) {
-        const queryFingerprint =
-          this.getObservedOperationQueryFingerprint(operation, args);
+        const queryFingerprint = this.getObservedOperationQueryFingerprint(
+          operation,
+          args,
+        );
         await this.emitOperationObservation({
           operation,
           typeName: this.getObservedOperationTypeName(args),
@@ -1009,47 +1013,10 @@ export class TypeInfoORMService implements TypeInfoORMAPI {
           : undefined;
       const itemPrefix = [...itemResourcePathPrefix, ...(ownerPrefix ?? [])];
 
-      const [
-        typeOperationAccess,
-        allItemOperationsAccess,
-        allOperationsAccess,
-      ] = await Promise.all([
-        getDACRoleHasAccessToDataItem(
-          itemPrefix,
-          typeOperation,
-          typeName,
-          item,
-          typeInfo,
-          accessingRole as DACRole,
-          getDACRoleById,
-          this.dacRoleCache,
-        ),
-        getDACRoleHasAccessToDataItem(
-          itemPrefix,
-          OperationGroup.ALL_ITEM_OPERATIONS,
-          typeName,
-          item,
-          typeInfo,
-          accessingRole as DACRole,
-          getDACRoleById,
-          this.dacRoleCache,
-        ),
-        getDACRoleHasAccessToDataItem(
-          itemPrefix,
-          OperationGroup.ALL_OPERATIONS,
-          typeName,
-          item,
-          typeInfo,
-          accessingRole as DACRole,
-          getDACRoleById,
-          this.dacRoleCache,
-        ),
-      ]);
-
-      return mergeDACDataItemResourceAccessResultMaps(
-        typeOperationAccess,
-        allItemOperationsAccess,
-        allOperationsAccess,
+      return getDACRoleHasAccessToDataItem(
+        itemPrefix,
+        [typeOperation, OperationGroup.ALL_ITEM_OPERATIONS, OperationGroup.ALL_OPERATIONS],
+        typeName, item, typeInfo, accessingRole as DACRole, getDACRoleById, this.dacRoleCache,
       );
     } else {
       return {
@@ -1374,7 +1341,9 @@ export class TypeInfoORMService implements TypeInfoORMAPI {
      * Next offset in filtered/sorted results.
      */
     offset: number,
-  ): string => JSON.stringify({ fullScanCompareOffset: offset });
+    queryFingerprint: string,
+  ): string =>
+    JSON.stringify({ fullScanCompareOffset: offset, queryFingerprint });
 
   /**
    * @returns Decoded offset for full-scan compare pagination.
@@ -1383,17 +1352,25 @@ export class TypeInfoORMService implements TypeInfoORMAPI {
     /**
      * Cursor from list config.
      */
-    cursor?: string,
+    cursor: string | undefined,
+    queryFingerprint: string,
   ): number => {
     if (!cursor) {
       return 0;
     }
 
     try {
-      const parsed = JSON.parse(cursor) as { fullScanCompareOffset?: number };
+      const parsed = JSON.parse(cursor) as {
+        fullScanCompareOffset?: number;
+        queryFingerprint?: string;
+      };
       const offset = parsed.fullScanCompareOffset;
 
-      if (!Number.isFinite(offset) || (offset as number) < 0) {
+      if (
+        !Number.isSafeInteger(offset) ||
+        (offset as number) < 0 ||
+        parsed.queryFingerprint !== queryFingerprint
+      ) {
         throw new Error("Invalid full scan cursor offset");
       }
 
@@ -1405,6 +1382,153 @@ export class TypeInfoORMService implements TypeInfoORMAPI {
       };
     }
   };
+
+  /** Validate the complete query before any driver or index work. */
+  protected async validateQueryAccess(
+    typeName: string,
+    config: ListItemsConfig,
+    selectedFields: (keyof TypeInfoDataItem)[] | undefined,
+    context?: TypeInfoORMContext,
+  ): Promise<void> {
+    const info = this.getTypeInfo(typeName);
+    const limits = this.config.indexing?.limits;
+    const leaves = config.criteria !== undefined
+      ? validateSearchCriteria(config.criteria, {
+          maxDepth: limits?.maxExpressionDepth ?? 16,
+          maxLeaves: limits?.maxLeafCount ?? 64,
+          maxOrBranches: limits?.maxOrBranches ?? 32,
+        })
+      : [];
+    const names = [
+      ...leaves.map((leaf) => leaf.fieldName),
+      ...(config.sortFields ?? []).map((sort) => sort.field),
+      ...(selectedFields ?? []),
+    ];
+    for (const name of names) {
+      const field = typeof name === "string" ? info.fields?.[name] : undefined;
+      if (!field || !Object.hasOwn(info.fields ?? {}, name!) || field.typeReference || field.tags?.deniedOperations?.READ)
+        throw new Error("QUERY_FIELD_ACCESS_DENIED");
+    }
+    this.validateReadOperation(typeName, [...new Set(names as string[])]);
+    if (this.config.useDAC) {
+      const { itemResourcePathPrefix, getDACRoleById, getOwnerPrefix } =
+        this.config.dacConfig;
+      const role = await this.resolveAccessingRole(context);
+      // Owner-specific restrictions are resolved against each canonical item.
+      if (!getOwnerPrefix) {
+        for (const suffix of [
+          [],
+          ...names.map((name) => ["*", name as string, "*"]),
+        ]) {
+          const results = await Promise.all(
+            [
+              TypeOperation.READ,
+              OperationGroup.ALL_ITEM_OPERATIONS,
+              OperationGroup.ALL_OPERATIONS,
+            ].map((operation) =>
+              getResourceAccessByDACRole(
+                [...itemResourcePathPrefix, operation, typeName, ...suffix],
+                role!,
+                getDACRoleById,
+                this.dacRoleCache,
+              ),
+            ),
+          );
+          if (mergeDACAccessResults(...results).denied)
+            throw new Error("QUERY_ACCESS_DENIED");
+        }
+      }
+    }
+  }
+
+  /**
+   * Unknown/denied predicate or order values exclude the item from the query's
+   * visible universe before evaluating any Boolean branch (including NOT).
+   */
+  protected async isQueryItemVisible(
+    typeName: string,
+    item: Partial<TypeInfoDataItem>,
+    config: ListItemsConfig,
+    context?: TypeInfoORMContext,
+  ): Promise<boolean> {
+    if (!this.config.useDAC) return true;
+    const access = await this.getItemDACValidation(
+      item,
+      typeName,
+      TypeOperation.READ,
+      context,
+    );
+    if (!access.allowed || access.denied) return false;
+    const leaves = config.criteria
+      ? validateSearchCriteria(config.criteria)
+      : [];
+    const names = [
+      ...leaves.map((leaf) => leaf.fieldName),
+      ...(config.sortFields ?? []).map((sort) => sort.field!),
+    ];
+    return names.every(
+      (name) =>
+        access.fieldsResources?.[name]?.allowed &&
+        !access.fieldsResources[name].denied,
+    );
+  }
+
+  /** Enumerate a complete bounded canonical typed universe before complementing. */
+  protected async getCanonicalQueryUniverse(
+    typeName: string,
+    config: ListItemsConfig,
+    context?: TypeInfoORMContext,
+  ): Promise<TypeInfoDataItem[]> {
+    const driver = this.getDriverInternal(typeName);
+    const allItems: Partial<TypeInfoDataItem>[] = [];
+    let scanCursor: string | undefined;
+    let pages = 0;
+
+    while (true) {
+      if (++pages > (this.config.indexing?.limits?.maxBackendPages ?? 256)) {
+        throw new IndexQueryError(
+          IndexQueryErrorCode.BUDGET_EXCEEDED,
+          "Canonical query exceeds its page budget.",
+        );
+      }
+      const page = await driver.listItems({
+        itemsPerPage: 250,
+        cursor: scanCursor,
+      });
+
+      allItems.push(...(page.items ?? []));
+      if (
+        allItems.length >
+        (this.config.indexing?.limits?.maxCandidates ?? 10_000)
+      ) {
+        throw new IndexQueryError(
+          IndexQueryErrorCode.BUDGET_EXCEEDED,
+          "Canonical query exceeds its record budget.",
+        );
+      }
+
+      if (!page.cursor) break;
+      if (page.cursor === scanCursor)
+        throw new Error("CANONICAL_QUERY_CURSOR_STALLED");
+
+      scanCursor = page.cursor;
+    }
+
+    const visible: TypeInfoDataItem[] = [];
+    for (const item of allItems) {
+      if (await this.isQueryItemVisible(typeName, item, config, context)) visible.push(item as TypeInfoDataItem);
+    }
+    return visible;
+  }
+
+  /** Evaluate only after establishing the complete query's visible universe. */
+  protected async getCanonicalQueryItems(typeName: string, config: ListItemsConfig,
+    context?: TypeInfoORMContext): Promise<TypeInfoDataItem[]> {
+    const universe = await this.getCanonicalQueryUniverse(typeName, config, context);
+    return config.criteria ? universe.filter(item => doesTypeInfoDataItemMatchSearchCriteria(
+      config.criteria!, item, typeName, this.config.typeInfoMap,
+    )) : universe;
+  }
 
   /**
    * Execute a criteria list via full scan + in-memory compare.
@@ -1436,36 +1560,20 @@ export class TypeInfoORMService implements TypeInfoORMAPI {
      */
     context?: TypeInfoORMContext,
   ): Promise<ListItemsResults<Partial<TypeInfoDataItem>>> {
-    const driver = this.getDriverInternal(typeName);
-    const { criteria, sortFields, itemsPerPage = 10, cursor } = config;
-    const allItems: Partial<TypeInfoDataItem>[] = [];
-    let scanCursor: string | undefined;
-
-    while (true) {
-      const page = await driver.listItems({
-        itemsPerPage: 250,
-        cursor: scanCursor,
-      });
-
-      allItems.push(...(page.items ?? []));
-
-      if (!page.cursor || page.cursor === scanCursor) {
-        break;
-      }
-
-      scanCursor = page.cursor;
-    }
-
-    const filtered = criteria
-      ? (getFilterTypeInfoDataItemsBySearchCriteria(
-          criteria,
-          allItems as TypeInfoDataItem[],
-          typeName,
-          this.config.typeInfoMap,
-        ) as TypeInfoDataItem[])
-      : (allItems as TypeInfoDataItem[]);
+    const { sortFields, itemsPerPage = 10, cursor } = config;
+    const filtered = await this.getCanonicalQueryItems(
+      typeName,
+      config,
+      context,
+    );
     const sorted = getSortedItems(sortFields, filtered);
-    let index = this.decodeFullScanCompareCursor(cursor);
+    const queryFingerprint = fingerprintIndexQuery({
+      typeName,
+      criteria: config.criteria,
+      sortFields,
+      roleId: context?.accessingRoleId,
+    });
+    let index = this.decodeFullScanCompareCursor(cursor, queryFingerprint);
     const cleanedItems: Partial<TypeInfoDataItem>[] = [];
 
     while (index < sorted.length && cleanedItems.length < itemsPerPage) {
@@ -1503,7 +1611,7 @@ export class TypeInfoORMService implements TypeInfoORMAPI {
       items: cleanedItems,
       cursor:
         index < sorted.length
-          ? this.encodeFullScanCompareCursor(index)
+          ? this.encodeFullScanCompareCursor(index, queryFingerprint)
           : undefined,
     };
   }
@@ -1925,13 +2033,8 @@ export class TypeInfoORMService implements TypeInfoORMAPI {
 
     return Object.fromEntries(
       Object.entries(value as Record<string, unknown>)
-        .sort(([left], [right]) =>
-          left < right ? -1 : left > right ? 1 : 0,
-        )
-        .map(([key, entry]) => [
-          key,
-          this.stableIndexMaintenanceValue(entry),
-        ]),
+        .sort(([left], [right]) => (left < right ? -1 : left > right ? 1 : 0))
+        .map(([key, entry]) => [key, this.stableIndexMaintenanceValue(entry)]),
     );
   };
 
@@ -2192,9 +2295,9 @@ export class TypeInfoORMService implements TypeInfoORMAPI {
       itemsPerPage: Math.max(1, config.itemsPerPage ?? 100),
       cursor: config.cursor,
     });
-    const staleTextFields = (config.previousDescriptor?.textFields ?? []).filter(
-      (field) => !currentDescriptor.textFields.includes(field),
-    );
+    const staleTextFields = (
+      config.previousDescriptor?.textFields ?? []
+    ).filter((field) => !currentDescriptor.textFields.includes(field));
     const textMaintenance = this.config.indexing?.backend.text;
     const primaryFieldName = currentDescriptor.primaryField;
     let processedCount = 0;
@@ -2266,11 +2369,15 @@ export class TypeInfoORMService implements TypeInfoORMAPI {
       }
 
       try {
-        await structuredWriter.write(docId, {}, {
-          typeName: previousDescriptor.typeName,
-          deleted: true,
-          expectedVersion: config.structuredVersion,
-        });
+        await structuredWriter.write(
+          docId,
+          {},
+          {
+            typeName: previousDescriptor.typeName,
+            deleted: true,
+            expectedVersion: config.structuredVersion,
+          },
+        );
       } catch (error) {
         if (error instanceof StructuredIndexVersionMismatchError) {
           return {
@@ -3068,8 +3175,7 @@ export class TypeInfoORMService implements TypeInfoORMAPI {
         } = (await driver.listItems(
           {
             criteria: {
-              logicalOperator: LogicalOperators.AND,
-              fieldCriteria: [
+              and: [
                 {
                   fieldName: ItemRelationshipInfoKeys.fromTypeName,
                   operator: ComparisonOperators.EQUALS,
@@ -3173,8 +3279,7 @@ export class TypeInfoORMService implements TypeInfoORMAPI {
       );
       const { items: itemList = [], cursor } = (await driver.listItems({
         criteria: {
-          logicalOperator: LogicalOperators.AND,
-          fieldCriteria: [
+          and: [
             {
               fieldName: ItemRelationshipInfoKeys.fromTypeName,
               operator: ComparisonOperators.EQUALS,
@@ -3257,8 +3362,7 @@ export class TypeInfoORMService implements TypeInfoORMAPI {
         ).listItems({
           ...remainingConfig,
           criteria: {
-            logicalOperator: LogicalOperators.AND,
-            fieldCriteria: [
+            and: [
               {
                 fieldName: ItemRelationshipInfoKeys.fromTypeName,
                 operator: ComparisonOperators.EQUALS,
@@ -3621,6 +3725,7 @@ export class TypeInfoORMService implements TypeInfoORMAPI {
     selectedFields?: (keyof TypeInfoDataItem)[],
     context?: TypeInfoORMContext,
   ): Promise<ListItemsResults<Partial<TypeInfoDataItem>>> => {
+    await this.validateQueryAccess(typeName, config, selectedFields, context);
     const cleanSelectedFields = this.getCleanSelectedFields(
       typeName,
       selectedFields,
@@ -3632,7 +3737,7 @@ export class TypeInfoORMService implements TypeInfoORMAPI {
     const typeInfo = this.getTypeInfo(typeName);
     const { fields: {} = {} } = typeInfo;
     const { criteria, itemsPerPage, cursor, sortFields } = config;
-    const { fieldCriteria = [] }: Partial<SearchCriteria> = criteria || {};
+    const fieldCriteria = criteria ? validateSearchCriteria(criteria) : [];
     const searchFieldValidationResults = validateSearchFields(
       typeName,
       typeInfoMap,
@@ -3642,7 +3747,7 @@ export class TypeInfoORMService implements TypeInfoORMAPI {
     const { valid: searchFieldsValid } = searchFieldValidationResults;
 
     if (searchFieldsValid) {
-      const hasCriteria = !!criteria && fieldCriteria.length > 0;
+      const hasCriteria = !!criteria;
 
       if (hasCriteria && indexing?.backend) {
         try {
@@ -3659,8 +3764,76 @@ export class TypeInfoORMService implements TypeInfoORMAPI {
           }
 
           const orderBy = this.resolveIndexOrderBy(typeName, sortFields);
+          const queryDriver = this.getDriverInternal(typeName);
+          const canonicalOrderValues = new Map<
+            string | number,
+            string | number | boolean | null | undefined
+          >();
+          const getOrderValue = sortFields?.[0]?.field
+            ? (id: string | number) => canonicalOrderValues.get(id)
+            : undefined;
+          const filterCandidates = async (
+            ids: Array<string | number>,
+          ): Promise<Array<string | number>> => {
+            const visible: Array<string | number> = [];
+            for (const id of ids) {
+              try {
+                const item = await queryDriver.readItem(id);
+                if (
+                  (await this.isQueryItemVisible(
+                    typeName,
+                    item,
+                    config,
+                    context,
+                  )) &&
+                  doesTypeInfoDataItemMatchSearchCriteria(
+                    criteria!,
+                    item as TypeInfoDataItem,
+                    typeName,
+                    typeInfoMap,
+                  )
+                ) {
+                  visible.push(id);
+                  if (sortFields?.[0]?.field)
+                    canonicalOrderValues.set(
+                      id,
+                      item[sortFields[0].field] as
+                        | string
+                        | number
+                        | boolean
+                        | null
+                        | undefined,
+                    );
+                }
+              } catch (error: any) {
+                if (
+                  error?.message !== DATA_ITEM_DB_DRIVER_ERRORS.ITEM_NOT_FOUND
+                )
+                  throw error;
+              }
+            }
+            return visible;
+          };
+          let canonicalUniverse: Promise<TypeInfoDataItem[]> | undefined;
+          const evaluateCanonicalCriteria = async (expressionCriteria: SearchCriteria): Promise<Array<string | number>> => {
+            canonicalUniverse ??= this.getCanonicalQueryUniverse(typeName, config, context);
+            const universe = await canonicalUniverse;
+            return universe.filter(item => doesTypeInfoDataItemMatchSearchCriteria(
+              expressionCriteria, item, typeName, typeInfoMap,
+            )).map(item => item[String(typeInfo.primaryField)] as string | number);
+          };
+          const planFingerprintParts = {
+            fields: indexing.fieldsByType?.[typeName],
+            roleId: context?.accessingRoleId,
+            criteria,
+            sortFields,
+          };
+
           let page = await searchIndex(indexing.backend, expression, {
             typeName,
+            evaluateCanonicalCriteria,
+            filterCandidates,
+            getOrderValue,
             limit: itemsPerPage,
             cursor,
             orderBy,
@@ -3668,7 +3841,7 @@ export class TypeInfoORMService implements TypeInfoORMAPI {
               this.buildIndexWriteContext(typeName).occupancyFields,
             tokenizer: indexing.tokenizer,
             limits: indexing.limits,
-            planFingerprintParts: indexing.fieldsByType?.[typeName],
+            planFingerprintParts,
           });
           this.emitListRoutingDecision(
             typeName,
@@ -3685,15 +3858,15 @@ export class TypeInfoORMService implements TypeInfoORMAPI {
           while (true) {
             for (const docId of page.candidateIds) {
               try {
-                const item = await driver.readItem(
-                  docId as any,
-                  page.requiresCanonicalVerification || useDAC
-                    ? undefined
-                    : cleanSelectedFields,
-                );
+                const item = await driver.readItem(docId as any, undefined);
 
                 if (
-                  page.requiresCanonicalVerification &&
+                  !(await this.isQueryItemVisible(
+                    typeName,
+                    item,
+                    config,
+                    context,
+                  )) ||
                   !doesTypeInfoDataItemMatchSearchCriteria(
                     criteria,
                     item,
@@ -3741,6 +3914,9 @@ export class TypeInfoORMService implements TypeInfoORMAPI {
 
             page = await searchIndex(indexing.backend, expression, {
               typeName,
+              evaluateCanonicalCriteria,
+              filterCandidates,
+              getOrderValue,
               limit: (itemsPerPage ?? 10) - items.length,
               cursor: page.cursor,
               orderBy,
@@ -3748,7 +3924,7 @@ export class TypeInfoORMService implements TypeInfoORMAPI {
                 this.buildIndexWriteContext(typeName).occupancyFields,
               tokenizer: indexing.tokenizer,
               limits: indexing.limits,
-              planFingerprintParts: indexing.fieldsByType?.[typeName],
+              planFingerprintParts,
             });
           }
 
@@ -3818,6 +3994,15 @@ export class TypeInfoORMService implements TypeInfoORMAPI {
         );
       }
 
+      if (useDAC) {
+        return this.listByFullScanAndCompare(
+          typeName,
+          config,
+          cleanSelectedFields,
+          useDAC,
+          context,
+        );
+      }
       this.emitListRoutingDecision(
         typeName,
         "canonicalDriverList",

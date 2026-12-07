@@ -17,7 +17,6 @@ import {
 import { ItemRelationshipInfoIdentifyingKeys } from "../common/ItemRelationshipInfoTypes";
 import {
   ComparisonOperators,
-  LogicalOperators,
   type SearchCriteria,
 } from "../common/SearchTypes";
 import type {
@@ -811,8 +810,7 @@ export const runHealthQueryFingerprintScenario = async () => {
   );
 
   const getCriteria = (value: number): SearchCriteria => ({
-    logicalOperator: LogicalOperators.AND,
-    fieldCriteria: [
+    and: [
       {
         fieldName: "rating",
         operator: ComparisonOperators.EQUALS,

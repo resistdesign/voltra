@@ -1,3 +1,8 @@
+import { validateSearchCriteria } from "../../../common/SearchValidation";
+import {
+  ComparisonOperators,
+  type SearchCriteria,
+} from "../../../common/SearchTypes";
 import { searchExact, searchLossy } from "../API";
 import { SEARCH_DEFAULTS } from "../Handler/Config";
 import { compareDocId } from "../docId";
@@ -56,7 +61,10 @@ const isValueExpression = (
   | IndexRangeExpression
   | { and: IndexExpression[] }
   | { or: IndexExpression[] } => {
-  if (isText(expression)) {
+  if (
+    isText(expression) ||
+    ("type" in expression && expression.type === "canonical")
+  ) {
     return false;
   }
   if (!isBoolean(expression)) {
@@ -72,7 +80,7 @@ const toWhere = (expression: IndexExpression): Where => {
       ? { and: expression.and.map(toWhere) }
       : { or: expression.or.map(toWhere) };
   }
-  if (expression.type === "text") {
+  if (expression.type === "text" || expression.type === "canonical") {
     throw new IndexQueryError(
       IndexQueryErrorCode.UNSUPPORTED_EXPRESSION,
       "Text expressions cannot be executed by the value-index reader.",
@@ -107,7 +115,9 @@ const findOrderExpression = (
   field: string,
 ): IndexTermExpression | IndexRangeExpression | undefined => {
   if (!isBoolean(expression)) {
-    return expression.type !== "text" && expression.field === field
+    return expression.type !== "text" &&
+      expression.type !== "canonical" &&
+      expression.field === field
       ? expression
       : undefined;
   }
@@ -313,6 +323,19 @@ const materializeExpression = async (
   expression: IndexExpression,
   context: ExecutionContext,
 ): Promise<MaterializedCandidates> => {
+  if ("type" in expression && expression.type === "canonical") {
+    if (!context.options.evaluateCanonicalCriteria) {
+      throw new IndexQueryError(
+        IndexQueryErrorCode.UNSUPPORTED_EXPRESSION,
+        "Canonical expressions require an authorized typed universe evaluator.",
+      );
+    }
+    const ids = await context.options.evaluateCanonicalCriteria(
+      expression.criteria,
+    );
+    addPage(context, ids, false);
+    return { ids, exact: true, driverKind: "term" };
+  }
   if (isValueExpression(expression)) {
     return materializeValueExpression(expression, context);
   }
@@ -321,7 +344,8 @@ const materializeExpression = async (
   }
 
   const booleanExpression = expression as
-    { and: IndexExpression[] } | { or: IndexExpression[] };
+    | { and: IndexExpression[] }
+    | { or: IndexExpression[] };
   const children =
     "and" in booleanExpression ? booleanExpression.and : booleanExpression.or;
   const orderedChildren =
@@ -383,6 +407,45 @@ const validateExpression = (
       children.forEach((child) => visit(child, depth + 1));
       return;
     }
+    if ("type" in node && node.type === "canonical") {
+      const criteriaLeaves = validateSearchCriteria(node.criteria, {
+        maxDepth: limits.maxExpressionDepth - depth + 1,
+        maxLeaves: limits.maxLeafCount,
+        maxOrBranches: limits.maxOrBranches,
+      });
+      const countBranches = (criteria: SearchCriteria): void => {
+        if ("not" in criteria) countBranches(criteria.not!);
+        else if ("and" in criteria) criteria.and!.forEach(countBranches);
+        else if ("or" in criteria) {
+          orBranches += criteria.or!.length;
+          criteria.or!.forEach(countBranches);
+        }
+      };
+      countBranches(node.criteria);
+      for (const leaf of criteriaLeaves) {
+        if (
+          [
+            ComparisonOperators.LIKE,
+            ComparisonOperators.CASE_INSENSITIVE_CONTAINS,
+            ComparisonOperators.CASE_INSENSITIVE_EQUALS,
+            ComparisonOperators.TEXT_EXACT,
+            ComparisonOperators.TEXT_PHRASE,
+            ComparisonOperators.TEXT_PREFIX,
+            ComparisonOperators.TEXT_LOSSY,
+            ComparisonOperators.STARTS_WITH,
+          ].includes(leaf.operator) &&
+          typeof leaf.value === "string" &&
+          leaf.value.split(/\s+/).filter(Boolean).length > limits.maxTextTokens
+        ) {
+          throw new IndexQueryError(
+            IndexQueryErrorCode.BUDGET_EXCEEDED,
+            "Canonical text query exceeds its token budget.",
+          );
+        }
+      }
+      leaves += criteriaLeaves.length;
+      return;
+    }
     if (
       isText(node) &&
       node.query.split(/\s+/).filter(Boolean).length > limits.maxTextTokens
@@ -430,15 +493,17 @@ const sortCandidates = async (
   if (!orderBy) {
     return [...ids].sort(compareDocId);
   }
-  if (!context.backend.values.documents) {
+  if (!context.options.getOrderValue && !context.backend.values.documents) {
     throw new IndexQueryError(
       IndexQueryErrorCode.UNSUPPORTED_ORDER,
       "Globally ordered indexed queries require canonical value documents.",
     );
   }
   const values = new Map<DocId, unknown>();
-  const documents = context.backend.values.documents;
-  if (documents.getMany) {
+  const documents = context.backend.values.documents!;
+  if (context.options.getOrderValue) {
+    for (const id of ids) values.set(id, context.options.getOrderValue(id));
+  } else if (documents.getMany) {
     const fieldsById = await documents.getMany(ids, context.options.typeName);
     for (const id of ids) {
       values.set(id, fieldsById.get(id)?.[orderBy.field]);
@@ -516,7 +581,11 @@ export const searchIndex = async (
     candidatesExamined: 0,
   };
   const result = await materializeExpression(expression, context);
-  const candidates = await sortCandidates(result.ids, context);
+  const uniqueIds = Array.from(new Set(result.ids));
+  const verified = options.filterCandidates
+    ? await options.filterCandidates(uniqueIds)
+    : uniqueIds;
+  const candidates = await sortCandidates(verified, context);
   const offset = decoded?.offset ?? 0;
   const limit = Math.max(1, options.limit ?? 10);
   const candidateIds = candidates.slice(offset, offset + limit);

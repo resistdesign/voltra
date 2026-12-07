@@ -4,6 +4,7 @@
  * Logical indexed-query contracts. Expressions describe requested semantics;
  * physical backend capabilities decide how each leaf is executed.
  */
+import type { SearchCriteria } from "../../../common/SearchTypes";
 import type { DocId, TextIndexBackend } from "../Types";
 import type { StructuredSearchDependencies } from "../structured/SearchStructured";
 import type { StructuredWriter } from "../structured/Handlers";
@@ -64,7 +65,8 @@ export type IndexExpression =
   | IndexRangeExpression
   | IndexTextExpression
   | IndexAndExpression
-  | IndexOrExpression;
+  | IndexOrExpression
+  | { type: "canonical"; criteria: SearchCriteria };
 
 /** Text capabilities enabled for one field. */
 export type IndexedTextCapabilities = Partial<Record<TextMatchMode, true>>;
@@ -159,7 +161,7 @@ export class IndexQueryError extends Error {
 /** Plan diagnostics emitted separately from top-level route selection. */
 export type IndexSearchDiagnostics = {
   expressionKinds: Array<
-    "term" | "between" | "gte" | "lte" | "text" | "and" | "or"
+    "term" | "between" | "gte" | "lte" | "text" | "canonical" | "and" | "or"
   >;
   driverKind: "term" | "range" | "text";
   mixed: boolean;
@@ -181,6 +183,16 @@ export type IndexCandidatePage = {
 export type IndexSearchOptions = {
   /** TypeInfo namespace used to read canonical value documents. */
   typeName?: string;
+  /**
+   * Evaluate a public expression over canonical, authorized records of typeName.
+   * Required for negation; must never complement approximate index candidates.
+   * The evaluator must fail on budget overflow rather than truncate its universe.
+   */
+  evaluateCanonicalCriteria?: (criteria: SearchCriteria) => Promise<DocId[]>;
+  /** Authoritative canonical access/membership check before ordering or pagination. */
+  filterCandidates?: (ids: DocId[]) => Promise<DocId[]>;
+  /** Read an already-authorized canonical scalar sort value instead of an index mirror. */
+  getOrderValue?: (id: DocId) => IndexQueryValue | undefined;
   limit?: number;
   cursor?: string;
   orderBy?: IndexOrderBy;

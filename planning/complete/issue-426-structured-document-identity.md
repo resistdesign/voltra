@@ -11,7 +11,7 @@ Scope excludes application ID changes, consistency/transaction refactors, and dr
 
 Validation: original production code fails the shared-ID regression (2 pass, 1 fail); fixed code passes. Full suite: 1,032 core and 58 native tests; build passed. Health legacy-identity regression passes (18 Health tests). All three drivers pass typed-state conformance. Existing persisted structured indexes require a clean rebuild, documented in README.
 
-PR opened: https://github.com/resistdesign/voltra/pull/427. All implementation and validation work is complete. Plan remains active pending user agreement that the work is finished.
+PR opened: https://github.com/resistdesign/voltra/pull/427. All implementation and validation work is complete. Owner authorized closing this completed plan on 2026-12-07 when assigning #428; it is now in planning/complete/.
 
 ## PR check follow-up
 

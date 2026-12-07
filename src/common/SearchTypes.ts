@@ -148,11 +148,13 @@ export type SingleValueComparisonOperator = Exclude<
 
 /** Comparison operators that require a `valueOptions` array. */
 export type MultipleValueComparisonOperator =
-  ComparisonOperators.IN | ComparisonOperators.NOT_IN;
+  | ComparisonOperators.IN
+  | ComparisonOperators.NOT_IN;
 
 /** Comparison operators that require exactly two `valueOptions`. */
 export type RangeComparisonOperator =
-  ComparisonOperators.BETWEEN | ComparisonOperators.NOT_BETWEEN;
+  | ComparisonOperators.BETWEEN
+  | ComparisonOperators.NOT_BETWEEN;
 
 /** Comparison operators that do not accept comparison values. */
 export type ValuelessComparisonOperator =
@@ -174,7 +176,6 @@ export type SingleValueFieldCriterion = FieldCriterionBase & {
    * Comparison operator to apply.
    * */
   operator: SingleValueComparisonOperator;
-  customOperator?: never;
   /** Primary comparison value. */
   value: any;
   valueOptions?: never;
@@ -183,7 +184,6 @@ export type SingleValueFieldCriterion = FieldCriterionBase & {
 /** An `IN` or `NOT_IN` criterion requiring an options array. */
 export type MultipleValueFieldCriterion = FieldCriterionBase & {
   operator: MultipleValueComparisonOperator;
-  customOperator?: never;
   value?: never;
   /** Candidate values to compare against. */
   valueOptions: any[];
@@ -192,7 +192,6 @@ export type MultipleValueFieldCriterion = FieldCriterionBase & {
 /** A range criterion requiring exactly two boundary values. */
 export type RangeFieldCriterion = FieldCriterionBase & {
   operator: RangeComparisonOperator;
-  customOperator?: never;
   value?: never;
   /** Inclusive lower and upper range boundaries. */
   valueOptions: [any, any];
@@ -201,48 +200,29 @@ export type RangeFieldCriterion = FieldCriterionBase & {
 /** A comparison criterion that accepts no values. */
 export type ValuelessFieldCriterion = FieldCriterionBase & {
   operator: ValuelessComparisonOperator;
-  customOperator?: never;
   value?: never;
   valueOptions?: never;
 };
 
-/**
- * Escape hatch for backend-specific operators whose operand shape is not known
- * to Voltra.
- * */
-export type CustomFieldCriterion = FieldCriterionBase & {
-  operator?: never;
-  /**
-   * Custom operator label when using backend-specific operators.
-   * */
-  customOperator: string;
-  value?: any;
-  valueOptions?: any[];
-};
-
-/**
- * A field criterion whose operand shape is determined by its operator.
- * */
+/** A field criterion whose operand shape is determined by its operator. */
 export type FieldCriterion =
   | SingleValueFieldCriterion
   | MultipleValueFieldCriterion
   | RangeFieldCriterion
-  | ValuelessFieldCriterion
-  | CustomFieldCriterion;
+  | ValuelessFieldCriterion;
 
 /**
- * The criteria for a search.
- * */
-export type SearchCriteria = {
-  /**
-   * Logical operator to apply across field criteria.
-   * */
-  logicalOperator: LogicalOperators;
-  /**
-   * Field-level criteria to evaluate.
-   * */
-  fieldCriteria: FieldCriterion[];
-};
+ * Serializable recursive criteria. A field predicate needs no wrapper.
+ * Empty Boolean groups are invalid; NOT complements the authorized typed universe.
+ * @example
+ * { and: [{ fieldName: "active", operator: ComparisonOperators.EQUALS, value: true },
+ *         { not: { fieldName: "title", operator: ComparisonOperators.IS_EMPTY } }] }
+ */
+export type SearchCriteria =
+  | FieldCriterion
+  | { and: SearchCriteria[]; or?: never; not?: never; fieldName?: never }
+  | { or: SearchCriteria[]; and?: never; not?: never; fieldName?: never }
+  | { not: SearchCriteria; and?: never; or?: never; fieldName?: never };
 
 /**
  * The results from a request to list items.

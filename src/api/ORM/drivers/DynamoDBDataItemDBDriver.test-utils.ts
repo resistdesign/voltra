@@ -8,10 +8,7 @@ import {
 } from "@aws-sdk/client-dynamodb";
 import { marshall, unmarshall } from "@aws-sdk/util-dynamodb";
 import { DynamoDBDataItemDBDriver } from "./DynamoDBDataItemDBDriver";
-import {
-  ComparisonOperators,
-  LogicalOperators,
-} from "../../../common/SearchTypes";
+import { ComparisonOperators } from "../../../common/SearchTypes";
 import { DATA_ITEM_DB_DRIVER_ERRORS } from "./common/Types";
 import { SEARCH_VALIDATION_ERRORS } from "../../../common/SearchValidation";
 
@@ -302,8 +299,7 @@ const runDynamoDBDataItemDriverInOperatorScenario = async () => {
   const canonicalResults = await driver.listItems({
     itemsPerPage: 10,
     criteria: {
-      logicalOperator: LogicalOperators.AND,
-      fieldCriteria: [
+      and: [
         {
           fieldName: "status",
           operator: ComparisonOperators.IN,
@@ -320,8 +316,7 @@ const runDynamoDBDataItemDriverInOperatorScenario = async () => {
   const combinedResults = await driver.listItems({
     itemsPerPage: 10,
     criteria: {
-      logicalOperator: LogicalOperators.AND,
-      fieldCriteria: [
+      and: [
         {
           fieldName: "status",
           operator: ComparisonOperators.IN,
@@ -347,8 +342,7 @@ const runDynamoDBDataItemDriverInOperatorScenario = async () => {
     await emptyCandidatesDriver.listItems({
       itemsPerPage: 10,
       criteria: {
-        logicalOperator: LogicalOperators.AND,
-        fieldCriteria: [
+        and: [
           {
             fieldName: "status",
             operator: ComparisonOperators.IN,
@@ -388,22 +382,21 @@ const runDynamoDBDataItemDriverUndefinedCreateScenario = async () => {
 const runDynamoDBDataItemDriverUndefinedFilterValueInternalScenario = async () => {
   const { driver, getLastScanInput } = buildDriver();
 
-  await driver.listItems({
-    itemsPerPage: 10,
-    criteria: {
-      logicalOperator: LogicalOperators.AND,
-      fieldCriteria: [
-        {
-          fieldName: "metadata",
-          operator: ComparisonOperators.EQUALS,
-          value: {
-            label: "kept",
-            optional: undefined,
+    await driver.listItems({
+      itemsPerPage: 10,
+      criteria: {
+        and: [
+          {
+            fieldName: "metadata",
+            operator: ComparisonOperators.EQUALS,
+            value: {
+              label: "kept",
+              optional: undefined,
+            },
           },
-        },
-      ],
-    },
-  });
+        ],
+      },
+    });
 
   const input = getLastScanInput();
   const values = input?.ExpressionAttributeValues
@@ -450,8 +443,7 @@ const runDynamoDBDataItemDriverScenario = async () => {
   const filtered = await driver.listItems({
     itemsPerPage: 10,
     criteria: {
-      logicalOperator: LogicalOperators.AND,
-      fieldCriteria: [
+      and: [
         {
           fieldName: "age",
           operator: ComparisonOperators.GREATER_THAN_OR_EQUAL,
@@ -471,8 +463,7 @@ const runDynamoDBDataItemDriverScenario = async () => {
     itemsPerPage: 10,
     sortFields: [{ field: "age" }, { field: "name", reverse: true }],
     criteria: {
-      logicalOperator: LogicalOperators.AND,
-      fieldCriteria: [
+      and: [
         {
           fieldName: "age",
           operator: ComparisonOperators.GREATER_THAN_OR_EQUAL,
@@ -487,8 +478,7 @@ const runDynamoDBDataItemDriverScenario = async () => {
     itemsPerPage: 10,
     sortFields: [{ field: "age", reverse: true }],
     criteria: {
-      logicalOperator: LogicalOperators.AND,
-      fieldCriteria: [
+      and: [
         {
           fieldName: "age",
           operator: ComparisonOperators.GREATER_THAN_OR_EQUAL,
@@ -519,8 +509,7 @@ const runDynamoDBDataItemDriverScenario = async () => {
     itemsPerPage: 10,
     sortFields: [{ field: "age" }, { field: "name", reverse: true }],
     criteria: {
-      logicalOperator: LogicalOperators.AND,
-      fieldCriteria: [
+      and: [
         {
           fieldName: "age",
           operator: ComparisonOperators.GREATER_THAN_OR_EQUAL,
@@ -535,8 +524,7 @@ const runDynamoDBDataItemDriverScenario = async () => {
     itemsPerPage: 10,
     sortFields: [{ field: "age", reverse: true }],
     criteria: {
-      logicalOperator: LogicalOperators.AND,
-      fieldCriteria: [
+      and: [
         {
           fieldName: "age",
           operator: ComparisonOperators.GREATER_THAN_OR_EQUAL,
@@ -612,8 +600,15 @@ const runDynamoDBDataItemDriverScenario = async () => {
   };
 };
 
-export const runDynamoDBDataItemDriverUndefinedFilterValueScenario = async () =>
-  runDynamoDBDataItemDriverUndefinedFilterValueInternalScenario();
+export const runDynamoDBDataItemDriverUndefinedFilterValueScenario =
+  async () => {
+    try {
+      await runDynamoDBDataItemDriverUndefinedFilterValueInternalScenario();
+      return "accepted";
+    } catch (error: any) {
+      return error.message;
+    }
+  };
 
 export const runDynamoDBDataItemDriverUndefinedCreateKeysScenario = async () =>
   runDynamoDBDataItemDriverUndefinedCreateScenario();

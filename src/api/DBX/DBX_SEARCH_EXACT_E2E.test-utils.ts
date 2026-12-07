@@ -1,6 +1,5 @@
 import {
   ComparisonOperators,
-  LogicalOperators,
   type ListItemsResults,
 } from "../../common/SearchTypes";
 import { runDbxRequest } from "./DBXRequest";
@@ -93,8 +92,7 @@ const runExactSearch = async (runtime: ReturnType<typeof buildDbxRuntime>) => {
       {
         itemsPerPage: 10,
         criteria: {
-          logicalOperator: LogicalOperators.AND,
-          fieldCriteria: [
+          and: [
             {
               fieldName: "body",
               operator: ComparisonOperators.TEXT_PHRASE,

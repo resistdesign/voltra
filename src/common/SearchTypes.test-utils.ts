@@ -10,8 +10,7 @@ import { ItemRelationshipInfoKeys } from "./ItemRelationshipInfoTypes";
 
 const getSearchTypesScenarioData = () => {
   const criteria: SearchCriteria = {
-    logicalOperator: LogicalOperators.AND,
-    fieldCriteria: [
+    and: [
       {
         fieldName: "title",
         operator: ComparisonOperators.LIKE,

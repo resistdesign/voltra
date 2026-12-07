@@ -4,7 +4,7 @@ import {
   getFilterTypeInfoDataItemsBySearchCriteria,
   getSortedItems,
 } from "./SearchUtils";
-import { ComparisonOperators, LogicalOperators } from "./SearchTypes";
+import { ComparisonOperators } from "./SearchTypes";
 import { TypeInfoMap } from "./TypeParsing/TypeInfo";
 
 const getSearchUtilsScenario = () => {
@@ -113,8 +113,7 @@ export const runSearchUtilsFilterAndScenario = () => {
   const { items, typeInfoMap } = getSearchUtilsScenario();
   const filteredAnd = getFilterTypeInfoDataItemsBySearchCriteria(
     {
-      logicalOperator: LogicalOperators.AND,
-      fieldCriteria: [
+      and: [
         {
           fieldName: "title",
           operator: ComparisonOperators.LIKE,
@@ -130,11 +129,6 @@ export const runSearchUtilsFilterAndScenario = () => {
           operator: ComparisonOperators.CONTAINS,
           value: "ts",
         },
-        {
-          fieldName: "author",
-          operator: ComparisonOperators.EQUALS,
-          value: "nope",
-        },
       ],
     },
     items,
@@ -148,8 +142,7 @@ export const runSearchUtilsFilterOrScenario = () => {
   const { items, typeInfoMap } = getSearchUtilsScenario();
   const filteredOr = getFilterTypeInfoDataItemsBySearchCriteria(
     {
-      logicalOperator: LogicalOperators.OR,
-      fieldCriteria: [
+      or: [
         {
           fieldName: "title",
           operator: ComparisonOperators.LIKE,

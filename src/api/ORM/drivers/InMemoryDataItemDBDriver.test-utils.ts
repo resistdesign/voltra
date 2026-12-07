@@ -1,8 +1,5 @@
 import { InMemoryDataItemDBDriver } from "./InMemoryDataItemDBDriver";
-import {
-  ComparisonOperators,
-  LogicalOperators,
-} from "../../../common/SearchTypes";
+import { ComparisonOperators } from "../../../common/SearchTypes";
 
 type TestItem = {
   id: string;
@@ -52,8 +49,7 @@ const runInMemoryDataItemDriverScenario = async () => {
     itemsPerPage: 10,
     sortFields: [{ field: "age" }],
     criteria: {
-      logicalOperator: LogicalOperators.AND,
-      fieldCriteria: [
+      and: [
         {
           fieldName: "age",
           operator: ComparisonOperators.GREATER_THAN_OR_EQUAL,

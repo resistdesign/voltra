@@ -347,9 +347,9 @@ export const getDACRoleHasAccessToDataItem = async (
    */
   prefixPath: LiteralValue[],
   /**
-   * ORM operation to evaluate.
+   * Operation paths to combine before checking all values of a collection.
    */
-  operation: ORMOperation,
+  operations: ORMOperation[],
   /**
    * Type name for the item.
    */
@@ -402,22 +402,29 @@ export const getDACRoleHasAccessToDataItem = async (
         primaryFieldValue !== null &&
         !Array.isArray(primaryFieldValue)
       ) {
-        const dataItemFields = Object.keys(dataItem);
-        const primaryResourcePath = getDataItemDACResourcePath(
-          cleanItemPathPrefix,
-          operation,
-          typeName,
-          primaryFieldValue,
+        const dataItemFields = Object.keys(fields);
+        const primaryResourcePaths = operations.map((operation) =>
+          getDataItemDACResourcePath(
+            cleanItemPathPrefix,
+            operation,
+            typeName,
+            primaryFieldValue,
+          ),
+        );
+        const primaryAccesses = await Promise.all(
+          primaryResourcePaths.map((path) =>
+            getResourceAccessByDACRole(
+              path,
+              role,
+              getDACRoleById,
+              dacRoleCache,
+            ),
+          ),
         );
         const {
           allowed: primaryResourceAllowed,
           denied: primaryResourceDenied,
-        } = await getResourceAccessByDACRole(
-          primaryResourcePath,
-          role,
-          getDACRoleById,
-          dacRoleCache,
-        );
+        } = mergeDACAccessResults(...primaryAccesses);
 
         resultMap.allowed = primaryResourceAllowed;
         resultMap.denied = primaryResourceDenied;
@@ -428,27 +435,38 @@ export const getDACRoleHasAccessToDataItem = async (
           if (typeInfoField) {
             const { typeReference, array: fieldIsArray } = typeInfoField;
 
-            if (!typeReference && !fieldIsArray) {
-              const fieldResourcePath = getDataItemFieldValueDACResourcePath(
-                primaryResourcePath,
-                dIF,
-                dataItem[dIF] as LiteralValue,
+            if (!typeReference) {
+              const value = dataItem[dIF];
+              const values =
+                fieldIsArray && Array.isArray(value)
+                  ? value.length
+                    ? value
+                    : [null]
+                  : [value ?? null];
+              const accesses = await Promise.all(
+                values.map(async (entry) => {
+                  const operationAccesses = await Promise.all(
+                    primaryResourcePaths.map((path) =>
+                      getResourceAccessByDACRole(
+                        getDataItemFieldValueDACResourcePath(
+                          path,
+                          dIF,
+                          entry as LiteralValue,
+                        ),
+                        role,
+                        getDACRoleById,
+                        dacRoleCache,
+                      ),
+                    ),
+                  );
+                  return mergeDACAccessResults(...operationAccesses);
+                }),
               );
-              const {
-                allowed: fieldResourceAllowed,
-                denied: fieldResourceDenied,
-              } = await getResourceAccessByDACRole(
-                fieldResourcePath,
-                role,
-                getDACRoleById,
-                dacRoleCache,
-              );
-
               resultMap.fieldsResources = {
                 ...resultMap.fieldsResources,
                 [dIF]: {
-                  allowed: fieldResourceAllowed,
-                  denied: fieldResourceDenied,
+                  allowed: accesses.every((access) => access.allowed),
+                  denied: accesses.some((access) => access.denied),
                 },
               };
             }

@@ -6,7 +6,6 @@ import {
 } from "../../src/api";
 import {
   ComparisonOperators,
-  LogicalOperators,
   type ListItemsConfig,
   type TypeInfoPack,
 } from "../../src/common";
@@ -25,9 +24,7 @@ const READ_ONLY_ANNOTATIONS = {
   openWorldHint: false,
 };
 
-const getDemoTypeInfoPack = (
-  entryTypeName: string,
-): TypeInfoPack => ({
+const getDemoTypeInfoPack = (entryTypeName: string): TypeInfoPack => ({
   entryTypeName,
   typeInfoMap: DemoTypeInfoMap,
 });
@@ -38,9 +35,7 @@ const getDemoTypeFields = (typeName: string): string[] =>
 const PERSON_FIELDS = getDemoTypeFields("MCPDemoPerson");
 const CAR_FIELDS = getDemoTypeFields("MCPDemoCar");
 
-const getPagingConfig = (
-  input: MCPDemoListPeopleInput,
-): ListItemsConfig => {
+const getPagingConfig = (input: MCPDemoListPeopleInput): ListItemsConfig => {
   const config: ListItemsConfig = {
     itemsPerPage: input.itemsPerPage ?? 5,
   };
@@ -110,8 +105,7 @@ export const addDemoMCPToRouteMap = (
           const fieldName = input.field === "make" ? "make" : "model";
 
           config.criteria = {
-            logicalOperator: LogicalOperators.AND,
-            fieldCriteria: [
+            and: [
               {
                 fieldName,
                 operator: ComparisonOperators.LIKE,

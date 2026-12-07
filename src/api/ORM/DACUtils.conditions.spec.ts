@@ -9,7 +9,7 @@ export const getDACRoleHasAccessToDataItemConditions: Parameters<
   typeof getDACRoleHasAccessToDataItem
 > = [
   ["DEMO", "APP"],
-  OperationGroup.ALL_OPERATIONS,
+  [OperationGroup.ALL_OPERATIONS],
   "Contact",
   {
     id: "a38bc40e-052d-47e2-89c5-6a1e5593bc7f",

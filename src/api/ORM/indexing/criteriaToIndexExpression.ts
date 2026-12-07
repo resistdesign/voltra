@@ -7,9 +7,9 @@
 import {
   ComparisonOperators,
   type FieldCriterion,
-  LogicalOperators,
   type SearchCriteria,
 } from "../../../common/SearchTypes";
+import { validateSearchCriteria } from "../../../common/SearchValidation";
 import { TypeInfoORMServiceError } from "../../../common/TypeInfoORM";
 import { qualifyIndexField } from "../../Indexing/fieldQualification";
 import {
@@ -91,11 +91,12 @@ const compileCriterion = (
 
   switch (operator) {
     case ComparisonOperators.EQUALS:
-      if (!capability.exact) return unsupported(criterion);
+      if (capability.collection ? !capability.membership : !capability.exact)
+        return unsupported(criterion);
       return {
         type: "term",
         field,
-        mode: "eq",
+        mode: capability.collection ? "contains" : "eq",
         value: scalar(criterion.value, criterion),
       };
     case ComparisonOperators.CONTAINS:
@@ -170,18 +171,20 @@ export const criteriaToIndexExpression = (
   criteria: SearchCriteria | undefined,
   capabilities: Record<string, IndexedFieldCapabilities> | undefined,
 ): IndexExpression | undefined => {
-  if (!criteria?.fieldCriteria?.length) {
-    return undefined;
-  }
-  const children = normalizedChildren(
-    criteria.fieldCriteria.map((criterion) =>
-      compileCriterion(typeName, criterion, capabilities ?? {}),
-    ),
-  );
-  if (children.length === 1) {
-    return children[0];
-  }
-  return criteria.logicalOperator === LogicalOperators.OR
-    ? { or: children }
-    : { and: children };
+  if (criteria === undefined) return undefined;
+  validateSearchCriteria(criteria);
+  const compile = (node: SearchCriteria): IndexExpression => {
+    // Negation requires canonical values in the complete authorized universe;
+    // approximate index postings can never be complemented.
+    if ("not" in node) return { type: "canonical", criteria: node };
+    if ("and" in node || "or" in node) {
+      const children = normalizedChildren(
+        ("and" in node ? node.and! : node.or!).map(compile),
+      );
+      if (children.length === 1) return children[0];
+      return "and" in node ? { and: children } : { or: children };
+    }
+    return compileCriterion(typeName, node, capabilities ?? {});
+  };
+  return compile(criteria);
 };

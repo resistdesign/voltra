@@ -1,8 +1,5 @@
 import { InMemoryFileItemDBDriver } from "./InMemoryFileItemDBDriver";
-import {
-  ComparisonOperators,
-  LogicalOperators,
-} from "../../../common/SearchTypes";
+import { ComparisonOperators } from "../../../common/SearchTypes";
 import type { BaseFileItem } from "./S3FileItemDBDriver";
 
 const buildDriver = () =>
@@ -51,8 +48,7 @@ const runInMemoryFileItemDriverScenario = async () => {
       itemsPerPage: 10,
       sortFields: [{ field: "name" }],
       criteria: {
-        logicalOperator: LogicalOperators.AND,
-        fieldCriteria: [
+        and: [
           {
             fieldName: "directory",
             operator: ComparisonOperators.EQUALS,
