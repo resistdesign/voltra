@@ -156,7 +156,11 @@ export class StructuredDdbReader implements StructuredSearchDependencies {
       mode: "eq" | "contains",
       value: WhereValue,
       options: StructuredQueryOptions = {},
-    ): Promise<{ candidateIds: DocId[]; lastEvaluatedKey?: string }> => {
+    ): Promise<{
+      candidateIds: DocId[];
+      lastEvaluatedKey?: string;
+      orderValues?: WhereValue[];
+    }> => {
       const termKey = buildStructuredTermKey(field, value, mode);
       const response = await this.client.query({
         TableName: this.termTableName,
@@ -198,7 +202,11 @@ export class StructuredDdbReader implements StructuredSearchDependencies {
       lower: WhereValue,
       upper: WhereValue,
       options: StructuredQueryOptions = {},
-    ): Promise<{ candidateIds: DocId[]; lastEvaluatedKey?: string }> => {
+    ): Promise<{
+      candidateIds: DocId[];
+      lastEvaluatedKey?: string;
+      orderValues?: WhereValue[];
+    }> => {
       const response = await this.client.query({
         TableName: this.rangeTableName,
         KeyConditionExpression:
@@ -222,6 +230,7 @@ export class StructuredDdbReader implements StructuredSearchDependencies {
 
       return {
         candidateIds,
+        orderValues: items.map((item) => item.value),
         lastEvaluatedKey: encodeCursorKey(response.LastEvaluatedKey),
       };
     },
@@ -235,7 +244,11 @@ export class StructuredDdbReader implements StructuredSearchDependencies {
       field: string,
       lower: WhereValue,
       options: StructuredQueryOptions = {},
-    ): Promise<{ candidateIds: DocId[]; lastEvaluatedKey?: string }> => {
+    ): Promise<{
+      candidateIds: DocId[];
+      lastEvaluatedKey?: string;
+      orderValues?: WhereValue[];
+    }> => {
       const response = await this.client.query({
         TableName: this.rangeTableName,
         KeyConditionExpression: "#field = :field AND #rangeKey >= :lower",
@@ -257,6 +270,7 @@ export class StructuredDdbReader implements StructuredSearchDependencies {
 
       return {
         candidateIds,
+        orderValues: items.map((item) => item.value),
         lastEvaluatedKey: encodeCursorKey(response.LastEvaluatedKey),
       };
     },
@@ -270,7 +284,11 @@ export class StructuredDdbReader implements StructuredSearchDependencies {
       field: string,
       upper: WhereValue,
       options: StructuredQueryOptions = {},
-    ): Promise<{ candidateIds: DocId[]; lastEvaluatedKey?: string }> => {
+    ): Promise<{
+      candidateIds: DocId[];
+      lastEvaluatedKey?: string;
+      orderValues?: WhereValue[];
+    }> => {
       const response = await this.client.query({
         TableName: this.rangeTableName,
         KeyConditionExpression: "#field = :field AND #rangeKey <= :upper",
@@ -292,6 +310,7 @@ export class StructuredDdbReader implements StructuredSearchDependencies {
 
       return {
         candidateIds,
+        orderValues: items.map((item) => item.value),
         lastEvaluatedKey: encodeCursorKey(response.LastEvaluatedKey),
       };
     },
@@ -299,7 +318,11 @@ export class StructuredDdbReader implements StructuredSearchDependencies {
     all: async (
       field: string,
       options: StructuredQueryOptions = {},
-    ): Promise<{ candidateIds: DocId[]; lastEvaluatedKey?: string }> => {
+    ): Promise<{
+      candidateIds: DocId[];
+      lastEvaluatedKey?: string;
+      orderValues?: WhereValue[];
+    }> => {
       const response = await this.client.query({
         TableName: this.rangeTableName,
         KeyConditionExpression: "#field = :field",
@@ -316,6 +339,7 @@ export class StructuredDdbReader implements StructuredSearchDependencies {
       const items = (response.Items ?? []) as StructuredRangeIndexItem[];
       return {
         candidateIds: items.map((item) => item.docId),
+        orderValues: items.map((item) => item.value),
         lastEvaluatedKey: encodeCursorKey(response.LastEvaluatedKey),
       };
     },
@@ -382,6 +406,7 @@ export class StructuredDdbReader implements StructuredSearchDependencies {
         },
         ExclusiveStartKey: decodeCursorKey(options.cursor),
         Limit: options.limit,
+        ScanIndexForward: !options.reverse,
       });
       const items = (response.Items ?? []) as Array<{ docId: DocId }>;
       return {

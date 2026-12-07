@@ -1,44 +1,43 @@
-/** Internal queries for TypeInfoORMService. */
-
-import {
+/** ORM queries adapt canonical access and driver primitives to one set planner. */
+import type {
   ListItemsConfig,
   ListItemsResults,
-  SearchCriteria,
 } from "../../../common/SearchTypes";
 import { doesTypeInfoDataItemMatchSearchCriteria } from "../../../common/SearchUtils";
 import {
   validateSearchCriteria,
   validateSearchFields,
 } from "../../../common/SearchValidation";
+import type { TypeInfoORMContext } from "../../../common/TypeInfoORM";
 import {
-  TypeInfoORMContext,
-  TypeInfoORMServiceError,
-} from "../../../common/TypeInfoORM";
-import {
-  TypeInfoDataItem,
   TypeOperation,
+  type TypeInfoDataItem,
 } from "../../../common/TypeParsing/TypeInfo";
-import { DACAccessResult } from "../../DataAccessControl";
+import { qualifyIndexField } from "../../Indexing/fieldQualification";
 import {
-  IndexQueryError,
-  IndexQueryErrorCode,
+  createQueryCursorCodec,
+  DEFAULT_INDEX_SEARCH_LIMITS,
+  normalizeOrderValue,
+  QueryExecutionBudget,
   searchIndex,
+  type CandidateExecutionBudget,
+  type IndexExpression,
+  type VerifiedIndexCandidate,
 } from "../../Indexing/query";
-import { STRUCTURED_OPTIONAL_ORDER_REQUIRES_OCCUPANCY } from "../../Indexing/structured/Types";
-import { executeDriverListItems } from "../ListItemUtils";
-import { DATA_ITEM_DB_DRIVER_ERRORS } from "../drivers/common";
+import type { DocId } from "../../Indexing/Types";
 import { criteriaToIndexExpression } from "../indexing/criteriaToIndexExpression";
-import type { ORMServiceContext } from "./ServiceContext";
 import { getItemDACValidation } from "./access";
 import {
-  getCanonicalQueryUniverse,
-  listByFullScanAndCompare,
+  canonicalQueryBackend,
+  createCanonicalSource,
+  readCanonicalBatch,
 } from "./canonicalQueries";
 import { getDriverInternal } from "./driverUtils";
 import { buildIndexWriteContext } from "./indexFields";
 import { getCleanItem, getCleanSelectedFields } from "./itemUtils";
 import { emitListRoutingDecision } from "./observability";
-import { isQueryItemVisible, validateQueryAccess } from "./queryAccess";
+import { hasUniversalQueryRead, validateQueryAccess } from "./queryAccess";
+import type { ORMServiceContext } from "./ServiceContext";
 import {
   getIndexedFieldCapabilities,
   getTypeInfo,
@@ -46,13 +45,7 @@ import {
 } from "./typeInfoUtils";
 import { validateReadOperation } from "./validation";
 
-/**
- * List items of the given type, with the given criteria.
- * @param typeName Type name to list.
- * @param config List configuration and criteria.
- * @param selectedFields Optional fields to select.
- * @returns List results with items and cursor.
- * */
+/** List globally ordered visible matches using a shared incremental set plan. */
 export const list = async (
   service: ORMServiceContext,
   typeName: string,
@@ -60,360 +53,272 @@ export const list = async (
   selectedFields?: (keyof TypeInfoDataItem)[],
   context?: TypeInfoORMContext,
 ): Promise<ListItemsResults<Partial<TypeInfoDataItem>>> => {
+  const limits = {
+    ...DEFAULT_INDEX_SEARCH_LIMITS,
+    ...service.config.indexing?.limits,
+  };
+  const budget = new QueryExecutionBudget(limits);
+  // Authorization dependencies and inherited roles are refreshed on each page,
+  // then resolved consistently within that bounded request.
+  const roleCache = new Map<
+    string,
+    Promise<import("../../DataAccessControl").DACRole>
+  >();
+  if (service.config.useDAC) {
+    const original = service.config.dacConfig;
+    service = {
+      ...service,
+      dacRoleCache: {},
+      config: {
+        ...service.config,
+        dacConfig: {
+          ...original,
+          getDACRoleById: (id) => {
+            let role = roleCache.get(id);
+            if (!role) {
+              budget.read();
+              role = original
+                .getDACRoleById(id)
+                .then((value) => structuredClone(value));
+              roleCache.set(id, role);
+            }
+            return role;
+          },
+          getOwnerPrefix: original.getOwnerPrefix
+            ? async (type, id) => {
+                budget.read();
+                return original.getOwnerPrefix!(type, id);
+              }
+            : undefined,
+        },
+      },
+    };
+  } else service = { ...service, dacRoleCache: {} };
   await validateQueryAccess(service, typeName, config, selectedFields, context);
   const cleanSelectedFields = getCleanSelectedFields(
     service,
     typeName,
     selectedFields,
   );
-
   validateReadOperation(service, typeName, cleanSelectedFields);
-
-  const { typeInfoMap, useDAC, indexing } = service.config;
-  const typeInfo = getTypeInfo(service, typeName);
-  const { fields: {} = {} } = typeInfo;
-  const { criteria, itemsPerPage, cursor, sortFields } = config;
-  const fieldCriteria = criteria ? validateSearchCriteria(criteria) : [];
-  const searchFieldValidationResults = validateSearchFields(
+  const info = getTypeInfo(service, typeName);
+  const primary = String(info.primaryField);
+  const leaves = config.criteria ? validateSearchCriteria(config.criteria) : [];
+  const validation = validateSearchFields(
     typeName,
-    typeInfoMap,
-    fieldCriteria,
+    service.config.typeInfoMap,
+    leaves,
     true,
   );
-  const { valid: searchFieldsValid } = searchFieldValidationResults;
-
-  if (searchFieldsValid) {
-    const hasCriteria = !!criteria;
-
-    if (hasCriteria && indexing?.backend) {
+  if (!validation.valid) throw validation;
+  const indexing = service.config.indexing;
+  let expression: IndexExpression = { type: "all" };
+  const unrestrictedRead = await hasUniversalQueryRead(
+    service,
+    typeName,
+    context,
+  );
+  let indexed = !!indexing?.backend && unrestrictedRead;
+  if (config.criteria) {
+    if (indexed) {
       try {
-        const expression = criteriaToIndexExpression(
+        expression = criteriaToIndexExpression(
           typeName,
-          criteria,
+          config.criteria,
           getIndexedFieldCapabilities(service, typeName),
-        );
-        if (!expression) {
-          throw {
-            message: TypeInfoORMServiceError.INDEXING_UNSUPPORTED_CRITERIA,
-            typeName,
-          };
-        }
-
-        const orderBy = resolveIndexOrderBy(service, typeName, sortFields);
-        const queryDriver = getDriverInternal(service, typeName);
-        const canonicalOrderValues = new Map<
-          string | number,
-          string | number | boolean | null | undefined
-        >();
-        const getOrderValue = sortFields?.[0]?.field
-          ? (id: string | number) => canonicalOrderValues.get(id)
-          : undefined;
-        const filterCandidates = async (
-          ids: Array<string | number>,
-        ): Promise<Array<string | number>> => {
-          const visible: Array<string | number> = [];
-          for (const id of ids) {
-            try {
-              const item = await queryDriver.readItem(id);
-              if (
-                (await isQueryItemVisible(
-                  service,
-                  typeName,
-                  item,
-                  config,
-                  context,
-                )) &&
-                doesTypeInfoDataItemMatchSearchCriteria(
-                  criteria!,
-                  item as TypeInfoDataItem,
-                  typeName,
-                  typeInfoMap,
-                )
-              ) {
-                visible.push(id);
-                if (sortFields?.[0]?.field)
-                  canonicalOrderValues.set(
-                    id,
-                    item[sortFields[0].field] as
-                      | string
-                      | number
-                      | boolean
-                      | null
-                      | undefined,
-                  );
-              }
-            } catch (error: any) {
-              if (error?.message !== DATA_ITEM_DB_DRIVER_ERRORS.ITEM_NOT_FOUND)
-                throw error;
-            }
-          }
-          return visible;
-        };
-        let canonicalUniverse: Promise<TypeInfoDataItem[]> | undefined;
-        const evaluateCanonicalCriteria = async (
-          expressionCriteria: SearchCriteria,
-        ): Promise<Array<string | number>> => {
-          canonicalUniverse ??= getCanonicalQueryUniverse(
-            service,
-            typeName,
-            config,
-            context,
-          );
-          const universe = await canonicalUniverse;
-          return universe
-            .filter((item) =>
-              doesTypeInfoDataItemMatchSearchCriteria(
-                expressionCriteria,
-                item,
-                typeName,
-                typeInfoMap,
-              ),
-            )
-            .map(
-              (item) => item[String(typeInfo.primaryField)] as string | number,
-            );
-        };
-        const planFingerprintParts = {
-          fields: indexing.fieldsByType?.[typeName],
-          roleId: context?.accessingRoleId,
-          criteria,
-          sortFields,
-        };
-
-        let page = await searchIndex(indexing.backend, expression, {
-          typeName,
-          evaluateCanonicalCriteria,
-          filterCandidates,
-          getOrderValue,
-          limit: itemsPerPage,
-          cursor,
-          orderBy,
-          occupancyFields: buildIndexWriteContext(service, typeName)
-            .occupancyFields,
-          tokenizer: indexing.tokenizer,
-          limits: indexing.limits,
-          planFingerprintParts,
-        });
-        emitListRoutingDecision(
-          service,
-          typeName,
-          "indexed",
-          "indexedExpression",
-          fieldCriteria.length,
-          page.diagnostics,
-        );
-
-        const driver = getDriverInternal(service, typeName);
-        const items: Partial<TypeInfoDataItem>[] = [];
-        const fieldsResourcesCache: Record<string, DACAccessResult>[] = [];
-
-        while (true) {
-          for (const docId of page.candidateIds) {
-            try {
-              const item = await driver.readItem(docId as any, undefined);
-
-              if (
-                !(await isQueryItemVisible(
-                  service,
-                  typeName,
-                  item,
-                  config,
-                  context,
-                )) ||
-                !doesTypeInfoDataItemMatchSearchCriteria(
-                  criteria,
-                  item,
-                  typeName,
-                  typeInfoMap,
-                )
-              ) {
-                continue;
-              }
-
-              if (useDAC) {
-                const {
-                  allowed: readAllowed,
-                  denied: readDenied,
-                  fieldsResources = {},
-                } = await getItemDACValidation(
-                  service,
-                  item,
-                  typeName,
-                  TypeOperation.READ,
-                  context,
-                );
-                const listDenied = readDenied || !readAllowed;
-
-                if (listDenied) {
-                  continue;
-                }
-
-                fieldsResourcesCache.push(fieldsResources);
-              }
-
-              items.push(item);
-            } catch (error: any) {
-              if (
-                error?.message === DATA_ITEM_DB_DRIVER_ERRORS.ITEM_NOT_FOUND
-              ) {
-                continue;
-              }
-              throw error;
-            }
-          }
-
-          if (items.length >= (itemsPerPage ?? 10) || !page.cursor) {
-            break;
-          }
-
-          page = await searchIndex(indexing.backend, expression, {
-            typeName,
-            evaluateCanonicalCriteria,
-            filterCandidates,
-            getOrderValue,
-            limit: (itemsPerPage ?? 10) - items.length,
-            cursor: page.cursor,
-            orderBy,
-            occupancyFields: buildIndexWriteContext(service, typeName)
-              .occupancyFields,
-            tokenizer: indexing.tokenizer,
-            limits: indexing.limits,
-            planFingerprintParts,
-          });
-        }
-
-        const cleanedItems = items.map((item, index) => {
-          const fieldsResources = useDAC
-            ? fieldsResourcesCache[index]
-            : undefined;
-
-          return getCleanItem(
-            service,
-            typeName,
-            item,
-            fieldsResources,
-            cleanSelectedFields,
-          );
-        });
-        return {
-          items: cleanedItems,
-          cursor: page.cursor,
-        };
+          indexing?.limits,
+        )!;
       } catch (error: any) {
-        const isUnsupportedQuery =
-          error instanceof IndexQueryError &&
-          (error.code === IndexQueryErrorCode.UNSUPPORTED_EXPRESSION ||
-            error.code === IndexQueryErrorCode.UNSUPPORTED_ORDER);
         if (
-          error?.message !==
-            TypeInfoORMServiceError.INDEXING_UNSUPPORTED_CRITERIA &&
-          error?.message !==
-            TypeInfoORMServiceError.INDEXING_UNSUPPORTED_COMBINATION &&
-          error?.message !== STRUCTURED_OPTIONAL_ORDER_REQUIRES_OCCUPANCY &&
-          !isUnsupportedQuery
-        ) {
+          error?.message !== "INDEXING_UNSUPPORTED_CRITERIA" ||
+          !indexing?.allowFullScanFallback
+        )
           throw error;
-        }
-        if (!indexing.allowFullScanFallback) {
-          throw error;
-        }
-        emitListRoutingDecision(
-          service,
-          typeName,
-          "fullScanCompare",
-          "indexedPathFailedOrUnsupported",
-          fieldCriteria.length,
-        );
-        return listByFullScanAndCompare(
-          service,
-          typeName,
-          config,
-          cleanSelectedFields,
-          useDAC,
-          context,
-        );
+        indexed = false;
+        expression = { type: "canonical", criteria: config.criteria };
       }
-    }
+    } else expression = { type: "canonical", criteria: config.criteria };
+  }
+  const driver = getDriverInternal(service, typeName);
+  const rawCache = new Map<DocId, Partial<TypeInfoDataItem>>();
+  const cleanCache = new Map<DocId, Partial<TypeInfoDataItem>>();
+  const output: Partial<TypeInfoDataItem>[] = [];
+  const sort = config.sortFields ?? [];
+  const requiredFields = new Set([
+    ...leaves.map((leaf) => leaf.fieldName),
+    ...sort.map((field) => field.field!),
+  ]);
 
-    if (hasCriteria) {
-      emitListRoutingDecision(
+  const verifiedCache = new Map<DocId, VerifiedIndexCandidate>();
+  const verifyCanonical = async (
+    ids: DocId[],
+    budget: CandidateExecutionBudget,
+  ): Promise<VerifiedIndexCandidate[]> => {
+    const records = await readCanonicalBatch(driver, ids, rawCache, budget);
+    const verified: VerifiedIndexCandidate[] = [];
+    for (const id of ids) {
+      const item = records.get(id);
+      if (!item) continue;
+      const access = await getItemDACValidation(
         service,
+        item,
         typeName,
-        "fullScanCompare",
-        "criteriaWithoutIndexedPath",
-        fieldCriteria.length,
-      );
-      return listByFullScanAndCompare(
-        service,
-        typeName,
-        config,
-        cleanSelectedFields,
-        useDAC,
+        TypeOperation.READ,
         context,
       );
-    }
-
-    if (useDAC) {
-      return listByFullScanAndCompare(
-        service,
-        typeName,
-        config,
-        cleanSelectedFields,
-        useDAC,
-        context,
-      );
-    }
-    emitListRoutingDecision(
-      service,
-      typeName,
-      "canonicalDriverList",
-      "noCriteria",
-      0,
-    );
-    const driver = getDriverInternal(service, typeName);
-    const fieldsResourcesCache: Record<string, DACAccessResult>[] = [];
-    const results = await executeDriverListItems(
-      driver,
-      config,
-      useDAC
-        ? async (item: Partial<TypeInfoDataItem>): Promise<boolean> => {
-            const {
-              allowed: readAllowed,
-              denied: readDenied,
-              fieldsResources = {},
-            } = await getItemDACValidation(
-              service,
-              item,
-              typeName,
-              TypeOperation.READ,
-              context,
-            );
-            const listDenied = readDenied || !readAllowed;
-
-            if (!listDenied) {
-              fieldsResourcesCache.push(fieldsResources);
-            }
-
-            return !listDenied;
-          }
-        : undefined,
-      (item: Partial<TypeInfoDataItem>): Partial<TypeInfoDataItem> => {
-        const fieldsResources: Record<string, DACAccessResult> | undefined =
-          fieldsResourcesCache[fieldsResourcesCache.length - 1];
-
-        return getCleanItem(
+      if (!access.allowed || access.denied) continue;
+      if (
+        service.config.useDAC &&
+        [...requiredFields].some(
+          (field) =>
+            !access.fieldsResources?.[field]?.allowed ||
+            access.fieldsResources[field].denied,
+        )
+      )
+        continue;
+      if (
+        config.criteria &&
+        !doesTypeInfoDataItemMatchSearchCriteria(
+          config.criteria,
+          item as TypeInfoDataItem,
+          typeName,
+          service.config.typeInfoMap,
+        )
+      )
+        continue;
+      cleanCache.set(
+        id,
+        getCleanItem(
           service,
           typeName,
           item,
-          fieldsResources,
+          service.config.useDAC ? access.fieldsResources : undefined,
           cleanSelectedFields,
-        );
+        ),
+      );
+      while (
+        cleanCache.size >
+        Math.max(limits.maxSortCandidates, config.itemsPerPage ?? 10) +
+          limits.sourcePageSize
+      ) {
+        const oldest = cleanCache.keys().next().value;
+        if (oldest !== undefined) cleanCache.delete(oldest);
+      }
+      verified.push({
+        id,
+        order: sort.map((field) => normalizeOrderValue(item[field.field!])),
+      });
+    }
+    return verified;
+  };
+  const verifyCandidates = async (
+    ids: DocId[],
+    scope: CandidateExecutionBudget,
+  ): Promise<VerifiedIndexCandidate[]> => {
+    const missing = ids.filter((id) => !verifiedCache.has(id));
+    if (missing.length)
+      for (const candidate of await verifyCanonical(missing, scope))
+        verifiedCache.set(candidate.id, candidate);
+    const cap =
+      Math.max(limits.maxSortCandidates, config.itemsPerPage ?? 10) +
+      limits.sourcePageSize;
+    while (verifiedCache.size > cap) {
+      const oldest = verifiedCache.keys().next().value;
+      if (oldest !== undefined) verifiedCache.delete(oldest);
+    }
+    return ids.flatMap((id) => {
+      const candidate = verifiedCache.get(id);
+      return candidate ? [candidate] : [];
+    });
+  };
+  const rawSource = createCanonicalSource(driver, typeName, primary, rawCache);
+  const allItems = unrestrictedRead
+    ? rawSource
+    : {
+        ...rawSource,
+        read: async (
+          paging: Parameters<typeof rawSource.read>[0],
+          scope: CandidateExecutionBudget,
+        ) => {
+          const page = await rawSource.read(paging, scope);
+          const visible = await verifyCandidates(
+            page.candidates.map((candidate) => candidate.id),
+            scope,
+          );
+          return {
+            candidates: visible.map((candidate) => ({
+              id: candidate.id,
+              order: candidate.order,
+            })),
+            cursor: page.cursor,
+          };
+        },
+      };
+  const result = await searchIndex(
+    indexed ? indexing!.backend : canonicalQueryBackend(),
+    expression,
+    {
+      typeName,
+      limit: config.itemsPerPage,
+      cursor: config.cursor,
+      budget,
+      orderBy: resolveIndexOrderBy(service, typeName, sort),
+      nativeOrderFields: indexed
+        ? Object.entries(getIndexedFieldCapabilities(service, typeName))
+            .filter(([, capability]) => capability.range)
+            .map(([field, capability]) =>
+              qualifyIndexField(typeName, capability.field ?? field),
+            )
+        : [],
+      allItems,
+      cursorCodec: service.config.cursorSecret
+        ? createQueryCursorCodec(service.config.cursorSecret)
+        : undefined,
+      verifyCandidates,
+      onEmit: ({ id }) => {
+        const item = cleanCache.get(id);
+        if (!item)
+          throw new Error(
+            "Canonical query response cache lost an emitted record.",
+          );
+        output.push(item);
+        cleanCache.delete(id);
       },
-      cleanSelectedFields,
-    );
-
-    return results;
-  } else {
-    throw searchFieldValidationResults;
-  }
+      occupancyFields: indexed
+        ? buildIndexWriteContext(service, typeName).occupancyFields
+        : undefined,
+      tokenizer: indexing?.tokenizer,
+      limits: indexing?.limits,
+      planFingerprintParts: {
+        schema: info,
+        capabilities: indexing?.fieldsByType?.[typeName],
+        role: context?.accessingRoleId,
+        dac: service.config.useDAC
+          ? {
+              prefix: service.config.dacConfig.itemResourcePathPrefix,
+              owner: !!service.config.dacConfig.getOwnerPrefix,
+            }
+          : false,
+        projection: cleanSelectedFields?.slice().sort(),
+        indexed,
+      },
+    },
+  );
+  emitListRoutingDecision(
+    service,
+    typeName,
+    indexed && config.criteria
+      ? "indexed"
+      : config.criteria || service.config.useDAC
+        ? "fullScanCompare"
+        : "canonicalDriverList",
+    indexed && config.criteria
+      ? "indexedExpression"
+      : config.criteria
+        ? "criteriaWithoutIndexedPath"
+        : "noCriteria",
+    leaves.length,
+    result.diagnostics,
+  );
+  return { items: output, cursor: result.cursor };
 };

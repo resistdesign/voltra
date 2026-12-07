@@ -164,6 +164,7 @@ const createOrm = (
   structuredBackend: StructuredInMemoryBackend,
 ) =>
   new TypeInfoORMService({
+    cursorSecret: "voltra-native-spec-cursor-secret-000000000000",
     typeInfoMap,
     getDriver: () => driver as DataItemDBDriver<any, any>,
     getRelationshipDriver: () =>
@@ -580,6 +581,7 @@ export const runSharedStructuredDocumentIdentityScenario = async () => {
   );
   const values = new StructuredInMemoryBackend();
   const orm = new TypeInfoORMService({
+    cursorSecret: "voltra-native-spec-cursor-secret-000000000000",
     typeInfoMap,
     getDriver: (typeName) => drivers[typeName],
     getRelationshipDriver: () =>

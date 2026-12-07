@@ -89,6 +89,14 @@ export type DataItemDBDriver<
     uniqueIdentifier: ItemType[UniquelyIdentifyingFieldName],
     selectedFields?: (keyof ItemType)[],
   ): Promise<Partial<ItemType>>;
+  /** Bounded bulk hydration; omit missing records and preserve typed identifiers.
+   * Invoke onRead for each physical batch/request, including bounded retries. */
+  readItems?(
+    identifiers: ItemType[UniquelyIdentifyingFieldName][],
+    options?: { onRead?: () => void },
+  ): Promise<
+    ReadonlyMap<ItemType[UniquelyIdentifyingFieldName], Partial<ItemType>>
+  >;
   /**
    * Optional strongly consistent read used by destructive maintenance safety checks.
    *

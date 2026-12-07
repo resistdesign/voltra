@@ -29,9 +29,11 @@ import type {
   WhereValue,
 } from "./Types";
 
-type BackendCandidatePage = {
+export type BackendCandidatePage = {
   candidateIds: DocId[];
   lastEvaluatedKey?: string;
+  /** Physical range values aligned with candidateIds, used as ordering evidence. */
+  orderValues?: WhereValue[];
 };
 
 /** One structured document mirror exposed to maintenance tooling. */
@@ -176,9 +178,7 @@ const firstLeaf = (
   return firstLeaf(children[0]);
 };
 
-const findExactTermLeaf = (
-  where: Where,
-): StructuredTermWhere | undefined => {
+const findExactTermLeaf = (where: Where): StructuredTermWhere | undefined => {
   if (isLeaf(where)) {
     return where.type === "term" && where.mode === "eq" ? where : undefined;
   }

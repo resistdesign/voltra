@@ -6,8 +6,8 @@
  */
 import type { SearchCriteria } from "../../../common/SearchTypes";
 import type { DocId, TextIndexBackend } from "../Types";
-import type { StructuredSearchDependencies } from "../structured/SearchStructured";
 import type { StructuredWriter } from "../structured/Handlers";
+import type { StructuredSearchDependencies } from "../structured/SearchStructured";
 import type { StructuredOccupancyFieldMap } from "../structured/StructuredOccupancy";
 import type { StructuredStringTokenizerConfig } from "../structured/StructuredStringLike";
 
@@ -66,7 +66,8 @@ export type IndexExpression =
   | IndexTextExpression
   | IndexAndExpression
   | IndexOrExpression
-  | { type: "canonical"; criteria: SearchCriteria };
+  | { type: "canonical"; criteria: SearchCriteria }
+  | { type: "all" };
 
 /** Text capabilities enabled for one field. */
 export type IndexedTextCapabilities = Partial<Record<TextMatchMode, true>>;
@@ -112,6 +113,8 @@ export const createIndexBackend = (backend: IndexBackend): IndexBackend =>
 /** Globally ordered candidate traversal requested by the ORM. */
 export type IndexOrderBy = {
   field: string;
+  /** Schema proof for native scalar ordering; mixed/unknown types use bounded exact ordering. */
+  valueType?: "string" | "number" | "boolean";
   reverse?: boolean;
   optional?: boolean;
 };
@@ -125,6 +128,12 @@ export type IndexSearchLimits = {
   maxBackendPages: number;
   maxCandidates: number;
   maxCursorBytes: number;
+  /** Maximum independent candidate domain eligible for exact tuple sorting. */
+  maxSortCandidates: number;
+  /** Physical/verification batch size and bounded stream overflow. */
+  sourcePageSize: number;
+  /** Maximum caller page size. */
+  maxPageSize: number;
 };
 
 /** Conservative defaults suitable for request-scoped serverless execution. */
@@ -135,7 +144,10 @@ export const DEFAULT_INDEX_SEARCH_LIMITS: IndexSearchLimits = {
   maxTextTokens: 6,
   maxBackendPages: 256,
   maxCandidates: 10_000,
-  maxCursorBytes: 4_096,
+  maxCursorBytes: 16_384,
+  maxSortCandidates: 512,
+  sourcePageSize: 32,
+  maxPageSize: 1_000,
 };
 
 /** Typed indexed-query failure codes. */
@@ -145,6 +157,9 @@ export enum IndexQueryErrorCode {
   BUDGET_EXCEEDED = "INDEX_QUERY_BUDGET_EXCEEDED",
   UNSUPPORTED_EXPRESSION = "INDEX_QUERY_UNSUPPORTED_EXPRESSION",
   UNSUPPORTED_ORDER = "INDEX_QUERY_UNSUPPORTED_ORDER",
+  CURSOR_PROTECTION_REQUIRED = "INDEX_QUERY_CURSOR_PROTECTION_REQUIRED",
+  NON_ADVANCING_SOURCE = "INDEX_QUERY_NON_ADVANCING_SOURCE",
+  STALE_ORDER = "INDEX_QUERY_STALE_ORDER",
 }
 
 /** Error with a stable machine-readable code. */
@@ -161,7 +176,15 @@ export class IndexQueryError extends Error {
 /** Plan diagnostics emitted separately from top-level route selection. */
 export type IndexSearchDiagnostics = {
   expressionKinds: Array<
-    "term" | "between" | "gte" | "lte" | "text" | "canonical" | "and" | "or"
+    | "term"
+    | "between"
+    | "gte"
+    | "lte"
+    | "text"
+    | "canonical"
+    | "all"
+    | "and"
+    | "or"
   >;
   driverKind: "term" | "range" | "text";
   mixed: boolean;
@@ -169,6 +192,14 @@ export type IndexSearchDiagnostics = {
   strategy: "candidateIntersection" | "candidateUnion" | "singleLeaf";
   candidatesExamined: number;
   backendPagesRead: number;
+  /** Actual execution strategy, separate from logical Boolean shape. */
+  executionStrategy:
+    | "membershipFirst"
+    | "orderedIndexFirst"
+    | "boundedExact"
+    | "driverStream";
+  /** Maximum top-level candidate buffer; composed source heads are also cursor-bounded. */
+  bufferedCandidates: number;
 };
 
 /** Candidate page returned by the logical query engine. */
@@ -179,26 +210,80 @@ export type IndexCandidatePage = {
   diagnostics: IndexSearchDiagnostics;
 };
 
-/** Options that participate in planning and cursor identity. */
+/** Scalar tuple values; undefined and null occupy the same final missing bucket. */
+export type IndexOrderTuple = Array<IndexQueryValue | undefined>;
+
+/** One typed candidate, with optional physical ordering evidence. */
+export type IndexCandidate = { id: DocId; order?: IndexOrderTuple };
+
+/** One bounded incremental source page. Progress never contains stored results. */
+export type CandidateSourcePage = {
+  candidates: IndexCandidate[];
+  cursor?: string;
+};
+
+/** Shared request accounting supplied to every source and membership operation. */
+export interface CandidateExecutionBudget {
+  readonly limits: IndexSearchLimits;
+  readonly backendPagesRead: number;
+  readonly candidatesExamined: number;
+  read(count?: number): void;
+  examine(count: number): void;
+}
+
+/**
+ * Extensible typed source contract for field, text, universe and composed sets.
+ * Ordering is advertised only when the source guarantees the complete tuple and
+ * typed identity tie-break. Estimates are hints; unknown never means empty.
+ */
+export type CandidateSource = {
+  key: string;
+  kind: "term" | "range" | "text" | "all" | "boolean";
+  ordering?: IndexOrderBy[];
+  estimate?: { upperBound?: number; expected?: number };
+  read(
+    options: { limit: number; cursor?: string },
+    budget: CandidateExecutionBudget,
+  ): Promise<CandidateSourcePage>;
+  /** Return verified typed members and canonical tuples using bounded/batched checks. */
+  contains?(
+    ids: DocId[],
+    budget: CandidateExecutionBudget,
+  ): Promise<VerifiedIndexCandidate[]>;
+};
+
+/** Server-bound authenticated encryption for private continuation state. */
+export type QueryCursorCodec = {
+  seal(plaintext: string): Promise<string>;
+  open(ciphertext: string): Promise<string>;
+};
+
+/** Canonically authorized matches and their complete authoritative sort tuples. */
+export type VerifiedIndexCandidate = { id: DocId; order: IndexOrderTuple };
+
+/** Options participating in planning, ordering and protected cursor identity. */
 export type IndexSearchOptions = {
-  /** TypeInfo namespace used to read canonical value documents. */
   typeName?: string;
-  /**
-   * Evaluate a public expression over canonical, authorized records of typeName.
-   * Required for negation; must never complement approximate index candidates.
-   * The evaluator must fail on budget overflow rather than truncate its universe.
-   */
-  evaluateCanonicalCriteria?: (criteria: SearchCriteria) => Promise<DocId[]>;
-  /** Authoritative canonical access/membership check before ordering or pagination. */
-  filterCandidates?: (ids: DocId[]) => Promise<DocId[]>;
-  /** Read an already-authorized canonical scalar sort value instead of an index mirror. */
-  getOrderValue?: (id: DocId) => IndexQueryValue | undefined;
   limit?: number;
   cursor?: string;
-  orderBy?: IndexOrderBy;
+  orderBy?: IndexOrderBy[];
+  /** Explicit native-order capability registry; omitted for direct index readers. */
+  nativeOrderFields?: string[];
   occupancyFields?: StructuredOccupancyFieldMap;
   tokenizer?: Partial<StructuredStringTokenizerConfig>;
   limits?: Partial<IndexSearchLimits>;
-  /** Additional schema/config identity supplied by an ORM integration. */
   planFingerprintParts?: unknown;
+  /** Optional outer request scope, including pre-query authorization reads. */
+  budget?: CandidateExecutionBudget;
+  /** Stable server-managed codec, required whenever a continuation is emitted. */
+  cursorCodec?: QueryCursorCodec;
+  /** Canonical typed universe, also used by NOT and unindexed/all-item queries. */
+  allItems?: CandidateSource;
+  /** Batched authoritative predicate/DAC check before order or page boundaries. */
+  verifyCandidates?: (
+    ids: DocId[],
+    budget: CandidateExecutionBudget,
+  ) => Promise<VerifiedIndexCandidate[]>;
+  /** Consume emitted verified identities, e.g. to shape canonical ORM responses. */
+  onEmit?: (candidate: VerifiedIndexCandidate) => void;
 };

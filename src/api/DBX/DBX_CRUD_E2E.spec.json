@@ -65,7 +65,7 @@
       "export": "runDbxCrudListCursorsScenario",
       "conditions": [],
       "operation": "ARRAY_EQUALS",
-      "expectation": ["{\"offset\":2}", null]
+      "expectation": ["protected", null]
     },
     {
       "export": "runDbxCrudPagingScenario",
@@ -80,7 +80,7 @@
         "pageSizeViolations": [],
         "transcript": {
           "pageCount": 2,
-          "cursors": ["{\"offset\":2}", null],
+          "cursors": ["protected", null],
           "idsByPage": [["post-1", "post-2"], ["post-4", "post-5"]],
           "flattenedIds": ["post-1", "post-2", "post-4", "post-5"]
         }

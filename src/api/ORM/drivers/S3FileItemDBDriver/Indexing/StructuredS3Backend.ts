@@ -69,11 +69,7 @@ const buildRangeLowerKey = (value: WhereValue): string =>
 const buildRangeUpperKey = (value: WhereValue): string =>
   `${serializeStructuredValue(value)}#\uffff`;
 
-const inBounds = (
-  value: string,
-  lower?: string,
-  upper?: string,
-): boolean =>
+const inBounds = (value: string, lower?: string, upper?: string): boolean =>
   (lower === undefined || value >= lower) &&
   (upper === undefined || value <= upper);
 
@@ -92,7 +88,11 @@ class StructuredS3Reader implements StructuredSearchDependencies {
     lower: string | undefined,
     upper: string | undefined,
     options: StructuredQueryOptions = {},
-  ): Promise<{ candidateIds: DocId[]; lastEvaluatedKey?: string }> {
+  ): Promise<{
+    candidateIds: DocId[];
+    lastEvaluatedKey?: string;
+    orderValues?: WhereValue[];
+  }> {
     const page = await this.records.listPartition<StructuredRangeIndexItem>(
       COLLECTION_RANGE,
       buildStructuredRangePartitionKey(field),
@@ -102,9 +102,7 @@ class StructuredS3Reader implements StructuredSearchDependencies {
         reverse: options.reverse,
       },
     );
-    const items = page.items.filter((item) =>
-      inBounds(item.sk, lower, upper),
-    );
+    const items = page.items.filter((item) => inBounds(item.sk, lower, upper));
 
     let cursor = page.cursor;
     if (page.items.length > 0) {
@@ -121,6 +119,7 @@ class StructuredS3Reader implements StructuredSearchDependencies {
 
     return {
       candidateIds: items.map((item) => item.docId),
+      orderValues: items.map((item) => item.value),
       ...(cursor ? { lastEvaluatedKey: cursor } : {}),
     };
   }
@@ -183,11 +182,10 @@ class StructuredS3Reader implements StructuredSearchDependencies {
     list: async (
       options: StructuredDocumentListOptions = {},
     ): Promise<StructuredDocumentPage> => {
-      const page =
-        await this.records.listCollection<StructuredDocFieldsItem>(
-          COLLECTION_DOCUMENT,
-          options,
-        );
+      const page = await this.records.listCollection<StructuredDocFieldsItem>(
+        COLLECTION_DOCUMENT,
+        options,
+      );
       return {
         documents: page.items.map((item) => ({
           ...(item.typeName !== undefined ? { typeName: item.typeName } : {}),
@@ -200,50 +198,48 @@ class StructuredS3Reader implements StructuredSearchDependencies {
     },
   };
 
-  readonly occupancy: NonNullable<StructuredSearchDependencies["occupancy"]> =
-    {
-      getActiveGeneration: async () =>
-        (
-          await this.records.get<StructuredOccupancyGenerationState>(
-            COLLECTION_GENERATION,
-            buildStructuredGenerationStateKey(),
-          )
-        )?.item.activeGeneration ?? INITIAL_STRUCTURED_OCCUPANCY_GENERATION,
-      query: async (
-        generation,
-        criterionField,
-        sortField,
-        lowerChunk,
-        upperChunk,
-        options = {},
-      ) => {
-        const page =
-          await this.records.listPartition<StructuredOccupancyItem>(
-            COLLECTION_OCCUPANCY,
-            buildStructuredOccupancyPartitionKey(
-              generation,
-              criterionField,
-              sortField,
-            ),
-            {
-              limit: options.limit,
-              cursor: options.cursor,
-              reverse: options.reverse,
-            },
-          );
-        const cells = page.items
-          .filter(
-            (item) =>
-              item.criterionChunk >= lowerChunk &&
-              item.criterionChunk <= upperChunk,
-          )
-          .map(({ sortToken, sortValue }) => ({ sortToken, sortValue }));
-        return {
-          cells,
-          ...(page.cursor ? { cursor: page.cursor } : {}),
-        };
-      },
-    };
+  readonly occupancy: NonNullable<StructuredSearchDependencies["occupancy"]> = {
+    getActiveGeneration: async () =>
+      (
+        await this.records.get<StructuredOccupancyGenerationState>(
+          COLLECTION_GENERATION,
+          buildStructuredGenerationStateKey(),
+        )
+      )?.item.activeGeneration ?? INITIAL_STRUCTURED_OCCUPANCY_GENERATION,
+    query: async (
+      generation,
+      criterionField,
+      sortField,
+      lowerChunk,
+      upperChunk,
+      options = {},
+    ) => {
+      const page = await this.records.listPartition<StructuredOccupancyItem>(
+        COLLECTION_OCCUPANCY,
+        buildStructuredOccupancyPartitionKey(
+          generation,
+          criterionField,
+          sortField,
+        ),
+        {
+          limit: options.limit,
+          cursor: options.cursor,
+          reverse: options.reverse,
+        },
+      );
+      const cells = page.items
+        .filter(
+          (item) =>
+            item.criterionChunk >= lowerChunk &&
+            item.criterionChunk <= upperChunk,
+        )
+        .map(({ sortToken, sortValue }) => ({ sortToken, sortValue }));
+      return {
+        cells,
+        ...(page.cursor ? { cursor: page.cursor } : {}),
+      };
+    },
+  };
 
   readonly missing: NonNullable<StructuredSearchDependencies["missing"]> = {
     all: async (generation, sortField, options = {}) => {
@@ -326,11 +322,18 @@ class StructuredS3WriterDependencies implements StructuredWriterDependencies {
     StructuredOccupancyGenerationState | undefined
   > {
     return (
-      await this.records.get<StructuredOccupancyGenerationState>(
-        COLLECTION_GENERATION,
-        buildStructuredGenerationStateKey(),
-      )
-    )?.item;
+      (
+        await this.records.get<StructuredOccupancyGenerationState>(
+          COLLECTION_GENERATION,
+          buildStructuredGenerationStateKey(),
+        )
+      )?.item ?? {
+        ...buildStructuredGenerationStateKey(),
+        kind: "sg",
+        activeGeneration: INITIAL_STRUCTURED_OCCUPANCY_GENERATION,
+        version: 0,
+      }
+    );
   }
 
   async writeDerivedEntries(
@@ -352,16 +355,18 @@ export class StructuredS3OccupancyMaintenance {
 
   async getState(): Promise<StructuredOccupancyGenerationState> {
     return (
-      await this.records.get<StructuredOccupancyGenerationState>(
-        COLLECTION_GENERATION,
-        buildStructuredGenerationStateKey(),
-      )
-    )?.item ?? {
-      ...buildStructuredGenerationStateKey(),
-      kind: "sg",
-      activeGeneration: INITIAL_STRUCTURED_OCCUPANCY_GENERATION,
-      version: 0,
-    };
+      (
+        await this.records.get<StructuredOccupancyGenerationState>(
+          COLLECTION_GENERATION,
+          buildStructuredGenerationStateKey(),
+        )
+      )?.item ?? {
+        ...buildStructuredGenerationStateKey(),
+        kind: "sg",
+        activeGeneration: INITIAL_STRUCTURED_OCCUPANCY_GENERATION,
+        version: 0,
+      }
+    );
   }
 
   private async compareAndSwap(
@@ -489,11 +494,10 @@ export class StructuredS3OccupancyMaintenance {
     for (const { collection, pk } of partitions) {
       let cursor: string | undefined;
       do {
-        const page = await this.records.listPartition(
-          collection,
-          pk,
-          { limit: 250, cursor },
-        );
+        const page = await this.records.listPartition(collection, pk, {
+          limit: 250,
+          cursor,
+        });
         await this.records.deleteMany(collection, page.items);
         deletedCount += page.items.length;
         cursor = page.cursor;

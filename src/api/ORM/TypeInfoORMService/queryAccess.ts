@@ -11,11 +11,14 @@ import {
   TypeOperation,
 } from "../../../common/TypeParsing/TypeInfo";
 import {
+  DACConstraintType,
+  getFlattenedDACConstraints,
   getResourceAccessByDACRole,
+  getValueIsWildcardSignifier,
   mergeDACAccessResults,
 } from "../../DataAccessControl";
 import type { ORMServiceContext } from "./ServiceContext";
-import { getItemDACValidation, resolveAccessingRole } from "./access";
+import { resolveAccessingRole } from "./access";
 import { getTypeInfo } from "./typeInfoUtils";
 import { validateReadOperation } from "./validation";
 
@@ -85,33 +88,57 @@ export const validateQueryAccess = async (
 };
 
 /**
- * Unknown/denied predicate or order values exclude the item from the query's
- * visible universe before evaluating any Boolean branch (including NOT).
+ * Predicate-index pruning is safe only with a static proof that no item/value
+ * can be hidden by this role. Otherwise raw index work could become a protected
+ * value oracle through budgets or planning errors; enumerate/authenticate first.
  */
-export const isQueryItemVisible = async (
+export const hasUniversalQueryRead = async (
   service: ORMServiceContext,
   typeName: string,
-  item: Partial<TypeInfoDataItem>,
-  config: ListItemsConfig,
   context?: TypeInfoORMContext,
 ): Promise<boolean> => {
   if (!service.config.useDAC) return true;
-  const access = await getItemDACValidation(
-    service,
-    item,
-    typeName,
-    TypeOperation.READ,
-    context,
+  const role = await resolveAccessingRole(service, context);
+  const config = service.config.dacConfig;
+  const constraints = await getFlattenedDACConstraints(
+    role!,
+    config.getDACRoleById,
+    service.dacRoleCache,
   );
-  if (!access.allowed || access.denied) return false;
-  const leaves = config.criteria ? validateSearchCriteria(config.criteria) : [];
-  const names = [
-    ...leaves.map((leaf) => leaf.fieldName),
-    ...(config.sortFields ?? []).map((sort) => sort.field!),
-  ];
-  return names.every(
-    (name) =>
-      access.fieldsResources?.[name]?.allowed &&
-      !access.fieldsResources[name].denied,
-  );
+  if (
+    constraints.some((constraint) => constraint.type === DACConstraintType.DENY)
+  )
+    return false;
+  const paths = config.getOwnerPrefix
+    ? [config.itemResourcePathPrefix]
+    : [
+        config.itemResourcePathPrefix,
+        ...[
+          TypeOperation.READ,
+          OperationGroup.ALL_ITEM_OPERATIONS,
+          OperationGroup.ALL_OPERATIONS,
+        ].map((operation) => [
+          ...config.itemResourcePathPrefix,
+          operation,
+          typeName,
+        ]),
+      ];
+  return constraints.some((constraint) => {
+    const parts = constraint.resourcePath;
+    if (!constraint.pathIsPrefix && !getValueIsWildcardSignifier(parts.at(-1)))
+      return false;
+    return paths.some((path) => {
+      const covers =
+        parts.length <= path.length ||
+        (parts.length === path.length + 1 &&
+          getValueIsWildcardSignifier(parts.at(-1)));
+      return (
+        covers &&
+        parts.every(
+          (part, index) =>
+            getValueIsWildcardSignifier(part) || part === path[index],
+        )
+      );
+    });
+  });
 };

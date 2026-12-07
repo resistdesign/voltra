@@ -503,6 +503,7 @@ export const runORMRouteMapExplicitHandlerArgumentScenario = async () => {
   });
   const routeMapWithoutOperators = getTypeInfoORMRouteMap(
     {
+    cursorSecret: "voltra-native-spec-cursor-secret-000000000000",
       ...config,
       getDriver: () => withoutOperatorsItemDriver as DataItemDBDriver<any, any>,
       getRelationshipDriver: () => withoutOperatorsRelationshipDriver,

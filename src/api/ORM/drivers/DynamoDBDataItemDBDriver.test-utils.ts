@@ -379,8 +379,9 @@ const runDynamoDBDataItemDriverUndefinedCreateScenario = async () => {
   return Object.keys(item).sort();
 };
 
-const runDynamoDBDataItemDriverUndefinedFilterValueInternalScenario = async () => {
-  const { driver, getLastScanInput } = buildDriver();
+const runDynamoDBDataItemDriverUndefinedFilterValueInternalScenario =
+  async () => {
+    const { driver, getLastScanInput } = buildDriver();
 
     await driver.listItems({
       itemsPerPage: 10,
@@ -398,13 +399,13 @@ const runDynamoDBDataItemDriverUndefinedFilterValueInternalScenario = async () =
       },
     });
 
-  const input = getLastScanInput();
-  const values = input?.ExpressionAttributeValues
-    ? unmarshall(input.ExpressionAttributeValues as any)
-    : undefined;
+    const input = getLastScanInput();
+    const values = input?.ExpressionAttributeValues
+      ? unmarshall(input.ExpressionAttributeValues as any)
+      : undefined;
 
-  return values?.[":metadata"];
-};
+    return values?.[":metadata"];
+  };
 
 const runDynamoDBDataItemDriverScenario = async () => {
   const { driver, getLastScanInput, getLastQueryInput } = buildDriver();
@@ -724,3 +725,73 @@ export const runDynamoDBDataItemDriverInEmptyCandidatesCommandSentScenario =
 
 export const runDynamoDBDataItemDriverInEmptyCandidatesErrorExpectedScenario =
   () => SEARCH_VALIDATION_ERRORS.INVALID_VALUE_OPTION;
+
+/** Exercise physical batch sizing, missing records, retry caps and caller budgets. */
+export const runDynamoDBCanonicalBatchScenario = async () => {
+  const { QueryExecutionBudget, DEFAULT_INDEX_SEARCH_LIMITS } =
+    await import("../../Indexing/query");
+  const { driver } = buildDriver();
+  const client = (driver as any).dynamoDBClient as {
+    send: (command: any) => Promise<any>;
+  };
+  let calls = 0,
+    callbacks = 0;
+  const sizes: number[] = [];
+  client.send = async (command) => {
+    calls++;
+    const keys = command.input.RequestItems.TestItems.Keys;
+    sizes.push(keys.length);
+    const retry = calls === 1 ? keys.slice(-1) : [];
+    const responses = keys
+      .slice(0, keys.length - retry.length)
+      .filter((key: any) => unmarshall(key).id !== "item-219")
+      .map((key: any) =>
+        marshall({ id: unmarshall(key).id, name: "record", age: 1 }),
+      );
+    return {
+      Responses: { TestItems: responses },
+      UnprocessedKeys: retry.length ? { TestItems: { Keys: retry } } : {},
+    };
+  };
+  const ids = Array.from({ length: 221 }, (_, index) => `item-${index}`);
+  const result = await driver.readItems([...ids, "item-1"], {
+    onRead: () => callbacks++,
+  });
+  const success = {
+    count: result.size,
+    calls,
+    callbacks,
+    sizes,
+    missing: !result.has("item-219"),
+  };
+  calls = 0;
+  client.send = async (command) => {
+    calls++;
+    return { UnprocessedKeys: command.input.RequestItems };
+  };
+  let exhausted = "none";
+  try {
+    await driver.readItems(["item-1"]);
+  } catch (error: any) {
+    exhausted = error.message;
+  }
+  const exhaustedCalls = calls;
+  calls = 0;
+  const budget = new QueryExecutionBudget({
+    ...DEFAULT_INDEX_SEARCH_LIMITS,
+    maxBackendPages: 2,
+  });
+  let bounded = "none";
+  try {
+    await driver.readItems(["item-1"], { onRead: () => budget.read() });
+  } catch (error: any) {
+    bounded = error.code;
+  }
+  return {
+    ...success,
+    exhausted,
+    exhaustedCalls,
+    bounded,
+    boundedCalls: calls,
+  };
+};

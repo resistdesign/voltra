@@ -133,6 +133,25 @@ export class InMemoryDataItemDBDriver<
     return selectFieldsFromItem(item, selectedFields);
   };
 
+  /** Batch canonical records without allocating the full in-memory collection. */
+  public readItems = async (
+    ids: ItemType[UniquelyIdentifyingFieldName][],
+    options?: { onRead?: () => void },
+  ): Promise<
+    ReadonlyMap<ItemType[UniquelyIdentifyingFieldName], Partial<ItemType>>
+  > => {
+    options?.onRead?.();
+    const result = new Map<
+      ItemType[UniquelyIdentifyingFieldName],
+      Partial<ItemType>
+    >();
+    for (const id of ids) {
+      const item = this.items.get(id);
+      if (item) result.set(id, { ...item });
+    }
+    return result;
+  };
+
   /**
    * Strongly consistent maintenance read.
    */

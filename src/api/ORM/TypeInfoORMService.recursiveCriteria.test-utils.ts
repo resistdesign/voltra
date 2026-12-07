@@ -187,6 +187,7 @@ export const runRecursiveORMAccess = async (
       })
     : undefined;
   const writer = new TypeInfoORMService({
+    cursorSecret: "voltra-native-spec-cursor-secret-000000000000",
     typeInfoMap: map,
     getDriver: () => driver,
     getRelationshipDriver: () => relationships,
@@ -206,6 +207,7 @@ export const runRecursiveORMAccess = async (
   ])
     await writer.create("Record", item);
   const orm = new TypeInfoORMService({
+    cursorSecret: "voltra-native-spec-cursor-secret-000000000000",
     typeInfoMap: map,
     getDriver: () => driver,
     getRelationshipDriver: () => relationships,
@@ -438,6 +440,7 @@ export const runRecursiveBudgets = async (indexed: boolean) => {
     ? { backend: { values, valueWriter: values }, limits: { maxCandidates: 2 } }
     : undefined;
   const orm = new TypeInfoORMService({
+    cursorSecret: "voltra-native-spec-cursor-secret-000000000000",
     typeInfoMap,
     getDriver: () => driver,
     getRelationshipDriver: () => relationships,
@@ -454,6 +457,7 @@ export const runRecursiveBudgets = async (indexed: boolean) => {
   const budgetOrm = indexed
     ? orm
     : new TypeInfoORMService({
+    cursorSecret: "voltra-native-spec-cursor-secret-000000000000",
         typeInfoMap,
         getDriver: () => driver,
         getRelationshipDriver: () => relationships,

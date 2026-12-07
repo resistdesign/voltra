@@ -266,6 +266,27 @@
       "conditions": [],
       "operation": "===",
       "expectation": "INVALID_VALUE_OPTION"
+    },
+    {
+      "export": "runDynamoDBCanonicalBatchScenario",
+      "conditions": [],
+      "operation": "DEEP_EQUALS",
+      "expectation": {
+        "count": 220,
+        "calls": 4,
+        "callbacks": 4,
+        "sizes": [
+          100,
+          1,
+          100,
+          21
+        ],
+        "missing": true,
+        "exhausted": "CANONICAL_BATCH_READ_RETRIES_EXHAUSTED",
+        "exhaustedCalls": 5,
+        "bounded": "INDEX_QUERY_BUDGET_EXCEEDED",
+        "boundedCalls": 2
+      }
     }
   ]
 }

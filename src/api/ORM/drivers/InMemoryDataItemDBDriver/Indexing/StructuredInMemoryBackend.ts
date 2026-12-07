@@ -12,7 +12,10 @@ import {
   type StructuredDerivedMutation,
   type StructuredWriterDependencies,
 } from "../../../../Indexing/structured/StructuredWriter";
-import type { StructuredQueryOptions, WhereValue } from "../../../../Indexing/structured/Types";
+import type {
+  StructuredQueryOptions,
+  WhereValue,
+} from "../../../../Indexing/structured/Types";
 import {
   buildStructuredDocFieldsItem,
   buildStructuredDocFieldsKey,
@@ -56,6 +59,7 @@ type StructuredIndexRecord =
 type StructuredPage = {
   candidateIds: DocId[];
   lastEvaluatedKey?: string;
+  orderValues?: WhereValue[];
 };
 
 const clone = <T>(value: T): T => structuredClone(value);
@@ -242,7 +246,8 @@ export class StructuredInMemoryBackend
     const key = buildStructuredGenerationStateKey();
     return (
       (this.records.get(recordKey(key)) as
-        StructuredOccupancyGenerationState | undefined) ?? {
+        | StructuredOccupancyGenerationState
+        | undefined) ?? {
         ...key,
         kind: "sg",
         activeGeneration: INITIAL_STRUCTURED_OCCUPANCY_GENERATION,
@@ -316,6 +321,7 @@ export class StructuredInMemoryBackend
     );
     return {
       candidateIds: page.items.map((item) => item.docId),
+      orderValues: page.items.map((item) => item.value),
       lastEvaluatedKey: page.cursor,
     };
   }

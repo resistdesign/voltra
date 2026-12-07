@@ -89,6 +89,7 @@ export const getWrappedDriverWithExtendedErrorData = <
     );
   }
 
+  if (driver.readItems) driverWrapper.readItems = driver.readItems.bind(driver);
   return driverWrapper;
 };
 

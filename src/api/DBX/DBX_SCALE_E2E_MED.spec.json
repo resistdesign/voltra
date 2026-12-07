@@ -36,15 +36,15 @@
         "pageSizeViolations": [],
         "pageCount": 10,
         "cursors": [
-          "{\"offset\":20}",
-          "{\"offset\":40}",
-          "{\"offset\":60}",
-          "{\"offset\":80}",
-          "{\"offset\":100}",
-          "{\"offset\":120}",
-          "{\"offset\":140}",
-          "{\"offset\":160}",
-          "{\"offset\":180}",
+          "protected",
+          "protected",
+          "protected",
+          "protected",
+          "protected",
+          "protected",
+          "protected",
+          "protected",
+          "protected",
           null
         ],
         "firstIdsByPage": [
@@ -80,8 +80,16 @@
       "expectation": {
         "ok": true,
         "mismatchIndex": null,
-        "firstIds": ["post-1", "post-2", "post-3"],
-        "lastIds": ["post-198", "post-199", "post-200"]
+        "firstIds": [
+          "post-1",
+          "post-2",
+          "post-3"
+        ],
+        "lastIds": [
+          "post-198",
+          "post-199",
+          "post-200"
+        ]
       }
     },
     {
@@ -91,8 +99,20 @@
       "expectation": {
         "criteria": "status=published",
         "total": 67,
-        "firstIds": ["post-2", "post-5", "post-8", "post-11", "post-14"],
-        "lastIds": ["post-188", "post-191", "post-194", "post-197", "post-200"]
+        "firstIds": [
+          "post-2",
+          "post-5",
+          "post-8",
+          "post-11",
+          "post-14"
+        ],
+        "lastIds": [
+          "post-188",
+          "post-191",
+          "post-194",
+          "post-197",
+          "post-200"
+        ]
       }
     },
     {

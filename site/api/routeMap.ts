@@ -46,6 +46,7 @@ export const ROUTE_MAP: RouteMap = addRoutesToRouteMap({}, [
  * Shared demo ORM configuration used by both RPC routes and MCP tools.
  */
 export const DEMO_ORM_CONFIG = {
+  cursorSecret: process.env.VOLTRA_QUERY_CURSOR_SECRET,
   typeInfoMap: DemoTypeInfoMap,
   /**
    * Supplies a DynamoDB driver keyed by the demo type's primary field.

@@ -1,0 +1,170 @@
+{
+  "file": "./OrderedSet.test-utils.ts",
+  "tests": [
+    {
+      "export": "runSparseOrderedPlan",
+      "conditions": [],
+      "operation": "DEEP_EQUALS",
+      "expectation": {
+        "ids": ["id0891", "id0371", "id0017"],
+        "terms": 3,
+        "ranges": 0,
+        "batches": 3,
+        "allExact": true,
+        "bounded": true
+      }
+    },
+    {
+      "export": "runDenseOrderedResume",
+      "conditions": [],
+      "operation": "DEEP_EQUALS",
+      "expectation": {
+        "total": 1000,
+        "unique": 1000,
+        "correct": true,
+        "native": true,
+        "bounded": true,
+        "terminal": true
+      }
+    },
+    {
+      "export": "runDenseBooleanUnion",
+      "conditions": [],
+      "operation": "DEEP_EQUALS",
+      "expectation": {
+        "total": 1000,
+        "unique": 1000,
+        "correct": true,
+        "streamed": true,
+        "bounded": true
+      }
+    },
+    {
+      "export": "runCompoundAndTypedOrdering",
+      "conditions": [],
+      "operation": "DEEP_EQUALS",
+      "expectation": {
+        "compound": ["z", "1", 1, "low", "null", "missing"],
+        "typed": [1, "1"],
+        "terminal": true
+      }
+    },
+    {
+      "export": "runCursorProtection",
+      "conditions": [],
+      "operation": "DEEP_EQUALS",
+      "expectation": {
+        "next": ["id0002", "id0003"],
+        "opaque": true,
+        "noOffset": true,
+        "bounded": true,
+        "tamper": "INDEX_QUERY_INVALID_CURSOR",
+        "wrongKey": "INDEX_QUERY_INVALID_CURSOR",
+        "wrongScope": "INDEX_QUERY_STALE_CURSOR",
+        "wrongType": "INDEX_QUERY_STALE_CURSOR",
+        "wrongOrder": "INDEX_QUERY_STALE_CURSOR",
+        "oldCursor": "INDEX_QUERY_INVALID_CURSOR",
+        "missingSecret": "INDEX_QUERY_CURSOR_PROTECTION_REQUIRED"
+      }
+    },
+    {
+      "export": "runEligibilityAndBudgets",
+      "conditions": [],
+      "operation": "DEEP_EQUALS",
+      "expectation": {
+        "first": ["id0500", "id0501", "id0502"],
+        "next": ["id0503", "id0504", "id0505"],
+        "refilled": true,
+        "rejectedBudget": "INDEX_QUERY_BUDGET_EXCEEDED",
+        "nestedBudget": "INDEX_QUERY_BUDGET_EXCEEDED",
+        "compoundBound": "INDEX_QUERY_UNSUPPORTED_ORDER",
+        "nonAdvancing": "INDEX_QUERY_NON_ADVANCING_SOURCE",
+        "staleOrder": "INDEX_QUERY_STALE_ORDER"
+      }
+    },
+    {
+      "export": "runOrderedBackendParity",
+      "conditions": [],
+      "operation": "DEEP_EQUALS",
+      "expectation": {
+        "memory": [
+          "id0025",
+          "id0024",
+          "id0023",
+          "id0022",
+          "id0021",
+          "id0020",
+          "id0019",
+          "id0018",
+          "id0017",
+          "id0016",
+          "id0015",
+          "id0014",
+          "id0013",
+          "id0012",
+          "id0011",
+          "id0010",
+          "id0009",
+          "id0008",
+          "id0007",
+          "id0006",
+          "id0005",
+          "id0004",
+          "id0003",
+          "id0002",
+          "id0001",
+          "id0000",
+          "id0029",
+          "id0028",
+          "id0027",
+          "id0026"
+        ],
+        "dynamoEqual": true,
+        "s3Equal": true
+      }
+    },
+    {
+      "export": "runS3MissingStateRebuild",
+      "conditions": [],
+      "operation": "DEEP_EQUALS",
+      "expectation": {
+        "before": [],
+        "after": ["2"],
+        "processed": 2,
+        "generation": "g2",
+        "ids": ["1", "2"]
+      }
+    },
+    {
+      "export": "runSelectiveConjunctionSources",
+      "conditions": [],
+      "operation": "DEEP_EQUALS",
+      "expectation": {
+        "ids": ["id0017", "id0371", "id0891"],
+        "denseProbedOnce": true,
+        "sparseResumed": true,
+        "bounded": true
+      }
+    },
+    {
+      "export": "runNormalizedAndGenerationContinuation",
+      "conditions": [],
+      "operation": "DEEP_EQUALS",
+      "expectation": {
+        "first": ["id0000", "id0001"],
+        "next": ["id0002", "id0003"],
+        "staleGeneration": "INDEX_QUERY_STALE_CURSOR"
+      }
+    },
+    {
+      "export": "runUnicodeOrderAndAtomicPage",
+      "conditions": [],
+      "operation": "DEEP_EQUALS",
+      "expectation": {
+        "unicode": ["upper", "lower", "accent", "private", "emoji"],
+        "error": "INDEX_QUERY_BUDGET_EXCEEDED",
+        "emissions": 0
+      }
+    }
+  ]
+}

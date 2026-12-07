@@ -97,6 +97,7 @@ const buildDrivers = () => {
 export const runTypeInfoORMServiceDeleteValidationScenario = async () => {
   const { drivers, relationshipDriver } = buildDrivers();
   const orm = new TypeInfoORMService({
+    cursorSecret: "voltra-native-spec-cursor-secret-000000000000",
     typeInfoMap,
     getDriver: (typeName) =>
       drivers[typeName as keyof typeof drivers] as DataItemDBDriver<any, any>,
@@ -135,6 +136,7 @@ export const runTypeInfoORMServiceDeleteValidationScenario = async () => {
     },
   };
   const deleteDeniedOrm = new TypeInfoORMService({
+    cursorSecret: "voltra-native-spec-cursor-secret-000000000000",
     typeInfoMap: deleteDeniedTypeInfoMap,
     getDriver: (typeName) =>
       drivers[typeName as keyof typeof drivers] as DataItemDBDriver<any, any>,
@@ -166,6 +168,7 @@ export const runTypeInfoORMServiceScenario = async () => {
   let missingDriverError: string | undefined;
   try {
     new TypeInfoORMService({
+    cursorSecret: "voltra-native-spec-cursor-secret-000000000000",
       typeInfoMap,
       getDriver: undefined as unknown as (typeName: string) => any,
       getRelationshipDriver: () => {
@@ -180,6 +183,7 @@ export const runTypeInfoORMServiceScenario = async () => {
   let missingRelationshipDriverError: string | undefined;
   try {
     new TypeInfoORMService({
+    cursorSecret: "voltra-native-spec-cursor-secret-000000000000",
       typeInfoMap,
       getDriver: () => {
         throw new Error("unused");
@@ -192,6 +196,7 @@ export const runTypeInfoORMServiceScenario = async () => {
 
   const { drivers, relationshipDriver } = buildDrivers();
   const orm = new TypeInfoORMService({
+    cursorSecret: "voltra-native-spec-cursor-secret-000000000000",
     typeInfoMap,
     getDriver: (typeName) =>
       drivers[typeName as keyof typeof drivers] as DataItemDBDriver<any, any>,
@@ -382,6 +387,7 @@ export const runTypeInfoORMServiceDACScenario = async () => {
   };
 
   const orm = new TypeInfoORMService({
+    cursorSecret: "voltra-native-spec-cursor-secret-000000000000",
     typeInfoMap,
     getDriver: (typeName) =>
       drivers[typeName as keyof typeof drivers] as DataItemDBDriver<any, any>,
@@ -532,6 +538,7 @@ export const runTypeInfoORMServiceCreateWithoutItemDACScenario = async () => {
   };
 
   const orm = new TypeInfoORMService({
+    cursorSecret: "voltra-native-spec-cursor-secret-000000000000",
     typeInfoMap,
     getDriver: (typeName) =>
       drivers[typeName as keyof typeof drivers] as DataItemDBDriver<any, any>,
@@ -551,6 +558,7 @@ export const runTypeInfoORMServiceCreateWithoutItemDACScenario = async () => {
   const { drivers: deniedDrivers, relationshipDriver: deniedRelationshipDriver } =
     buildDrivers();
   const ormCreateDeniedByType = new TypeInfoORMService({
+    cursorSecret: "voltra-native-spec-cursor-secret-000000000000",
     typeInfoMap: {
       ...typeInfoMap,
       Book: {
@@ -609,6 +617,7 @@ export const runTypeInfoORMServiceContextScenario = async () => {
   };
 
   const orm = new TypeInfoORMService({
+    cursorSecret: "voltra-native-spec-cursor-secret-000000000000",
     typeInfoMap,
     getDriver: (typeName) =>
       drivers[typeName as keyof typeof drivers] as DataItemDBDriver<any, any>,
@@ -698,6 +707,7 @@ export const runTypeInfoORMServiceOwnerPrefixScenario = async () => {
   };
 
   const orm = new TypeInfoORMService({
+    cursorSecret: "voltra-native-spec-cursor-secret-000000000000",
     typeInfoMap,
     getDriver: (typeName) =>
       drivers[typeName as keyof typeof drivers] as DataItemDBDriver<any, any>,
@@ -776,6 +786,7 @@ export const runTypeInfoORMServiceOwnerPrefixDenyScenario = async () => {
   };
 
   const orm = new TypeInfoORMService({
+    cursorSecret: "voltra-native-spec-cursor-secret-000000000000",
     typeInfoMap,
     getDriver: (typeName) =>
       drivers[typeName as keyof typeof drivers] as DataItemDBDriver<any, any>,
@@ -992,6 +1003,7 @@ export const runTypeInfoORMServiceRelationshipGateScenario = async () => {
   const buildOrm = () => {
     const { drivers, relationshipDriver } = buildDrivers();
     return new TypeInfoORMService({
+    cursorSecret: "voltra-native-spec-cursor-secret-000000000000",
       typeInfoMap,
       getDriver: (typeName) =>
         drivers[typeName as keyof typeof drivers] as DataItemDBDriver<any, any>,

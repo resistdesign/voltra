@@ -1,0 +1,82 @@
+{
+  "file": "./TypeInfoORMService.orderedSet.test-utils.ts",
+  "tests": [
+    {
+      "export": "runOrderedORMReauthorization",
+      "conditions": [],
+      "operation": "DEEP_EQUALS",
+      "expectation": {
+        "first": [
+          "001"
+        ],
+        "second": [
+          "003"
+        ],
+        "rolesRefreshed": true,
+        "loadsBounded": true
+      }
+    },
+    {
+      "export": "runOrderedORMBooleanAndText",
+      "conditions": [],
+      "operation": "DEEP_EQUALS",
+      "expectation": {
+        "ids": [
+          "023",
+          "021",
+          "019",
+          "017",
+          "015",
+          "013",
+          "011",
+          "009",
+          "007",
+          "005",
+          "003",
+          "001"
+        ],
+        "pages": 4,
+        "terminal": true,
+        "phrase": [
+          "002",
+          "004",
+          "006"
+        ],
+        "punctuation": [
+          "001",
+          "002",
+          "003"
+        ]
+      }
+    },
+    {
+      "export": "runCanonicalCompoundAndAllItems",
+      "conditions": [],
+      "operation": "DEEP_EQUALS",
+      "expectation": {
+        "total": 24,
+        "unique": 24,
+        "first": "001",
+        "last": "024",
+        "terminal": true,
+        "tuple": [
+          "024",
+          "023",
+          "022"
+        ]
+      }
+    },
+    {
+      "export": "runProtectedPredicateWork",
+      "conditions": [],
+      "operation": "DEEP_EQUALS",
+      "expectation": {
+        "hidden": [],
+        "absent": [],
+        "terminal": true,
+        "sameCanonicalWork": true,
+        "indexReads": 0
+      }
+    }
+  ]
+}

@@ -146,39 +146,104 @@ The ORM continues consuming indexed pages after:
 It stops when the requested page is full, the plan is exhausted, or a declared
 budget is exceeded.
 
-## Cursors
+## Ordered set planning and continuations
 
-The public cursor is a versioned envelope for the complete logical query. It
-contains query and plan fingerprints plus a bounded continuation offset.
-Fingerprint identity includes:
+The engine uses one incremental `CandidateSource` contract for field, text,
+all-item and Boolean enumeration. Each source declares complete ordering when
+known, conservative estimates, bounded reads, verified membership and resumable
+progress. AND chooses a selective candidate domain and batch-checks the full
+predicate. Competing unknown selective domains receive bounded first-page probes;
+only the chosen child numbers are persisted, so later pages do not repeat those
+probes. Compatible OR streams merge by typed identity with duplicate removal;
+there is no exponential DNF or corpus-sized child-set intersection. Difference
+and NOT use canonical eligibility checks, never a complement of approximate
+postings. Existing occupancy hints can prune a native ordered traversal within
+one criterion chunk; multi-chunk hints cannot claim global sort order.
 
-- the expression,
-- requested ordering,
-- tokenizer configuration,
-- field capabilities,
-- occupancy generation,
-- trusted role identity in the ORM integration, and
-- planner version.
+Dense queries use native range/missing streams when their capability matches the
+requested order. Sparse domains may use exact sorting within `maxSortCandidates`
+(default 512). This independent-index strategy deliberately rereads that bounded
+domain on each page and resumes by its complete tuple keyset. Without a suitable
+native source, a compound or independent sort exceeding this bound fails with an
+actionable unsupported/budget error. Sorting a returned page is never presented
+as global ordering. No application-specific composite index is required or added.
 
-Old value-only, exact-text, and lossy-text cursors are not accepted by the
-unified operation. A changed query or plan raises a stale-cursor error.
+`sortFields` is the complete tuple in significance order. Numbers compare
+numerically (finite values only; -0 becomes 0); strings retain their exact UTF-8
+byte order without text-search case/diacritic normalization. Bounded mixed scalar
+sorts distinguish booleans, numbers and strings. Null and missing share a final
+bucket in either direction. The last tie-break is collision-safe typed item
+identity, using the first sort field's direction. Collection/relationship/object
+sort values are rejected. Unsorted canonical lists retain their driver's stable
+traversal capability; index-domain identity streams use typed identity order.
+Existing `fullPaging` presentation tags remain unchanged; they do not imply
+snapshot totals or a random-access query session.
 
-## Ordering and occupancy
+Native order is accepted only with scalar schema/range proof, physical sort
+values and matching tie order. After access checks, canonical sort values must
+match that physical evidence. A mismatch raises `INDEX_QUERY_STALE_ORDER` for
+repair/restart instead of returning a misleading order. Missing/deleted canonical
+records and denied/approximate matches are skipped before visible page boundaries.
 
-Ordering is global. The engine either produces the complete ordered candidate
-set or throws `INDEX_QUERY_UNSUPPORTED_ORDER`; it never sorts only one returned
-page and presents that as global order.
+### Authorization before value-dependent planning
 
-Link & Lock occupancy remains a generic value-index optimization. Drivers
-provide the persistence/query primitives used by that strategy. In mixed
-`AND` plans, an occupancy-aware ordered value stream can drive while text
-leaves filter its candidates. Without an explicit order, a selective text leaf may be
-the diagnostic driver while value leaves filter its candidates.
+Predicate-index pruning requires a static proof of universal read access under
+an allow-only policy. If item/field/value permissions can deny or leave values
+unknown, the canonical source authenticates each row before predicate-based
+planning. Hidden values therefore cannot select source probes or make a sort
+budget/error reveal a guessed predicate value. Native predicate/order index
+pruning is conservatively disabled for such policies; canonical authorized
+matches can still use bounded exact tuple sorting. A query needing more than
+that exact bound fails explicitly rather than weakening access. Fully readable
+scopes retain selective and dense native plans. Role inheritance is resolved
+fresh and consistently within every request; policy changes can invalidate a
+previous optimization and require restarting its continuation.
+
+### Server cursor protection
+
+Configure a stable server-managed random secret of at least 32 UTF-8 bytes:
+
+```ts
+const orm = new TypeInfoORMService({
+  ...serverConfig,
+  cursorSecret: process.env.VOLTRA_QUERY_CURSOR_SECRET,
+  useDAC: true,
+  dacConfig,
+});
+```
+
+Keep this secret out of browser code, repository files and responses; share it
+across server instances and cold starts. There is no process-random or development
+fallback. A query needing a successor without protection fails with
+`INDEX_QUERY_CURSOR_PROTECTION_REQUIRED`. Direct `searchIndex` callers supply
+`cursorCodec: createQueryCursorCodec(serverSecret)` (or an equivalent server-bound
+codec that provides authenticated encryption).
+
+Version-2 cursors are bounded AES-256-GCM envelopes. They contain SHA-256 identities
+for normalized expression, root type, complete order, schema/capabilities,
+occupancy generation, plan and authorization scope; plus bounded source progress,
+small overflow/child choices, or an exact tuple boundary. Backend positions,
+hidden identifiers and sort values are never exposed in plaintext. Offset and
+unprotected/obsolete cursor formats are rejected. Tampering/key rotation fails
+authentication; a different query/type/order/scope/schema/generation requires a
+restart. Callers must treat all cursors as opaque strings.
+
+These are live continuations with no snapshot-isolation promise. Every request
+resolves current authorization again. Unchanged data resumes without skips or
+duplicates. Inserts/updates moved behind consumed physical/keyset progress may
+not appear; records changing indexed sort values can require repair/restart.
+There are no stored query sessions, temporary tables, or persistent result sets.
 
 ## Budgets and diagnostics
 
 Limits cover expression depth, leaf count, `OR` fan-out, text tokens, backend
-pages, candidates, and cursor bytes. Exceeding a budget raises
+logical source/lookup reads, candidates, cursor bytes, exact-sort domain size,
+source batch size and caller page size. One request scope covers selection probes,
+all nested streams, canonical batch hydration, role/owner resolution and refill.
+The source batch defaults to 32 (hard fan-out cap 128), caller pages to at most
+1,000, and cursor payloads to 16,384 bytes. Drivers own physical batching and
+bounded retries. Memory is bounded by caller page, exact domain and bounded
+Boolean source heads/cursor state. Exceeding a budget raises
 `INDEX_QUERY_BUDGET_EXCEEDED`; partial logical results are never returned.
 
 Routing observability reports only:
@@ -188,7 +253,9 @@ Routing observability reports only:
 - `canonicalDriverList`
 
 Indexed diagnostics separately describe expression kinds, driver kind,
-intersection/union strategy, verification, pages, and candidates examined.
+intersection/union shape, actual execution strategy, verification, logical reads,
+candidates examined and top-level buffer size. These are server observability
+metadata; list responses expose only authorized items and protected continuation.
 
 ## Recursive expressions and access
 
@@ -250,9 +317,9 @@ route factories bind it from trusted authentication information.
 
 Indexed execution verifies canonical membership/access **before** sorting and
 pagination. Negation is a canonical expression in the same query engine: it
-enumerates the complete authorized type universe, evaluates the original tree,
-and fails on record/page budget overflow. It never complements approximate text
-postings or a partial candidate set. This bounded request-local work creates no
+traverses the typed universe (or a sound positive/ordered candidate superset) and
+checks the original tree against canonical authorized values before accepting a
+match. It never complements approximate text postings or a partial candidate set. This bounded request-local work creates no
 persistent state or physical indexes. Unsupported positive indexed leaves still
 require `allowFullScanFallback`; a service without indexing uses canonical
 comparison. Authorized canonical lists and fallbacks paginate the visible result
@@ -263,3 +330,16 @@ records for criteria and evaluates them canonically; its explicitly configured
 GSI key-query option accepts scalar key predicates and their conjunctions,
 and rejects OR/NOT key criteria instead of flattening them. Backend request construction stays in
 `drivers/`.
+
+## Optional-order maintenance prerequisite
+
+Ordinary S3 structured writes now use the same initial `g1` generation that its
+reader advertised. Previously, writer dependencies could return no generation
+before initialization and omit occupancy/missing mutations. Record formats are
+unchanged. Existing S3 data affected by that omission needs the existing
+`rebuildStructuredOccupancy` workflow over canonical types before relying on
+complete optional-field native traversal. That workflow reindexes canonical
+items, writes active/building generations and activates only after completion;
+Health/reindex and generation maintenance remain the repair path. No live repair
+or deployment is performed by this implementation. DynamoDB missing-tail queries
+also honor reverse direction, matching the other drivers' identity ties.

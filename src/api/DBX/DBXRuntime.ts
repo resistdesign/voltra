@@ -175,6 +175,7 @@ export const createDbxRuntime = (config: DBXRuntimeConfig): DBXRuntime => {
 
   const ormRouteMap = getTypeInfoORMRouteMap(
     {
+      cursorSecret: "voltra-dbx-test-runtime-cursor-secret-00000000",
       typeInfoMap,
       getDriver,
       getRelationshipDriver: relationshipDriver

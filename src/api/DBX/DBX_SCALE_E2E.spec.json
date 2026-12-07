@@ -35,7 +35,7 @@
         "emptyPageIndexes": [],
         "pageSizeViolations": [],
         "pageCount": 3,
-        "cursors": ["{\"offset\":20}", "{\"offset\":40}", null],
+        "cursors": ["protected", "protected", null],
         "firstIdsByPage": ["post-1", "post-21", "post-41"],
         "lastIdsByPage": ["post-20", "post-40", "post-50"]
       }
