@@ -16,7 +16,7 @@ Access design: the visible universe contains only canonical items of the request
 
 ## Subsequent ordered phases
 
-- [~] #429 — Native ordered set execution and stateless pagination: https://github.com/resistdesign/voltra/issues/429
+- [x] #429 — Native ordered set execution and stateless pagination: https://github.com/resistdesign/voltra/issues/429
 - [ ] #430 — Native relational set primitives and Health integrity: https://github.com/resistdesign/voltra/issues/430
 - [ ] #431 — Cross-TypeInfo criteria and ORM integration: https://github.com/resistdesign/voltra/issues/431
 
@@ -69,9 +69,9 @@ Starting point: main at 2461db5ed, with #432 merged and checks passing. #428 and
 - [x] Implement selective membership-first, dense ordered traversal and Boolean composition through the unified planner; remove eager/offset execution.
 - [x] Integrate canonical authorization/verification, all-item lists, negation, compound ordering and configured non-indexed paths without driver contamination.
 - [x] Add native specs for sparse/dense plans, ordering/ties/compound sorts, exact Boolean semantics, continuation/security, rejection refill, budgets and driver parity.
-- [~] Update docs/examples/exports; run build, core/native/DBX specs, consumer/export/site checks; commit/push/open the #429 PR and record #430 handoff.
+- [x] Update docs/examples/exports; run build, core/native/DBX specs, consumer/export/site checks; commit/push/open the #429 PR and record #430 handoff.
 
-Next: publish the verified #429 implementation and record the PR handoff.
+Next: owner review/merge of #434, then begin #430 from updated main.
 
 #429 implementation contract: `CandidateSource` enumerates bounded pages of typed identities, advertises complete ordering/estimates when known, and supplies bounded verified membership with canonical tuples. Conjunction selection probes competing unknown selective sources once and persists only child choices; disjunction merges compatible ordered streams without DNF expansion. A sparse independent domain may be exactly sorted within maxSortCandidates (512 by default); its bounded domain is reread with a tuple keyset on each page, an explicit independent-index cost. Dense adequate single-field order traverses existing range/occupancy/missing primitives. Compound sorts without an adequate source fail if their independent domain exceeds the exact bound. Canonical/all-item/NOT sources use the same engine and streaming driver enumeration.
 
@@ -83,6 +83,14 @@ Budgets: one request scope covers planning probes, source traversal, membership/
 
 Demonstrated prerequisites: DynamoDB missing-order traversal ignored reverse direction; fixed without record changes. S3 reader assumed g1 while writer dependencies returned no generation before initialization, omitting ordinary occupancy/missing mutations. Writer now supplies the same initial-generation contract as the reader/other drivers. No record format changed. Native parity includes null/missing tails across memory/DynamoDB/S3; a regression simulates the old S3 omission and repairs it through existing ORM reindex + occupancy generation rebuild/activation. Existing persisted S3 generations affected by this omission require that maintenance rebuild before relying on complete optional native ordering. No live operations performed.
 
-#429 focused verification: sparse ordered and multi-term conjunctions, 1,000-row dense resume under maxCandidates=96, large OR dedup, full compound/typed ties, tamper/key/type/role/order rejection, budget and non-advancement failures, canonical rejection refill, optional null/missing parity across all three index drivers, current inherited authorization between ORM pages, canonical no-index and NOT/text behavior, S3 maintenance rebuild, and bounded DynamoDB BatchGet retries pass. Final verification: 1,054 core + 58 native specs and all 6 DBX medium specs pass. Package/declaration build, full-source TypeScript checking, export validation, consumer install/type/import smoke, Astro/TypeDoc, demo API/IaC builds and git diff --check pass. The consumer smoke exercises the new source/codec contracts and complete order tuple and rejects the old scalar-order API. No production/cloud operations were performed; PR publication and handoff remain.
+#429 focused verification: sparse ordered and multi-term conjunctions, 1,000-row dense resume under maxCandidates=96, large OR dedup, full compound/typed ties, tamper/key/type/role/order rejection, budget and non-advancement failures, canonical rejection refill, optional null/missing parity across all three index drivers, current inherited authorization between ORM pages, canonical no-index and NOT/text behavior, S3 maintenance rebuild, and bounded DynamoDB BatchGet retries pass. Final verification: 1,054 core + 58 native specs and all 6 DBX medium specs pass. Package/declaration build, full-source TypeScript checking, export validation, consumer install/type/import smoke, Astro/TypeDoc, demo API/IaC builds and git diff --check pass. The consumer smoke exercises the new source/codec contracts and complete order tuple and rejects the old scalar-order API. No production/cloud operations were performed. Implementation is published in PR #434.
 
 Authorization-planning refinement: an allow-only universal-read proof gates value-dependent index pruning. With item/field/value-denied or unknown access, a canonical source authorizes each row before predicate-dependent planning; only eligible match identities count toward the exact-sort domain. This avoids a hidden-value existence oracle through differing index work or sort-limit errors. Native pruning is conservatively unavailable in those scopes unless a future source can advertise an authorized complete order; bounded exact sorting remains available, with an explicit limit. A new regression compares a hidden predicate value and an absent value: identical canonical work, zero predicate-index reads and identical empty terminal results. Current role inheritance is request-local and refreshed on each page; changing optimization safety may invalidate the previous plan.
+
+## #429 delivery and next session
+
+PR: https://github.com/resistdesign/voltra/pull/434 (bot-authored, against main). Implementation commit: e0a775381. All #429 checklist items are complete. The initiative plan remains active for #430 and #431; owner review/merge is external. No agent formal review, approval, merge, release or deployment was performed. Initial GitHub CI is pending at handoff.
+
+After owner merge of #434, begin #430 immediately from updated main. Read this plan and #434 for the source/order/continuation contract. Reuse `CandidateSource`, `CandidateExecutionBudget`, verified canonical tuple membership and the single planner for subsequent relationship traversal; backend-specific relationship persistence and integrity/repair stay under drivers/. Implement native relational set primitives and Health integrity before cross-TypeInfo criteria in #431. No release between phases.
+
+Next: owner review/merge of #434, then #430 from updated main.
