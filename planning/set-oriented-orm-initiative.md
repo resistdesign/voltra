@@ -18,7 +18,7 @@ Access design: the visible universe contains only canonical items of the request
 
 ## Subsequent ordered phases
 
-- [~] #429 — Native ordered set execution and stateless pagination: https://github.com/resistdesign/voltra/issues/429
+- [x] #429 — Native ordered set execution and stateless pagination: https://github.com/resistdesign/voltra/issues/429
 - [ ] #430 — Native relational set primitives and Health integrity: https://github.com/resistdesign/voltra/issues/430
 - [ ] #431 — Cross-TypeInfo criteria and ORM integration: https://github.com/resistdesign/voltra/issues/431
 
@@ -63,7 +63,7 @@ Refactor audit: all 65 extracted function bodies match the original AST after no
 
 Review delivery: pushed refactor commit bd097968a to the existing #432 branch and updated its PR description with the component organization and extraction audit. Full-source TypeScript checking also passes. The public wrapper is 539 lines; all prior behavior tests and package/site checks pass. Updated GitHub CI is pending at this handoff. The owner review thread remains available for the owner's re-review; no formal review or merge was submitted by the agent.
 
-## #429 — Final architectural refinement (reopened)
+## #429 — Final architectural refinement (implemented; owner re-review pending)
 
 Owner review of 3ed66377f explicitly expands #434 and supersedes ALL earlier DAC instructions in this initiative. Voltra is a trusted server-side ORM: remove the entire DAC subsystem, with no replacement or compatibility layer. Preserve TypeInfo restrictions, independent route/auth/IAM/MCP/Health protection, data integrity, recursive criteria and position-only pagination. Earlier #428/DAC notes above are historical, not active requirements.
 
@@ -73,8 +73,8 @@ Owner review of 3ed66377f explicitly expands #434 and supersedes ALL earlier DAC
 - [x] Delete DAC modules, config/types/errors/context/operation groups, resource maps, caches and all active callers. Simplify CRUD, relationships, projection, query verification and generated routes; retain TypeInfo and integrity invariants and independent auth.
 - [x] Simplify keyset resume to an untrusted logical position independent of prior-record existence, with current-record verification and static TypeInfo restrictions.
 - [x] Add independent native regressions for 1,000-item default lists/no-indexed-field types, typed namespace isolation, bounded first/deep seeks, mutations and Health repair; S3 prefix counterexample; retained query/CRUD/relationship/route/Health controls and live boundary deletion/movement.
-- [~] Reconcile active docs, examples, consumer exports, PR description and later-phase handoff; document broad generated route access, consumer breaking-change audit and rebuild requirements. Flag stale DAC issue text; do not implement later issues.
-- [~] Run core/native, DBX medium, package/declarations, full TypeScript, export/consumer, Astro/TypeDoc, demo API/IaC/app and diff checks; audit removal and code-size simplification; complete every #434 task and return for owner review. All local verification is complete; same-PR publication remains.
+- [x] Reconcile active docs, examples, consumer exports, PR description and later-phase handoff; document broad generated route access, consumer breaking-change audit and rebuild requirements. Flag stale DAC issue text; do not implement later issues.
+- [x] Run core/native, DBX medium, package/declarations, full TypeScript, export/consumer, Astro/TypeDoc, demo API/IaC/app and diff checks; audit removal and code-size simplification; complete every #434 task and return for owner review. All local verification and same-PR publication are complete; owner re-review remains external.
 
 #430/#431 retain native relationship/Health/cross-type TypeInfo goals without DAC. #433 remains a later deployed E2E confirmation suite with clear output and no release gating; replace old DAC coverage with retained TypeInfo and independent API authorization/disclosure tests. Their existing issue text predates this decision and needs owner correction. No live operations, release, deployment, repair or consumer-repository changes in this PR.
 
@@ -94,6 +94,10 @@ Final boundary audit: live code and rebuilt declarations contain no DAC implemen
 
 S3 prefix tests exercise actual physical object-key list/StartAfter behavior for both directions, empty strings/Unicode, tied boundaries, absent cells and final missing values. Membership regressions run 1,000 plain records through memory/DynamoDB/S3 index adapters with test doubles (not live cloud), exact independent expected identities, cross-type string/numeric IDs, deletion resume, actual missing-term Health repair, mirror-less orphan detection/strong cleanup and injected derived-write failure/retry. Types with no user fields in the indexing registry are included in maintenance/schema fingerprints. No extra identity range records are written.
 
-Code simplification: deleted the DAC core/helper modules and dedicated tests, configuration union, role caches/maps/proofs/context handlers and duplicate client API contract. The service remains a thin component wrapper; CRUD is 126 lines, query validation 44 lines and queries about 207 lines. One bounded eligible-record cache replaces overlapping clean/verified caches. Ordinary identity maintenance and S3 physical seek remain focused utilities inside the existing architecture. Publication is the remaining delivery task.
+Code simplification: deleted the DAC core/helper modules and dedicated tests, configuration union, role caches/maps/proofs/context handlers and duplicate client API contract. The service remains a thin component wrapper; CRUD is 126 lines, query validation 44 lines and queries about 207 lines. One bounded eligible-record cache replaces overlapping clean/verified caches. Ordinary identity maintenance and S3 physical seek remain focused utilities inside the existing architecture. Implementation and same-PR publication are complete.
 
 Final check commands: `NODE_AUTH_TOKEN='' yarn test` (1,026 core + 58 native), `yarn test:dbx:med` (6), `yarn build`, `yarn exec tsc --noEmit -p tsconfig.json`, `yarn test:exports`, `yarn test:consumer`, `yarn site:build:app` (including TypeDoc), `yarn site:build:api`, `yarn site:build:iac`, and `git diff --check` all pass (Yarn used the same empty token environment). The final added upsert lifecycle assertions also pass in the targeted TypeUniverse spec. Staged TypeScript changes include new regressions/helpers: 1,834 lines added, 5,243 removed, net 3,409 fewer lines. No workflow or IaC source edits.
+
+Delivery: implementation commit `a0b42d0b4` is pushed to the existing bot branch and PR https://github.com/resistdesign/voltra/pull/434. The PR title/description now explain the complete final architecture, breaking consumer authorization audit, all-type rebuild, exact local checks and genuine index-free limitation. Every in-scope #429 review item is implemented and verified. Owner re-review/acceptance and merge are external; no formal review, merge, release, deployment or live repair was performed. This initiative remains active for #430/#431 after owner acceptance and merge; #433 stays future confirmation work.
+
+Next: owner re-review of #434.
