@@ -14,7 +14,11 @@ cardinality changes and relation identity drift. Schema baselines retain
 relationship definitions so removed fields can still be recognized. Canonical
 relationship-driver collections are inspected as independent authority, using
 native keyset enumeration and exact observed snapshots. Their endpoint lookup
-maps are checked and repaired from unchanged canonical records. Missing custom
+maps, including definition/direction-scoped logical member references, are
+checked and repaired from unchanged canonical records. `canonicalEndpointIndexMissing`
+covers missing/mismatched incident or member lookup evidence; repair does not
+replace authority from these references. Both maps update synchronously with
+canonical memory mutation; stale snapshot repair cannot restore an old target. Missing custom
 driver capabilities are reported even for an empty collection.
 
 Preview writes Health findings/progress only. Apply uses the same explicit repair

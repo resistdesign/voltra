@@ -48,14 +48,14 @@ import {
   getFilterTypeInfoDataItemsBySearchCriteria,
   getSortedItems,
 } from "../../../common/SearchUtils";
-import { validateSearchCriteria } from "../../../common/SearchValidation";
+import { validateLocalSearchCriteria } from "../../../common/SearchValidation";
 import ConfigTypeInfoMap from "./DynamoDBDataItemDBDriver/ConfigTypeInfoMap.json";
 import type { DynamoDBSpecificConfig } from "./DynamoDBDataItemDBDriver/ConfigTypes";
 import { DYNAMODB_MARSHALL_OPTIONS } from "./DynamoDBDataItemDBDriver/MarshallOptions";
 
 /** Compile explicit scalar GSI key predicates without flattening Boolean meaning. */
 const createKeyConditionExpression = (criteria: SearchCriteria) => {
-  validateSearchCriteria(criteria);
+  validateLocalSearchCriteria(criteria);
   const operations: Partial<Record<ComparisonOperators, string>> = {
     [ComparisonOperators.EQUALS]: "=",
     [ComparisonOperators.GREATER_THAN]: ">",
@@ -464,7 +464,7 @@ export class DynamoDBDataItemDBDriver<
       criteria
         ? createKeyConditionExpression(criteria)
         : {};
-    if (criteria !== undefined) validateSearchCriteria(criteria);
+    if (criteria !== undefined) validateLocalSearchCriteria(criteria);
     const primarySortField = sortFields?.[0];
     const indexName = this.specificConfig.useFirstSortFieldAsIndexName
       ? primarySortField?.field

@@ -1,5 +1,5 @@
 import { OrderedKeyMap } from "./common/OrderedKeyMap";
-import { validateSearchCriteria } from "../../../common/SearchValidation";
+import { validateLocalSearchCriteria } from "../../../common/SearchValidation";
 import {
   DATA_ITEM_DB_DRIVER_ERRORS,
   DataItemDBDriver,
@@ -310,7 +310,7 @@ export class InMemoryFileItemDBDriver implements DataItemDBDriver<
      */
     selectFields?: (keyof BaseFileItem)[],
   ): Promise<ListItemsResults<Partial<BaseFileItem>>> => {
-    if (config.criteria !== undefined) validateSearchCriteria(config.criteria);
+    if (config.criteria !== undefined) validateLocalSearchCriteria(config.criteria);
     const {
       itemsPerPage = Infinity,
       cursor,

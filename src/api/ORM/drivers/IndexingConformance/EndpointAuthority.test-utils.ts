@@ -283,6 +283,8 @@ const makeFixture = (kind: Kind) => {
       });
   };
   return {
+    client,
+    store,
     kind,
     map,
     drivers,
@@ -1354,3 +1356,6 @@ export const runEndpointHealthAmbiguousLocator = async () => {
   }
   return { memory: all[0], dynamo: all[1], s3: all[2] };
 };
+
+/** Shared actual native adapter fixture for cross-type query conformance. */
+export { makeFixture as createEndpointAuthorityFixture };

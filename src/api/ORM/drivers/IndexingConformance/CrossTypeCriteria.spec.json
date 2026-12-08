@@ -1,0 +1,211 @@
+{
+  "file": "./CrossTypeCriteria.test-utils.ts",
+  "tests": [
+    {
+      "export": "runCrossTypeRelationshipCriteria",
+      "conditions": [],
+      "operation": "DEEP_EQUALS",
+      "expectation": {
+        "memory": {
+          "direct": [
+            "z",
+            "x"
+          ],
+          "inverse": [
+            "c",
+            "a"
+          ],
+          "nested": [
+            "y"
+          ],
+          "mixed": [
+            "y",
+            "z"
+          ],
+          "negative": [
+            "y",
+            "same",
+            "w"
+          ],
+          "phrase": [
+            "z",
+            "x"
+          ],
+          "convenience": [
+            "z",
+            "x"
+          ]
+        },
+        "dynamoEqual": true,
+        "s3Equal": true,
+        "canonicalEqual": true
+      }
+    },
+    {
+      "export": "runCrossTypeMembershipSubquery",
+      "conditions": [],
+      "operation": "DEEP_EQUALS",
+      "expectation": {
+        "memory": {
+          "matched": [
+            "y"
+          ],
+          "duplicateProjection": [
+            "z",
+            "x"
+          ],
+          "empty": [],
+          "negative": [
+            "same",
+            "z",
+            "x",
+            "w"
+          ]
+        },
+        "parity": true
+      }
+    },
+    {
+      "export": "runCrossTypeRestrictions",
+      "conditions": [],
+      "operation": "DEEP_EQUALS",
+      "expectation": {
+        "forbidden": true,
+        "projection": true,
+        "incompatible": true,
+        "wrongDirection": true,
+        "unknown": true,
+        "hiddenIdentity": true,
+        "hiddenRelation": true,
+        "hiddenType": true,
+        "noIO": true
+      }
+    },
+    {
+      "export": "runCrossTypePositionsAndLimits",
+      "conditions": [],
+      "operation": "DEEP_EQUALS",
+      "expectation": {
+        "memory": {
+          "first": [
+            "z"
+          ],
+          "next": [
+            "x"
+          ],
+          "isolated": [
+            "w"
+          ],
+          "shape": true,
+          "wrong": true,
+          "bounded": true,
+          "recursion": true
+        },
+        "parity": true
+      }
+    },
+    {
+      "export": "runCrossTypeNativeCost",
+      "conditions": [],
+      "operation": "DEEP_EQUALS",
+      "expectation": {
+        "memory": true,
+        "dynamo": true,
+        "s3": true,
+        "canonical": true
+      }
+    },
+    {
+      "export": "runCrossTypeDamagedEvidence",
+      "conditions": [],
+      "operation": "DEEP_EQUALS",
+      "expectation": {
+        "memory": {
+          "positive": [],
+          "negative": [
+            "same",
+            "w",
+            "x",
+            "y",
+            "z"
+          ],
+          "nested": [
+            "z"
+          ],
+          "noRevival": []
+        },
+        "parity": true
+      }
+    },
+    {
+      "export": "runCrossTypeShapeValidation",
+      "conditions": [],
+      "operation": "DEEP_EQUALS",
+      "expectation": {
+        "rejected": true,
+        "leavesBounded": true,
+        "localOnly": true,
+        "optionalOperands": true
+      }
+    },
+    {
+      "export": "runCrossTypeTypedIdentity",
+      "conditions": [],
+      "operation": "DEEP_EQUALS",
+      "expectation": {
+        "memory": {
+          "numeric": [
+            0
+          ],
+          "owners": [
+            "a"
+          ],
+          "projected": [
+            "numeric-zero"
+          ],
+          "qualified": [
+            "a"
+          ],
+          "self": [
+            "same"
+          ],
+          "corruptRootExcluded": true,
+          "corruptProjectionExcluded": true
+        },
+        "parity": true
+      }
+    },
+    {
+      "export": "runCrossTypeTextVerification",
+      "conditions": [],
+      "operation": "DEEP_EQUALS",
+      "expectation": {
+        "memory": true,
+        "dynamo": true,
+        "s3": true,
+        "canonical": true
+      }
+    },
+    {
+      "export": "runCrossTypeLargeDomain",
+      "conditions": [],
+      "operation": "DEEP_EQUALS",
+      "expectation": {
+        "memory": true,
+        "dynamo": true,
+        "s3": true,
+        "canonical": true
+      }
+    },
+    {
+      "export": "runCrossTypeBatchMembership",
+      "conditions": [],
+      "operation": "DEEP_EQUALS",
+      "expectation": {
+        "memory": true,
+        "dynamo": true,
+        "s3": true
+      }
+    }
+  ]
+}

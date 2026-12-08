@@ -166,7 +166,17 @@ export const planSetExecution = async (
         generation,
       )
     : undefined;
-  const ordered = rawOrdered;
+  const identityOrder =
+    !order.length &&
+    domain.ordering === undefined &&
+    ((options.typeName && options.identityIndex) ||
+      options.allItems ||
+      backend.values.documents?.list)
+      ? await leafSource(backend, { type: "all" }, options, budget)
+      : undefined;
+  const ordered =
+    rawOrdered ??
+    (identityOrder?.ordering?.length === 0 ? identityOrder : undefined);
   const sameOrder =
     domain.ordering !== undefined &&
     stableStringify(domain.ordering) === stableStringify(order);
@@ -179,14 +189,14 @@ export const planSetExecution = async (
       options.occupancyFields?.[leaf.field],
   );
   if (
-    ordered &&
+    rawOrdered &&
     (domain.kind === "all" ||
       (domain.kind === "range" &&
         domain.ordering?.[0]?.field === order[0].field) ||
       occupancy)
   )
     return {
-      source: ordered,
+      source: rawOrdered,
       strategy: "stream",
       native: true,
       executionStrategy: "orderedIndexFirst",
@@ -200,6 +210,11 @@ export const planSetExecution = async (
         domain.kind === "all" ? "driverStream" : "membershipFirst",
     };
   const probe: IndexCandidate[] = [];
+  const probeStart = budget.backendPagesRead;
+  const probeReadLimit = Math.max(
+    1,
+    Math.floor(budget.limits.maxBackendPages / 4),
+  );
   let cursor: string | undefined;
   const seen = new Set<string>();
   do {
@@ -224,7 +239,13 @@ export const planSetExecution = async (
     if (page.cursor !== undefined) seen.add(page.cursor);
     probe.push(...page.candidates);
     cursor = page.cursor;
-    if (probe.length > budget.limits.maxSortCandidates) break;
+    if (
+      probe.length > budget.limits.maxSortCandidates ||
+      (cursor &&
+        ordered &&
+        budget.backendPagesRead - probeStart >= probeReadLimit)
+    )
+      break;
   } while (cursor);
   if (!cursor && probe.length <= budget.limits.maxSortCandidates)
     return {
@@ -238,8 +259,8 @@ export const planSetExecution = async (
     return {
       source: ordered,
       strategy: "stream",
-      native: true,
-      executionStrategy: "orderedIndexFirst",
+      native: order.length > 0,
+      executionStrategy: order.length ? "orderedIndexFirst" : "driverStream",
     };
   throw new IndexQueryError(
     IndexQueryErrorCode.UNSUPPORTED_ORDER,

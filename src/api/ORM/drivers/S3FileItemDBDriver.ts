@@ -1,4 +1,4 @@
-import { validateSearchCriteria } from "../../../common/SearchValidation";
+import { validateLocalSearchCriteria } from "../../../common/SearchValidation";
 /**
  * @packageDocumentation
  *
@@ -231,7 +231,7 @@ export class S3FileItemDBDriver implements DataItemDBDriver<
     config: ListItemsConfig,
     selectFields?: (keyof BaseFileItem)[],
   ) => {
-    if (config.criteria !== undefined) validateSearchCriteria(config.criteria);
+    if (config.criteria !== undefined) validateLocalSearchCriteria(config.criteria);
     const { tableName } = this.config;
     const {
       itemsPerPage = Infinity,

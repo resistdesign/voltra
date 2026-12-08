@@ -186,10 +186,16 @@ export const criteriaToIndexExpression = (
   limits: Partial<IndexSearchLimits> = {},
 ): IndexExpression | undefined => {
   if (criteria === undefined) return undefined;
-  validateSearchCriteria(criteria);
+  validateSearchCriteria(criteria, {
+    maxDepth: limits.maxExpressionDepth ?? 16,
+    maxLeaves: limits.maxLeafCount ?? 64,
+    maxOrBranches: limits.maxOrBranches ?? 32,
+  });
   const compile = (node: SearchCriteria): IndexExpression => {
     // Negation requires canonical values in the complete authorized universe;
     // approximate index postings can never be complemented.
+    if ("related" in node || "inQuery" in node)
+      return { type: "canonical", criteria: node };
     if ("not" in node) return { type: "canonical", criteria: node };
     if ("and" in node || "or" in node) {
       const children = normalizedChildren(

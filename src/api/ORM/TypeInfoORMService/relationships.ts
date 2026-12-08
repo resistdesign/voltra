@@ -15,6 +15,7 @@ import {
 import {
   ListItemsResults,
   ListRelationshipsConfig,
+  ListRelatedItemsConfig,
 } from "../../../common/SearchTypes";
 import {
   DeleteRelationshipResults,
@@ -380,48 +381,32 @@ export const listRelationships = async (
  */
 export const listRelatedItems = async (
   service: ORMServiceContext,
-  config: ListRelationshipsConfig,
+  config: ListRelatedItemsConfig,
   selectedFields?: (keyof TypeInfoDataItem)[],
 ) => {
-  const {
-    relationshipItemOrigin: { fromTypeName, fromTypeFieldName },
-  } = config;
-  const {
-    fields: {
-      [fromTypeFieldName]: {
-        typeReference = undefined,
-      } = {} as Partial<TypeInfoField>,
-    } = {},
-  } = getTypeInfo(service, fromTypeName);
-  const targetTypeInfo =
-    typeof typeReference === "string"
-      ? getTypeInfo(service, typeReference)
-      : undefined;
-
-  if (
-    typeof typeReference === "string" &&
-    typeof targetTypeInfo !== "undefined"
-  ) {
-    const { cursor, items: relationshipItems = [] } =
-      await service.api.listRelationships(config);
-    const items: Partial<TypeInfoDataItem>[] = [];
-
-    for (const rItm of relationshipItems) {
-      const { toTypePrimaryFieldValue } = rItm;
-      const itm: Partial<TypeInfoDataItem> = await service.api.read(
-        typeReference,
-        toTypePrimaryFieldValue,
-        selectedFields,
-      );
-
-      items.push(itm);
-    }
-
-    return {
-      items,
-      cursor,
-    };
-  } else {
+  const { relationshipItemOrigin: origin, ...query } = config;
+  validateORMRelationshipItem(service, origin, [
+    ItemRelationshipInfoKeys.toTypePrimaryFieldValue,
+  ]);
+  const target = getTypeInfo(service, origin.fromTypeName).fields?.[
+    origin.fromTypeFieldName
+  ]?.typeReference;
+  if (typeof target !== "string")
     throw new Error(TypeInfoORMServiceError.INVALID_RELATIONSHIP);
-  }
+  const related = {
+    related: {
+      fromTypeName: origin.fromTypeName,
+      fieldName: origin.fromTypeFieldName,
+      direction: "in" as const,
+      item: origin.fromTypePrimaryFieldValue,
+    },
+  };
+  return service.api.list(
+    target,
+    {
+      ...query,
+      criteria: query.criteria ? { and: [related, query.criteria] } : related,
+    },
+    selectedFields,
+  );
 };

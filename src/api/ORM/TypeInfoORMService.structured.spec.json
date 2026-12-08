@@ -68,7 +68,7 @@
       "expectation": true
     },
     {
-      "export": "runTypeInfoORMStructuredUnconfiguredIdentityUniverseScenario",
+      "export": "runTypeInfoORMStructuredPrimaryPointLookupScenario",
       "conditions": [],
       "operation": "===",
       "expectation": true

@@ -1,0 +1,131 @@
+{
+  "file": "./CrossTypeReview.test-utils.ts",
+  "tests": [
+    {
+      "export": "runCanonicalLogicalMemberOrder",
+      "conditions": [],
+      "operation": "DEEP_EQUALS",
+      "expectation": {
+        "memory": {
+          "ordered": true,
+          "numeric": true,
+          "tokensLogical": true,
+          "wrongScope": true,
+          "absentBoundary": true,
+          "self": true,
+          "union": true
+        },
+        "parity": true
+      }
+    },
+    {
+      "export": "runCanonicalScopedMemberCost",
+      "conditions": [],
+      "operation": "DEEP_EQUALS",
+      "expectation": {
+        "memory": true,
+        "dynamo": true,
+        "s3": true,
+        "canonical": true
+      }
+    },
+    {
+      "export": "runCanonicalMemberLifecycle",
+      "conditions": [],
+      "operation": "DEEP_EQUALS",
+      "expectation": {
+        "preview": true,
+        "repaired": true,
+        "mismatchRepaired": true,
+        "replacementSafe": true,
+        "explicitGone": true,
+        "noReuse": true
+      }
+    },
+    {
+      "export": "runCanonicalMemberPlanComposition",
+      "conditions": [],
+      "operation": "DEEP_EQUALS",
+      "expectation": {
+        "memory": true,
+        "dynamo": true,
+        "s3": true,
+        "canonical": true
+      }
+    },
+    {
+      "export": "runSelectiveScalarCost",
+      "conditions": [],
+      "operation": "DEEP_EQUALS",
+      "expectation": {
+        "memory": true,
+        "dynamo": true,
+        "s3": true,
+        "canonical": true
+      }
+    },
+    {
+      "export": "runBroadScalarPlanSelection",
+      "conditions": [],
+      "operation": "DEEP_EQUALS",
+      "expectation": {
+        "memory": {
+          "boundedFallback": true,
+          "outerDrives": true,
+          "scanCostFallback": true,
+          "stillSupported": true,
+          "exhaustion": true,
+          "unsupported": true
+        },
+        "parity": true
+      }
+    },
+    {
+      "export": "runScalarProjectionEvidence",
+      "conditions": [],
+      "operation": "DEEP_EQUALS",
+      "expectation": {
+        "memory": {
+          "mapped": true,
+          "strictNegative": true,
+          "forgedExcluded": true,
+          "bool": true,
+          "zero": true,
+          "primarySource": true,
+          "primaryRoot": true,
+          "emptySets": true,
+          "text": true,
+          "nested": true,
+          "relationToScalar": true,
+          "overlap": true
+        },
+        "parity": true
+      }
+    },
+    {
+      "export": "runScalarPlanChangePositions",
+      "conditions": [],
+      "operation": "DEEP_EQUALS",
+      "expectation": {
+        "memory": {
+          "logical": true,
+          "changed": true,
+          "boundary": true,
+          "wrong": true,
+          "fanout": true,
+          "fanoutLogical": true
+        },
+        "parity": true
+      }
+    },
+    {
+      "export": "runScalarPreIOAndBudget",
+      "conditions": [],
+      "operation": "DEEP_EQUALS",
+      "expectation": {
+        "allDenied": true,
+        "sharedBudget": true
+      }
+    }
+  ]
+}

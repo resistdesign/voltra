@@ -16,6 +16,7 @@ export type ORMServiceContext = {
     | "replaceItemIndexes"
     | "listRelationships"
     | "read"
+    | "list"
     | "indexItemIndexes"
     | "removeItemIndexes"
   >;

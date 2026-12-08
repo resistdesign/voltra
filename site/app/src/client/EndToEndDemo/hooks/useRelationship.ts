@@ -1,5 +1,5 @@
 import { useCallback } from "react";
-import type { ListRelationshipsConfig } from "../../../../../../src/common/SearchTypes";
+import type { ListRelatedItemsConfig } from "../../../../../../src/common/SearchTypes";
 import type { TypeInfoORMClient } from "../../../../../../src/app/utils";
 import type { BaseItemRelationshipInfo } from "../../../../../../src/common/ItemRelationshipInfoTypes";
 import type { RequestLogEntry } from "../logging/demoLogger";
@@ -17,7 +17,7 @@ type UseRelationshipArgs = {
 
 export const useRelationship = ({ ormClient, logRequest }: UseRelationshipArgs) => {
   const listRelatedItems = useCallback(
-    async (config: ListRelationshipsConfig, fields: string[]) =>
+    async (config: ListRelatedItemsConfig, fields: string[]) =>
       logRequest("listRelatedItems", [config, fields], () =>
         ormClient.listRelatedItems(config, fields),
       ),
