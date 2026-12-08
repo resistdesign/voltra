@@ -920,3 +920,6 @@ export const runCrossTypeBatchMembership = async () => {
   }
   return { memory: results[0], dynamo: results[1], s3: results[2] };
 };
+
+/** Shared full native index/relationship fixture for focused review regressions. */
+export { make as createCrossTypeFixture };

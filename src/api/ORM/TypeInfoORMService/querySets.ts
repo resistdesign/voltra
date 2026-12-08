@@ -11,6 +11,7 @@ import type {
 } from "../../Indexing/query/Types";
 import { compareDocId } from "../../Indexing/docId";
 import { stableStringify } from "../../Indexing/query/Cursor";
+import { boundedExpansionSource } from "../../Indexing/query/boundedExpansionSource";
 import { buildCandidateDomain } from "../../Indexing/query/planSetExecution";
 import { leafSource } from "../../Indexing/query/candidateSources";
 import { criteriaToIndexExpression } from "../indexing/criteriaToIndexExpression";
@@ -27,6 +28,10 @@ import type { ORMServiceContext } from "./ServiceContext";
 
 type Records = Map<DocId, Partial<TypeInfoDataItem>>;
 type QuerySet = {
+  verifiedRecords(
+    ids: DocId[],
+    budget: CandidateExecutionBudget,
+  ): Promise<Records>;
   expression: IndexExpression;
   indexed: boolean;
   matches(
@@ -90,16 +95,39 @@ export const createQuerySets = (service: ORMServiceContext) => {
     };
     const universe = (budget: CandidateExecutionBudget) =>
       leafSource(backend, { type: "all" }, options, budget);
-    const contains = async (ids: DocId[], budget: CandidateExecutionBudget) => {
+    const verifiedRecords = async (
+      ids: DocId[],
+      budget: CandidateExecutionBudget,
+    ): Promise<Records> => {
       const typed = ids.filter(
-        (id) => typeof id === info.fields?.[primary]?.type,
+        (id) =>
+          typeof id === info.fields?.[primary]?.type &&
+          (typeof id === "string" ? id !== "" : Number.isFinite(id)),
       );
       const records = await readCanonicalBatch(driver, typed, raw, budget);
+      for (const [id, item] of records)
+        if (item[primary] !== id) records.delete(id);
       const allowed = await matches(records, budget);
+      return new Map([...records].filter(([id]) => allowed.has(id)));
+    };
+    const contains = async (ids: DocId[], budget: CandidateExecutionBudget) => {
+      const records = await verifiedRecords(ids, budget);
       return ids
-        .filter((id) => records.get(id)?.[primary] === id && allowed.has(id))
+        .filter((id) => records.has(id))
         .map((id) => ({ id, order: [] as [] }));
     };
+    const scalar = (
+      value: unknown,
+      expected: string | undefined,
+    ): value is string | number | boolean =>
+      value !== null &&
+      typeof value === expected &&
+      ["string", "number", "boolean"].includes(typeof value) &&
+      (typeof value !== "number" || Number.isFinite(value));
+    const scalarDecisions = new Map<
+      SearchCriteria,
+      Map<string | number | boolean, boolean>
+    >();
     const exists = async (
       source: CandidateSource,
       member: QuerySet,
@@ -136,7 +164,13 @@ export const createQuerySets = (service: ORMServiceContext) => {
         const conjunction = "and" in node;
         let result = conjunction ? new Set(records.keys()) : new Set<DocId>();
         for (const child of conjunction ? node.and! : node.or!) {
-          const values = await evaluate(child, records, budget);
+          const remaining = new Map(
+            [...records].filter(([id]) =>
+              conjunction ? result.has(id) : !result.has(id),
+            ),
+          );
+          if (!remaining.size) break;
+          const values = await evaluate(child, remaining, budget);
           result = conjunction
             ? new Set([...result].filter((id) => values.has(id)))
             : new Set([...result, ...values]);
@@ -177,10 +211,14 @@ export const createQuerySets = (service: ORMServiceContext) => {
         }
       } else if ("inQuery" in node) {
         const { fieldName, query } = node.inQuery;
-        const found = new Map<unknown, boolean>();
+        let found = scalarDecisions.get(node);
+        if (!found) {
+          found = new Map();
+          scalarDecisions.set(node, found);
+        }
         for (const [id, item] of records) {
           const value = item[fieldName];
-          if (value === undefined || value === null) continue;
+          if (!scalar(value, info.fields?.[fieldName]?.type)) continue;
           if (!found.has(value)) {
             const criterion: SearchCriteria = {
               fieldName: query.select,
@@ -197,6 +235,8 @@ export const createQuerySets = (service: ORMServiceContext) => {
             );
           }
           if (found.get(value)) result.add(id);
+          while (found.size > budget.limits.sourcePageSize)
+            found.delete(found.keys().next().value!);
         }
       } else
         for (const [id, item] of records)
@@ -260,51 +300,13 @@ export const createQuerySets = (service: ORMServiceContext) => {
         const relation = node.related,
           definition = resolveQueryRelationship(service, type, relation);
         const member = get(definition.memberType, relation.criteria);
-        let upstream: CandidateSource | undefined,
-          upstreamCursor: string | undefined;
-        let upstreamDone = false,
-          anchors: DocId[] = [],
-          downstream: CandidateSource | undefined;
-        let downstreamCursor: string | undefined,
-          revision = 0;
-        return {
+        return boundedExpansionSource<DocId>({
           key: stableStringify(["relationshipSemijoin", type, node]),
-          kind: "boolean",
-          // Expansion can duplicate roots and has no global root order. The
-          // existing planner bounds exact sorting or chooses a root order source.
-          read: async (paging, budget) => {
-            if (!paging.cursor) {
-              upstream = await member.domain(budget);
-              upstreamCursor = undefined;
-              upstreamDone = false;
-              anchors = [];
-              downstream = undefined;
-              downstreamCursor = undefined;
-            } else if (paging.cursor !== `semijoin-read-${revision}`)
-              throw new Error("Invalid request-local semijoin receipt");
-            const receipt = () => `semijoin-read-${++revision}`;
-            if (!anchors.length && !upstreamDone) {
-              const page = await upstream!.read(
-                { limit: budget.limits.sourcePageSize, cursor: upstreamCursor },
-                budget,
-              );
-              if (page.cursor && page.cursor === upstreamCursor)
-                throw new Error("QUERY_NON_ADVANCING_SOURCE");
-              upstreamCursor = page.cursor;
-              upstreamDone = !page.cursor;
-              anchors = (
-                await member.contains(
-                  page.candidates.map((c) => c.id),
-                  budget,
-                )
-              ).map((c) => c.id);
-            }
-            if (!anchors.length)
-              return {
-                candidates: [],
-                cursor: upstreamDone ? undefined : receipt(),
-              };
-            downstream ??= createQueryRelationshipSource(
+          upstream: (budget) => member.domain(budget),
+          project: async (ids, budget) =>
+            (await member.contains(ids, budget)).map((c) => c.id),
+          expand: (anchor) =>
+            createQueryRelationshipSource(
               service,
               definition.memberType,
               {
@@ -312,26 +314,44 @@ export const createQuerySets = (service: ORMServiceContext) => {
                 criteria: undefined,
                 direction: relation.direction === "out" ? "in" : "out",
               },
-              anchors[0],
-            );
-            const page = await downstream.read(
-              { limit: paging.limit, cursor: downstreamCursor },
-              budget,
-            );
-            if (page.cursor && page.cursor === downstreamCursor)
-              throw new Error("QUERY_NON_ADVANCING_SOURCE");
-            downstreamCursor = page.cursor;
-            if (!page.cursor) {
-              anchors.shift();
-              downstream = undefined;
-              downstreamCursor = undefined;
-            }
-            return {
-              candidates: page.candidates,
-              cursor: anchors.length || !upstreamDone ? receipt() : undefined,
-            };
+              anchor,
+            ),
+        });
+      }
+      if (
+        "inQuery" in node &&
+        (node.inQuery.fieldName === primary ||
+          getIndexedFieldCapabilities(service, type)[node.inQuery.fieldName]
+            ?.exact)
+      ) {
+        const { fieldName, query } = node.inQuery;
+        const member = get(query.typeName, query.criteria);
+        const expected = getTypeInfo(service, query.typeName).fields?.[
+          query.select
+        ]?.type;
+        return boundedExpansionSource<string | number | boolean>({
+          key: stableStringify(["scalarSemijoin", type, node]),
+          upstream: (budget) => member.domain(budget),
+          project: async (ids, budget) => {
+            const records = await member.verifiedRecords(ids, budget);
+            return [...records.values()].flatMap((item) => {
+              const value = item[query.select];
+              return scalar(value, expected) &&
+                (fieldName !== primary ||
+                  typeof value === "number" ||
+                  (typeof value === "string" && value !== ""))
+                ? [value]
+                : [];
+            });
           },
-        };
+          expand: (value, budget) =>
+            create(type, {
+              fieldName,
+              operator: ComparisonOperators.EQUALS,
+              value,
+            }).domain(budget),
+          deduplicate: (value) => stableStringify(value),
+        });
       }
       const crossType = (criterion: SearchCriteria): boolean => {
         if ("related" in criterion || "inQuery" in criterion) return true;
@@ -377,6 +397,7 @@ export const createQuerySets = (service: ORMServiceContext) => {
     const expression = compile(criteria);
     return {
       expression,
+      verifiedRecords,
       indexed,
       matches,
       contains,

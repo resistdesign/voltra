@@ -77,3 +77,8 @@ Cross-type item criteria use the same planner through request-local canonical se
 sources and shared budgets. See [cross-TypeInfo queries](CROSS_TYPE_QUERIES.md)
 for `related`, explicit `inQuery` projections, nested examples, security and adoption.
 `listRelatedItems` delegates to ordinary `list`; edge listing remains distinct.
+
+Canonical inverse queries use scoped opposite-ID seeks rather than authority-record
+order. Scalar semijoins support selective source-first exact/primary expansion
+and bounded root-first fallback through the same planner and global budget.
+Neither strategy changes public criteria, v3 positions or cloud index formats.

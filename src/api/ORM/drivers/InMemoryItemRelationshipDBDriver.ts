@@ -1,5 +1,10 @@
+import { normalizeDocId } from "../../Indexing/docId";
+import { buildIndexDocumentSortKey } from "../../Indexing/IndexTable";
 import { OrderedKeyMap } from "./common/OrderedKeyMap";
 import { stableStringify } from "../../Indexing/query/Cursor";
+import { canonicalRelationName } from "../../Indexing/rel/relationIdentity";
+import type { DocId } from "../../Indexing/Types";
+import type { RelationshipMemberScope } from "./common/Types";
 import { DataItemDBDriverConfig } from "./common/Types";
 import type {
   ItemRelationshipInfo,
@@ -43,6 +48,69 @@ export class InMemoryItemRelationshipDBDriver extends InMemoryDataItemDBDriver<
     string,
     OrderedKeyMap<string, ItemRelationshipInfo>
   >();
+  /** Native query lookups hold authority references keyed by logical opposite ID. */
+  readonly relationshipMembers = new Map<
+    string,
+    OrderedKeyMap<DocId, { id: DocId; recordId: string }>
+  >();
+  private memberScopeKey(scope: RelationshipMemberScope) {
+    return JSON.stringify([
+      canonicalRelationName(scope.fromTypeName, scope.fieldName),
+      scope.toTypeName,
+      scope.multiple,
+      scope.direction,
+      typeof scope.entityId,
+      scope.entityId,
+    ]);
+  }
+  private memberLocations(item: ItemRelationshipInfo) {
+    const stored = item as ItemRelationshipInfo & {
+      toTypeName?: string;
+      multiple?: boolean;
+    };
+    if (
+      typeof stored.toTypeName !== "string" ||
+      typeof stored.multiple !== "boolean" ||
+      !["string", "number"].includes(typeof item.fromTypePrimaryFieldValue) ||
+      !["string", "number"].includes(typeof item.toTypePrimaryFieldValue)
+    )
+      return [];
+    try {
+      for (const value of [
+        item.fromTypePrimaryFieldValue,
+        item.toTypePrimaryFieldValue,
+      ])
+        buildIndexDocumentSortKey(
+          normalizeDocId(value, "relationship endpoint"),
+        );
+      const scope = {
+        fromTypeName: item.fromTypeName,
+        fieldName: item.fromTypeFieldName,
+        toTypeName: stored.toTypeName,
+        multiple: stored.multiple,
+      };
+      return [
+        {
+          key: this.memberScopeKey({
+            ...scope,
+            direction: "out",
+            entityId: item.fromTypePrimaryFieldValue,
+          }),
+          id: item.toTypePrimaryFieldValue,
+        },
+        {
+          key: this.memberScopeKey({
+            ...scope,
+            direction: "in",
+            entityId: item.toTypePrimaryFieldValue,
+          }),
+          id: item.fromTypePrimaryFieldValue,
+        },
+      ];
+    } catch {
+      return [];
+    } // Ambiguous legacy authority has no valid scoped member lookup.
+  }
   private endpointKeys(item: ItemRelationshipInfo) {
     const keys = [
       JSON.stringify([
@@ -72,6 +140,20 @@ export class InMemoryItemRelationshipDBDriver extends InMemoryDataItemDBDriver<
         const index = this.endpointRecords.get(key);
         index?.delete(previous.id);
         if (!index?.size) this.endpointRecords.delete(key);
+      }
+    if (previous)
+      for (const { key, id } of this.memberLocations(previous)) {
+        const index = this.relationshipMembers.get(key);
+        if (index?.get(id)?.recordId === previous.id) index.delete(id);
+        if (!index?.size) this.relationshipMembers.delete(key);
+      }
+    if (next)
+      for (const { key, id } of this.memberLocations(next)) {
+        const index =
+          this.relationshipMembers.get(key) ??
+          new OrderedKeyMap<DocId, { id: DocId; recordId: string }>();
+        index.set(id, { id, recordId: next.id });
+        this.relationshipMembers.set(key, index);
       }
     if (next)
       for (const key of this.endpointKeys(next)) {
@@ -106,6 +188,29 @@ export class InMemoryItemRelationshipDBDriver extends InMemoryDataItemDBDriver<
       evaluatedCount: page?.values.length ?? 0,
     };
   };
+  /** Definition/direction scope is resolved before native opposite-ID seeking and canonical hydration. */
+  listRelationshipMembers = async (
+    scope: RelationshipMemberScope,
+    options: { limit: number; after?: DocId },
+  ) => {
+    const key = this.memberScopeKey(scope);
+    const page = this.relationshipMembers.get(key)?.page(options);
+    const members = (page?.values ?? []).flatMap((reference) => {
+      const item = this.items.get(reference.recordId);
+      return item &&
+        this.memberLocations(item).some(
+          (location) => location.key === key && location.id === reference.id,
+        )
+        ? [{ id: reference.id, item: { ...item } }]
+        : [];
+    });
+    return {
+      members,
+      hasMore: page?.hasMore ?? false,
+      lastId: page?.values.at(-1)?.id,
+      evaluatedCount: page?.values.length ?? 0,
+    };
+  };
   /** Missing/mismatched index references can only be restored from an unchanged canonical record. */
   inspectRelationshipEndpointIndex = async (
     item: ItemRelationshipInfo,
@@ -119,7 +224,18 @@ export class InMemoryItemRelationshipDBDriver extends InMemoryDataItemDBDriver<
         stableStringify(this.endpointRecords.get(key)?.get(item.id)) !==
         stableStringify(item),
     );
-    if (repair && missing.length) {
+    const memberMissing = this.memberLocations(item).filter(
+      ({ key, id }) =>
+        this.relationshipMembers.get(key)?.get(id)?.recordId !== item.id,
+    );
+    if (repair && (missing.length || memberMissing.length)) {
+      for (const { key, id } of memberMissing) {
+        const index =
+          this.relationshipMembers.get(key) ??
+          new OrderedKeyMap<DocId, { id: DocId; recordId: string }>();
+        index.set(id, { id, recordId: item.id });
+        this.relationshipMembers.set(key, index);
+      }
       for (const key of missing) {
         const index =
           this.endpointRecords.get(key) ??
@@ -129,8 +245,11 @@ export class InMemoryItemRelationshipDBDriver extends InMemoryDataItemDBDriver<
       }
     }
     return {
-      issues: missing.length ? ["canonicalEndpointIndexMissing"] : [],
-      repaired: repair && missing.length > 0,
+      issues:
+        missing.length || memberMissing.length
+          ? ["canonicalEndpointIndexMissing"]
+          : [],
+      repaired: repair && (missing.length > 0 || memberMissing.length > 0),
     };
   };
 

@@ -140,6 +140,8 @@ export const getRelationshipDriverInternal = (
 
   const wrapped: ItemRelationshipDBDriver =
     getWrappedDriverWithExtendedErrorData(driver, { typeName, fieldName });
+  if (driver.listRelationshipMembers)
+    wrapped.listRelationshipMembers = driver.listRelationshipMembers.bind(driver);
   if (driver.listIncidentRelationships)
     wrapped.listIncidentRelationships =
       driver.listIncidentRelationships.bind(driver);

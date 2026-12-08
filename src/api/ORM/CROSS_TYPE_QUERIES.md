@@ -117,10 +117,32 @@ computed projections and query-result storage are unsupported.
 The existing set planner combines field/text/universe and relationship sources.
 A known opposite item uses native adjacency in the reverse direction to produce
 root candidates. A filtered opposite set can stream matching endpoints and lazily
-expand adjacency. Small independent candidate domains use bounded exact sorting;
+expand adjacency. Scalar `inQuery` can likewise start with verified source rows,
+read each projection from that same canonical snapshot, and seek the root's exact
+field/primary source for its value. This selective strategy requires a root exact
+scalar index or native primary key; it is an optimization, not a new requirement
+for the public predicate. Logical-to-physical field mappings apply on both sides.
+Null/missing, wrong-schema and non-finite scalar values cannot provide witnesses;
+non-primary empty strings, numeric zero and false retain strict scalar equality.
+
+Both expansions use the same bounded request-local source utility. A bounded
+recent-projection set avoids repeated scalar expansions; root results deduplicate
+through the common planner. Individual child order does not establish a global
+root order for a multi-value expansion. Small independent candidate domains use bounded exact sorting;
 larger domains use a native root order/identity stream with exact membership.
-All traversal, hydration, nested existence and probes share one request budget.
-There is no nested public list-all call, eager ID domain or result cache.
+The planner probes only a bounded portion before switching to root-first native
+identity/range ordering when sources/fan-out are broad. A more selective outer
+AND may drive directly. Without a root exact index, supported root-first scalar
+membership remains available. Its existence checks verify full recursive source
+criteria; NOT always complements over the root typed universe, never partial
+positive expansion. Whole-tree static validation precedes Boolean short-circuit
+verification. Small bounded scalar-decision maps live only within one request.
+
+All traversal, hydration, nested existence, projections, repeats and probes share
+one request budget. A source requiring an expensive unsupported scan is not
+assumed cheap just because few matches exist. No supported plan/budget means an
+explicit error, never a partial successful page. There is no nested public
+list-all call, eager ID domain or persistent result cache.
 
 `maxExpressionDepth`, `maxLeafCount`, `maxOrBranches`, `maxTextTokens`,
 `maxBackendPages`, `maxCandidates`, `maxSortCandidates` and `sourcePageSize` retain
@@ -130,8 +152,18 @@ silently truncating. No-index local field fallback remains explicitly bounded;
 scalar subqueries require a point-seekable exact source projection. Raw
 single-collection drivers and synchronous item filters explicitly reject cross-type
 predicates; invoke the ORM item-query surface for these semantics. Custom
-canonical relationship drivers need native endpoint seeking for inverse
-traversal and the existing canonical identity/snapshot contracts. Standard native
+canonical drivers should implement `listRelationshipMembers` with a native
+strict seek by (full definition, direction, typed anchor, opposite typed member),
+plus existing canonical identity/snapshot contracts. The standard memory driver
+maintains these member-keyed authority references atomically with canonical
+mutation. Complete authority-record IDs remain incident-cleanup positions, not
+logical query member keys: prefix-related IDs such as `a` and `a!` must follow
+`compareDocId` order. The existing endpoint-index Health inspection/repair checks
+both incident and scoped member lookups from unchanged canonical snapshots.
+Custom drivers with only physical/unordered incident traversal may supply bounded
+unordered candidates; the planner uses exact sorting or root-ordered verification
+when possible, otherwise reports unsupported order/capability. They cannot claim
+native logical member order. No physical key format or public cursor is changed. Standard native
 backends reuse #430's directional/authority primitives.
 
 Only the root's emitted sort tuple and typed ID enter a public v3 cursor, together
@@ -139,7 +171,8 @@ with its logical query fingerprint. The fingerprint binds root type, nested
 criteria, relationship direction/definition, scalar projections and root order.
 Every request reconstructs sources and validates access. Private bounded expansion
 heads/receipts exist only during that request; none enter cursors or persistent
-storage. Resume does not require the prior item to exist. Pagination is live,
+storage. Resume does not require the prior item or edge to exist. A different
+plan on a later page uses the same emitted root boundary and query fingerprint. Pagination is live,
 not a cross-store snapshot; concurrent moves behind a consumed boundary can be
 missed. Canonical/physical sort disagreement fails explicitly.
 

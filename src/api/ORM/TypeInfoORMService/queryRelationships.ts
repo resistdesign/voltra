@@ -2,6 +2,7 @@
 import type { RelationshipCriterion } from "../../../common/SearchTypes";
 import type { DocId } from "../../Indexing/Types";
 import type { CandidateSource } from "../../Indexing/query/Types";
+import { compareDocId } from "../../Indexing/docId";
 import { stableStringify } from "../../Indexing/query/Cursor";
 import { canonicalRelationshipSource } from "./canonicalRelationships";
 import { canonicalRelationshipKey } from "./relationshipIdentity";
@@ -45,33 +46,59 @@ export const createQueryRelationshipSource = (
     definition.fromTypeName,
     definition.fieldName,
   );
-  if (!driver.listIncidentRelationships || !driver.readItemStronglyConsistent)
+  if (
+    (!driver.listRelationshipMembers && !driver.listIncidentRelationships) ||
+    !driver.readItemStronglyConsistent
+  )
     throw new Error("RELATIONSHIP_ENDPOINT_SEEK_UNSUPPORTED");
   return {
     key: stableStringify(["canonicalIncoming", definition, anchor]),
     kind: "term",
-    ordering: [],
+    ordering: driver.listRelationshipMembers ? [] : undefined,
     read: async (paging, budget) => {
       budget.read();
-      const page = await driver.listIncidentRelationships!(
-        { typeName: definition.toTypeName, id: anchor },
-        {
-          limit: paging.limit,
-          after:
-            paging.cursor ??
-            (paging.after
-              ? canonicalRelationshipKey(
-                  { ...origin, fromTypePrimaryFieldValue: paging.after.id },
-                  definition.toTypeName,
-                  !definition.single,
-                  anchor,
-                )
-              : undefined),
-        },
-      );
+      const logicalAfter = driver.listRelationshipMembers
+        ? paging.cursor
+          ? (JSON.parse(paging.cursor) as string | number)
+          : paging.after?.id
+        : undefined;
+      const members = driver.listRelationshipMembers
+        ? await driver.listRelationshipMembers(
+            {
+              fromTypeName: definition.fromTypeName,
+              fieldName: definition.fieldName,
+              toTypeName: definition.toTypeName,
+              multiple: !definition.single,
+              direction: "in",
+              entityId: anchor,
+            },
+            { limit: paging.limit, after: logicalAfter },
+          )
+        : undefined;
+      // Incident record positions are unordered candidates, never logical member boundaries.
+      const incident = !members
+        ? await driver.listIncidentRelationships!(
+            { typeName: definition.toTypeName, id: anchor },
+            { limit: paging.limit, after: paging.cursor },
+          )
+        : undefined;
+      const page = members
+        ? {
+            items: members.members.map((member) => member.item),
+            hasMore: members.hasMore,
+            lastId: members.lastId,
+            evaluatedCount: members.evaluatedCount,
+          }
+        : incident!;
       budget.examine(page.evaluatedCount);
       const candidates = [];
-      for (const item of page.items) {
+      const entries = members
+        ? members.members
+        : page.items.map((item) => ({
+            id: item.fromTypePrimaryFieldValue,
+            item,
+          }));
+      for (const { id, item } of entries) {
         const stored = item as typeof item & {
           toTypeName?: string;
           multiple?: boolean;
@@ -82,6 +109,7 @@ export const createQueryRelationshipSource = (
           stored.toTypeName !== definition.toTypeName ||
           stored.multiple !== !definition.single ||
           item.toTypePrimaryFieldValue !== anchor ||
+          id !== item.fromTypePrimaryFieldValue ||
           item.id !==
             canonicalRelationshipKey(
               item,
@@ -110,9 +138,23 @@ export const createQueryRelationshipSource = (
         )
           candidates.push({ id: item.fromTypePrimaryFieldValue });
       }
-      if (page.hasMore && (!page.lastId || page.lastId === paging.cursor))
+      if (
+        page.hasMore &&
+        (page.lastId === undefined ||
+          (members
+            ? logicalAfter !== undefined &&
+              compareDocId(page.lastId, logicalAfter) <= 0
+            : page.lastId === paging.cursor))
+      )
         throw new Error("RELATIONSHIP_NON_ADVANCING_SOURCE");
-      return { candidates, cursor: page.hasMore ? page.lastId : undefined };
+      return {
+        candidates,
+        cursor: page.hasMore
+          ? members
+            ? JSON.stringify(page.lastId)
+            : String(page.lastId)
+          : undefined,
+      };
     },
     contains: async (ids, budget) => {
       const result = [];

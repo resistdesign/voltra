@@ -124,8 +124,15 @@ the typed endpoint, strong canonical hydration and `deleteItemIfUnchanged` for
 atomic exact-snapshot cleanup. `inspectRelationshipEndpointIndex` permits bounded
 Health verification/repair from unchanged canonical authority. The supplied memory
 driver updates native ordered origin/target maps synchronously with canonical
-mutation, deduplicating self edges. It never scans unrelated relationships during
-endpoint cleanup. Custom drivers missing required capabilities fail explicitly;
+mutation, deduplicating self edges. It also maintains definition/direction-scoped
+`listRelationshipMembers` indexes keyed by the opposite typed primary ID, with
+canonical authority IDs as hydration references. Query order is `compareDocId`
+member order; complete authority IDs are only incident-cleanup positions. Both
+lookup families participate in the same snapshot-guarded Health inspection/repair.
+It never scans unrelated relationships during endpoint cleanup or a scoped native
+member query. A custom driver exposing only unordered incident discovery must
+advertise unordered candidates: bounded exact sorting or a root-ordered plan may
+satisfy a query, otherwise the existing unsupported-order error applies. Custom drivers missing required capabilities fail explicitly;
 normal deletion checks cleanup support before deleting the canonical item.
 Unsupported audit capabilities remain visible in Health. Standard cloud adjacency
 uses the native indexed relational backends.

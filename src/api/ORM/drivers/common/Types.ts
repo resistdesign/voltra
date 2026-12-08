@@ -169,6 +169,16 @@ export type SupportedDataItemDBDriverEntry = {
   getDBSpecificConfigTypeInfo: () => TypeInfoPack;
 };
 
+/** Exact canonical query scope. Members are ordered by opposite typed primary identity, never authority-record ID. */
+export type RelationshipMemberScope = {
+  fromTypeName: string;
+  fieldName: string;
+  toTypeName: string;
+  multiple: boolean;
+  direction: "out" | "in";
+  entityId: string | number;
+};
+
 /**
  * The API for a database driver that handles item relationships.
  * */
@@ -176,6 +186,16 @@ export type ItemRelationshipDBDriver = DataItemDBDriver<
   ItemRelationshipInfo,
   ItemRelationshipInfoIdentifyingKeys.id
 > & {
+  /** Native definition-scoped logical member seek, strictly after a possibly absent typed boundary. */
+  listRelationshipMembers?(
+    scope: RelationshipMemberScope,
+    options: { limit: number; after?: string | number },
+  ): Promise<{
+    members: Array<{ id: string | number; item: ItemRelationshipInfo }>;
+    hasMore: boolean;
+    lastId?: string | number;
+    evaluatedCount: number;
+  }>;
   /** Native incident-authority index over one unified canonical relationship collection. */
   listIncidentRelationships?(
     endpoint: { typeName: string; id: string | number },

@@ -44,7 +44,7 @@ export const canonicalRelationshipSource = (
     origin.fromTypeName,
     origin.fromTypeFieldName,
   );
-  if (!driver.listItemsByIdentity)
+  if (!driver.listItemsByIdentity && !driver.listRelationshipMembers)
     throw new Error("RELATIONSHIP_IDENTITY_SEEK_UNSUPPORTED");
   const prefix = canonicalRelationshipPrefix(origin, targetType, multiple);
   const eligible = (
@@ -96,6 +96,39 @@ export const canonicalRelationshipSource = (
     },
     read: async (options, budget) => {
       budget.read();
+      if (driver.listRelationshipMembers) {
+        const after = options.cursor
+          ? (JSON.parse(options.cursor) as string | number)
+          : options.after?.id;
+        const page = await driver.listRelationshipMembers(
+          {
+            fromTypeName: origin.fromTypeName,
+            fieldName: origin.fromTypeFieldName,
+            toTypeName: targetType,
+            multiple,
+            direction: "out",
+            entityId: origin.fromTypePrimaryFieldValue,
+          },
+          { limit: options.limit, after },
+        );
+        budget.examine(page.evaluatedCount);
+        const candidates = [];
+        for (const { id, item } of page.members) {
+          if (!eligible(item) || id !== item.toTypePrimaryFieldValue) continue;
+          budget.read(2);
+          if (await endpoints(item)) candidates.push({ id });
+        }
+        if (
+          page.hasMore &&
+          (page.lastId === undefined ||
+            (after !== undefined && compareDocId(page.lastId, after) <= 0))
+        )
+          throw new Error("RELATIONSHIP_NON_ADVANCING_SOURCE");
+        return {
+          candidates,
+          cursor: page.hasMore ? JSON.stringify(page.lastId) : undefined,
+        };
+      }
       const after =
         options.cursor ??
         (multiple && options.after
