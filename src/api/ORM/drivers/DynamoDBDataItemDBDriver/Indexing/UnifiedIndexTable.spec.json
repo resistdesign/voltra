@@ -33,7 +33,7 @@
           "fp": 1,
           "fs": 1,
           "ft": 1,
-          "re": 2,
+          "re": 3,
           "sd": 2,
           "sr": 4,
           "st": 34
@@ -196,7 +196,7 @@
       "operation": "DEEP_EQUALS",
       "expectation": {
         "batchCount": 1,
-        "batchSize": 21,
+        "batchSize": 19,
         "kinds": [
           "fe",
           "fl",
@@ -204,12 +204,11 @@
           "fp",
           "fs",
           "ft",
-          "re",
           "so",
           "sr",
           "st"
         ],
-        "maxBatchSize": 21,
+        "maxBatchSize": 19,
         "capBatchSizes": [
           25,
           25,

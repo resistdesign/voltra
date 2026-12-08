@@ -94,6 +94,9 @@ export const getWrappedDriverWithExtendedErrorData = <
   if (driver.readItemStronglyConsistent)
     driverWrapper.readItemStronglyConsistent =
       driver.readItemStronglyConsistent.bind(driver);
+  if (driver.deleteItemIfUnchanged)
+    driverWrapper.deleteItemIfUnchanged =
+      driver.deleteItemIfUnchanged.bind(driver);
   if (driver.readItems) driverWrapper.readItems = driver.readItems.bind(driver);
   return driverWrapper;
 };

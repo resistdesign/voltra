@@ -13,14 +13,12 @@ const buildDefaultRelationshipId = (item: ItemRelationshipInfo): string => {
     toTypePrimaryFieldValue,
   } = item;
 
-  return [
+  return JSON.stringify([
     fromTypeName,
     fromTypeFieldName,
     fromTypePrimaryFieldValue,
     toTypePrimaryFieldValue,
-  ]
-    .map((value) => String(value))
-    .join("|");
+  ]);
 };
 
 /**

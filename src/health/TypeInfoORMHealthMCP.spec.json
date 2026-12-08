@@ -36,10 +36,7 @@
           "readOnlyHint": true,
           "destructiveHint": false,
           "idempotentHint": true,
-          "outputRepairModeValues": [
-            "preview",
-            "apply"
-          ],
+          "outputRepairModeValues": ["preview", "apply"],
           "outputContinuationType": "boolean"
         },
         {
@@ -54,10 +51,7 @@
           "readOnlyHint": false,
           "destructiveHint": false,
           "idempotentHint": true,
-          "outputRepairModeValues": [
-            "preview",
-            "apply"
-          ],
+          "outputRepairModeValues": ["preview", "apply"],
           "outputContinuationType": "boolean"
         },
         {
@@ -65,10 +59,7 @@
           "readOnlyHint": false,
           "destructiveHint": true,
           "idempotentHint": true,
-          "outputRepairModeValues": [
-            "preview",
-            "apply"
-          ],
+          "outputRepairModeValues": ["preview", "apply"],
           "outputContinuationType": "boolean"
         }
       ]
@@ -105,6 +96,7 @@
           "passCount": 4,
           "structuredComplete": false,
           "textComplete": false,
+          "relationshipComplete": false,
           "canonicalComplete": true,
           "schemaReconcileComplete": true,
           "structuredTypeNames": [],
@@ -201,12 +193,8 @@
           "passNumber": 3,
           "structuredDocumentsProcessedCount": 7,
           "textDocumentsProcessedCount": 5,
-          "structuredTypeNames": [
-            "Book"
-          ],
-          "textTypeNames": [
-            "Book"
-          ],
+          "structuredTypeNames": ["Book"],
+          "textTypeNames": ["Book"],
           "cycleExaminedCount": 12,
           "cycleOrphanFindingCount": 2,
           "cycleRepairedCount": 2,

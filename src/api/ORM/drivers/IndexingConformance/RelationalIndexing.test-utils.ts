@@ -1,5 +1,10 @@
+import { InMemoryDynamoQueryClient } from "../DynamoDBDataItemDBDriver/Indexing/InMemoryDynamoQueryClient.test-utils";
+import { createRelationEdgesDdbDependencies } from "../DynamoDBDataItemDBDriver/Indexing/RelationalDdb";
 import { RelationalInMemoryBackend } from "../InMemoryDataItemDBDriver/Indexing/RelationalInMemoryBackend";
-import { decodeRelationalCursor, encodeRelationalCursor } from "../../../Indexing/rel/Cursor";
+import {
+  decodeRelationalCursor,
+  encodeRelationalCursor,
+} from "../../../Indexing/rel/Cursor";
 import {
   RelationalDdbBackend,
   type RelationEdgesDdbItem,
@@ -35,52 +40,16 @@ export const runRelationalIndexingScenario = async () => {
 
   const relationalCursor = encodeRelationalCursor({
     lastId: "b",
-    continuationToken: "token-1",
+    scope: JSON.stringify(["a", "owns", "out"]),
   });
   const relationalCursorDecoded = decodeRelationalCursor(relationalCursor);
 
-  const store = new Map<string, RelationEdgesDdbItem<{ weight: number }>[]>();
-  const ddbBackend = new RelationalDdbBackend<{ weight: number }>({
-    putEdges: async (items) => {
-      for (const item of items) {
-        const list = store.get(item.pk) ?? [];
-        const filtered = list.filter((entry) => entry.sk !== item.sk);
-        filtered.push(item);
-        filtered.sort((a, b) => a.sk.localeCompare(b.sk));
-        store.set(item.pk, filtered);
-      }
-    },
-    deleteEdges: async (keys) => {
-      for (const key of keys) {
-        const list = store.get(key.pk) ?? [];
-        const filtered = list.filter((entry) => entry.sk !== key.sk);
-        if (filtered.length === 0) {
-          store.delete(key.pk);
-        } else {
-          store.set(key.pk, filtered);
-        }
-      }
-    },
-    queryEdges: async (request) => {
-      const list = store.get(request.edgeKey) ?? [];
-      const startIndex = request.exclusiveStartKey
-        ? list.findIndex(
-            (entry) => entry.sk === request.exclusiveStartKey?.sk,
-          ) + 1
-        : 0;
-      const limit = request.limit ?? list.length;
-      const items = list.slice(startIndex, startIndex + limit);
-      const lastEvaluatedKey =
-        startIndex + limit < list.length && items.length > 0
-          ? {
-              pk: request.edgeKey,
-              sk: items[items.length - 1].sk,
-            }
-          : undefined;
-
-      return { items, lastEvaluatedKey };
-    },
-  });
+  const ddbBackend = new RelationalDdbBackend<{ weight: number }>(
+    createRelationEdgesDdbDependencies({
+      client: new InMemoryDynamoQueryClient(),
+      table: { tableName: "Relations" },
+    }),
+  );
 
   await ddbBackend.putEdge({
     key: { from: "a", to: "b", relation: "owns" },

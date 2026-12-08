@@ -1,3 +1,8 @@
+import type {
+  RelationalStorageKey,
+  RelationalStorageRecord,
+  RelationalStoragePage,
+} from "./RelationalIndexBackend";
 /**
  * @packageDocumentation
  *
@@ -24,10 +29,6 @@ export type EdgeKey = {
    * Relation name.
    */
   relation: string;
-  /**
-   * Optional direction override for the edge.
-   */
-  direction?: Direction;
 };
 
 /**
@@ -56,6 +57,10 @@ export type EdgePage<TMetadata = Record<string, unknown>> = {
    * Cursor string for the next page, if more results exist.
    */
   nextCursor?: string;
+  /** Physical records examined, including stale mirrors and tombstones. */
+  evaluatedCount?: number;
+  /** Conservative native IO count, including authority validation. */
+  readCount?: number;
 };
 
 /**
@@ -70,15 +75,52 @@ export type RelationalQueryOptions = {
    * Optional cursor string for pagination.
    */
   cursor?: string;
+  /** Exclusive opposite-entity logical position. */
+  after?: string;
+  /** Current schema cardinality; mismatched old-mode mirrors are ineligible. */
+  single?: boolean;
 };
 
 /**
  * Storage-neutral relational behavior consumed by ORM and handlers.
  */
-export type RelationalBackend<
-  TMetadata = Record<string, unknown>,
-> = {
-  putEdge(edge: Edge<TMetadata>): Promise<void> | void;
+export type RelationalBackend<TMetadata = Record<string, unknown>> = {
+  /** Bounded native maintenance family enumeration, including authority and tombstones. */
+  listRecords?(options: {
+    limit: number;
+    cursor?: string;
+  }):
+    | Promise<RelationalStoragePage<TMetadata>>
+    | RelationalStoragePage<TMetadata>;
+  /** Strong observed record read. */
+  readRecord?(
+    key: RelationalStorageKey,
+  ):
+    | Promise<RelationalStorageRecord<TMetadata> | undefined>
+    | RelationalStorageRecord<TMetadata>
+    | undefined;
+  /** Inspect authority/mirror agreement without inventing intent. */
+  inspectRecord?(record: RelationalStorageRecord<TMetadata>): Promise<string[]>;
+  /** CAS repair from independent authority only. */
+  repairRecord?(record: RelationalStorageRecord<TMetadata>): Promise<boolean>;
+  /** CAS tombstone of an observed invalid authority. */
+  invalidateRecord?(
+    record: RelationalStorageRecord<TMetadata>,
+  ): Promise<boolean>;
+  putEdge(
+    edge: Edge<TMetadata>,
+    options?: { single?: boolean },
+  ): Promise<void> | void;
+  /** Strong exact authority membership. */
+  hasEdge(
+    key: EdgeKey,
+    options?: { single?: boolean },
+  ): Promise<boolean> | boolean;
+  /** Exact batch membership with actual native-read accounting. */
+  hasEdges?(
+    keys: EdgeKey[],
+    options?: { single?: boolean; onRead?: (count: number) => void },
+  ): Promise<boolean[]>;
   removeEdge(key: EdgeKey): Promise<void> | void;
   getOutgoing(
     fromId: string,

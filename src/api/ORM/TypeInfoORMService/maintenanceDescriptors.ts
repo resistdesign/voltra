@@ -1,3 +1,4 @@
+import { relationshipDescriptors } from "./relationshipMaintenance";
 import {
   typeFromIdentityField,
   typeIdentityField,
@@ -40,6 +41,12 @@ export const getIndexMaintenanceTypeDescriptors = (
       ? [typeIdentityField(typeName)]
       : [];
     const textFields: string[] = [];
+    const relations = relationshipDescriptors(service)
+      .filter((d) => d.fromTypeName === typeName)
+      .map(({ fromTypeName, ...definition }) => definition)
+      .sort((a, b) =>
+        a.fieldName < b.fieldName ? -1 : a.fieldName > b.fieldName ? 1 : 0,
+      );
 
     for (const [fieldName, capability] of Object.entries(capabilities)) {
       const qualifiedField = qualifyIndexField(
@@ -56,7 +63,11 @@ export const getIndexMaintenanceTypeDescriptors = (
       }
     }
 
-    if (structuredFields.length === 0 && textFields.length === 0) {
+    if (
+      structuredFields.length === 0 &&
+      textFields.length === 0 &&
+      relations.length === 0
+    ) {
       continue;
     }
 
@@ -111,10 +122,12 @@ export const getIndexMaintenanceTypeDescriptors = (
         identityVersion: service.config.indexing?.backend.valueWriter
           ? 1
           : undefined,
+        ...(relations.length ? { relationships: relations } : {}),
         primaryField: String(typeInfo.primaryField),
         typeFields: sortedTypeFields,
         indexCapabilities: sortedCapabilities,
       }),
+      ...(relations.length ? { relationshipFields: relations } : {}),
       structuredFields: Array.from(new Set(structuredFields)).sort(),
       textFields: Array.from(new Set(textFields)).sort(),
     });

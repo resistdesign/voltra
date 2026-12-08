@@ -1,0 +1,90 @@
+{
+  "file": "./RelationshipHealth.test-utils.ts",
+  "tests": [
+    {
+      "export": "runRelationshipHealth",
+      "conditions": [],
+      "operation": "DEEP_EQUALS",
+      "expectation": {
+        "memory": {
+          "previewFound": true,
+          "previewUnchanged": true,
+          "healed": true,
+          "resumes": true,
+          "repairRecorded": true,
+          "hidden": true,
+          "orphanInvalidated": true,
+          "endpointCleanup": true,
+          "staleObservationProtected": true,
+          "missingCreateRejected": true
+        },
+        "dynamoEqual": true,
+        "s3Equal": true
+      }
+    },
+    {
+      "export": "runCanonicalRelationshipHealth",
+      "conditions": [],
+      "operation": "DEEP_EQUALS",
+      "expectation": {
+        "single": true,
+        "repaired": true,
+        "removed": true
+      }
+    },
+    {
+      "export": "runRelationshipSchemaAndAmbiguity",
+      "conditions": [],
+      "operation": "DEEP_EQUALS",
+      "expectation": {
+        "removedFieldInvalidated": true,
+        "ambiguityReported": true,
+        "weakReadNoDelete": true
+      }
+    },
+    {
+      "export": "runRelationshipTypeDrift",
+      "conditions": [],
+      "operation": "DEEP_EQUALS",
+      "expectation": {
+        "canonical": true,
+        "native": true
+      }
+    },
+    {
+      "export": "runRelationshipSourceBoundary",
+      "conditions": [],
+      "operation": "DEEP_EQUALS",
+      "expectation": {
+        "typedZero": true,
+        "denied": true,
+        "hidden": true,
+        "unscopedPreserved": true
+      }
+    },
+    {
+      "export": "runCanonicalRelationshipSeek",
+      "conditions": [],
+      "operation": "DEEP_EQUALS",
+      "expectation": {
+        "exact": true,
+        "unique": 1007,
+        "bounded": true,
+        "positionOnly": true,
+        "deletedBoundaryResumes": true,
+        "scopeRejected": true
+      }
+    },
+    {
+      "export": "runRelationshipMutationEvidence",
+      "conditions": [],
+      "operation": "DEEP_EQUALS",
+      "expectation": {
+        "canonicalCreateRace": true,
+        "nativeCreateRace": true,
+        "schemaWaits": true,
+        "identityDriftReported": true
+      }
+    }
+  ]
+}

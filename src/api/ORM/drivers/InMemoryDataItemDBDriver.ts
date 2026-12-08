@@ -237,6 +237,17 @@ export class InMemoryDataItemDBDriver<
     return this.items.delete(uniqueIdentifier);
   };
 
+  /** Atomic snapshot-guarded deletion for canonical maintenance. */
+  public deleteItemIfUnchanged = async (
+    id: ItemType[UniquelyIdentifyingFieldName],
+    expected: Partial<ItemType>,
+  ): Promise<boolean> => {
+    const item = this.items.get(id);
+    if (!item || JSON.stringify(item) !== JSON.stringify(expected))
+      return false;
+    return this.items.delete(id);
+  };
+
   /** Native identity seek over current canonical data; never an offset. */
   public listItemsByIdentity = async ({
     limit,

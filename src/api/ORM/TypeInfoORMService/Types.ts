@@ -1,6 +1,10 @@
+import type { RelationalStorageRecord } from "../../Indexing/rel/RelationalIndexBackend";
 /** Public TypeInfoORMService configuration, observability and maintenance contracts. */
 
-import { ItemRelationshipOriginatingItemInfo } from "../../../common/ItemRelationshipInfoTypes";
+import {
+  ItemRelationshipOriginatingItemInfo,
+  type ItemRelationshipInfo,
+} from "../../../common/ItemRelationshipInfoTypes";
 import {
   LiteralValue,
   TypeInfoDataItem,
@@ -46,14 +50,6 @@ export type TypeInfoORMIndexingConfig = {
       fromTypeName: string,
       fromTypeFieldName: string,
     ) => string;
-    /**
-     * Optional encoder for entity ids.
-     */
-    encodeEntityId?: (typeName: string, primaryFieldValue: string) => string;
-    /**
-     * Optional decoder for entity ids.
-     */
-    decodeEntityId?: (typeName: string, entityId: string) => string;
   };
   /**
    * Optional search limits for indexing queries.
@@ -150,8 +146,32 @@ export type TypeInfoORMIndexMaintenanceTypeDescriptor = {
   indexFingerprint: string;
   /** Current structured exact/membership/range fields for this type. */
   structuredFields: string[];
+  /** Relationship definitions retained in Health schema baselines for removed/retyped-field auditing. */
+  relationshipFields?: {
+    fieldName: string;
+    toTypeName: string;
+    single: boolean;
+    relation?: string;
+  }[];
   /** Current full-text fields for this type. */
   textFields: string[];
+};
+
+/** Observed native authority/mirror or independently authoritative canonical relationship snapshot. */
+export type TypeInfoORMRelationshipAuditRecord =
+  | { kind: "native"; record: RelationalStorageRecord }
+  | {
+      kind: "canonical";
+      fromTypeName: string;
+      fieldName: string;
+      item: ItemRelationshipInfo;
+    };
+/** Bounded relationship maintenance page; rejected physical work still consumes the audit budget. */
+export type TypeInfoORMRelationshipAuditPage = {
+  records: TypeInfoORMRelationshipAuditRecord[];
+  cursor?: string;
+  evaluatedCount?: number;
+  unsupported?: boolean;
 };
 
 /** One current canonical/index mismatch found by maintenance inspection. */

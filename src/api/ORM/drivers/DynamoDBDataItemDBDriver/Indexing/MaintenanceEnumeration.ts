@@ -48,10 +48,12 @@ const keyIdentity = (item: AttributeMap): string | undefined => {
     : undefined;
 };
 
-const hydrateKeysStrongly = async (
+/** Strongly hydrate bounded base-table keys, with retry/fallback and optional physical-read accounting. */
+export const hydrateDynamoIndexKeysStrongly = async (
   client: DynamoQueryClient,
   tableName: string,
   keys: AttributeMap[],
+  onRead?: () => void,
 ): Promise<AttributeMap[]> => {
   const hydratedByKey = new Map<string, AttributeMap>();
 
@@ -75,6 +77,7 @@ const hydrateKeysStrongly = async (
         break;
       }
 
+      onRead?.();
       const response = await client.batchGetItem({
         RequestItems: requestItems,
       });
@@ -91,6 +94,7 @@ const hydrateKeysStrongly = async (
 
     const remainingKeys = pending?.[tableName]?.Keys ?? [];
     for (const key of remainingKeys) {
+      onRead?.();
       const response = await client.getItem({
         TableName: tableName,
         Key: key,
@@ -175,9 +179,7 @@ export const listDynamoIndexItemsByKind = async (
       : "#kind = :kind",
     ExpressionAttributeNames: {
       "#kind": INDEX_TABLE_KIND_ATTRIBUTE,
-      ...(probePartitionKey
-        ? { "#pk": INDEX_TABLE_PARTITION_KEY }
-        : {}),
+      ...(probePartitionKey ? { "#pk": INDEX_TABLE_PARTITION_KEY } : {}),
     },
     ExpressionAttributeValues: {
       ":kind": kind,
@@ -191,7 +193,7 @@ export const listDynamoIndexItemsByKind = async (
 
   return {
     items: hydrateBaseItems
-      ? await hydrateKeysStrongly(
+      ? await hydrateDynamoIndexKeysStrongly(
           client,
           table.tableName,
           indexedItems

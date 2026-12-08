@@ -174,6 +174,8 @@ export type DynamoBatchWriter = {
  * Input payload for DynamoDB query operations.
  */
 export type QueryInput = {
+  /** Strong reads for base-table membership traversal. Never use on a GSI. */
+  ConsistentRead?: boolean;
   /**
    * DynamoDB table name.
    */

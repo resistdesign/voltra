@@ -1,15 +1,21 @@
+import { DATA_ITEM_DB_DRIVER_ERRORS } from "../drivers/common";
+import { listRelationshipSet } from "./relationshipQueries";
+import { canonicalRelationshipKey } from "./relationshipIdentity";
+import {
+  verifyRelationshipEndpoint,
+  relationshipDescriptors,
+} from "./relationshipMaintenance";
+import { encodeRelationEntityId } from "../../Indexing/rel/entityIdentity";
 import { validateRelationshipOperation } from "./validation";
 /** Internal relationships for TypeInfoORMService. */
 
 import {
   BaseItemRelationshipInfo,
   ItemRelationshipInfo,
-  ItemRelationshipInfoIdentifyingKeys,
   ItemRelationshipInfoKeys,
   ItemRelationshipOriginatingItemInfo,
 } from "../../../common/ItemRelationshipInfoTypes";
 import {
-  ComparisonOperators,
   ListItemsResults,
   ListRelationshipsConfig,
 } from "../../../common/SearchTypes";
@@ -44,7 +50,7 @@ export const cleanRelationshipItem = (
   const cleanedItem: Partial<BaseItemRelationshipInfo> = {};
 
   for (const rIK of relItemKeys) {
-    cleanedItem[rIK] = relationshipItem[rIK];
+    (cleanedItem as Record<string, unknown>)[rIK] = relationshipItem[rIK];
   }
 
   return cleanedItem as BaseItemRelationshipInfo;
@@ -60,6 +66,91 @@ export const cleanupRelationships = async (
    */
   relationshipOriginatingItem: ItemRelationshipOriginatingItemInfo,
 ): Promise<void> => {
+  const relations = service.config.indexing?.relations;
+  if (relations) {
+    const encode = encodeRelationEntityId;
+    const { fromTypeName: typeName, fromTypePrimaryFieldValue: id } =
+      relationshipOriginatingItem;
+    const entity = encode(typeName, id);
+    let pages = 0;
+    for (const definition of relationshipDescriptors(service)) {
+      for (const direction of ["out", "in"] as const) {
+        if (
+          (direction === "out"
+            ? definition.fromTypeName
+            : definition.toTypeName) !== typeName
+        )
+          continue;
+        let cursor: string | undefined;
+        do {
+          if (
+            ++pages > (service.config.indexing?.limits?.maxBackendPages ?? 256)
+          )
+            throw new Error("RELATIONSHIP_CLEANUP_BUDGET_EXCEEDED");
+          const page = await (direction === "out"
+            ? relations.backend.getOutgoing(entity, definition.relation!, {
+                limit: 100,
+                cursor,
+              })
+            : relations.backend.getIncoming(entity, definition.relation!, {
+                limit: 100,
+                cursor,
+              }));
+          for (const edge of page.edges)
+            await relations.backend.removeEdge(edge.key);
+          if (page.nextCursor && page.nextCursor === cursor)
+            throw new Error("RELATIONSHIP_NON_ADVANCING_SOURCE");
+          cursor = page.nextCursor;
+        } while (cursor);
+      }
+    }
+  }
+  if (!relations && service.config.getRelationshipDriver) {
+    const { fromTypeName: typeName, fromTypePrimaryFieldValue: id } =
+      relationshipOriginatingItem;
+    let pages = 0;
+    for (const definition of relationshipDescriptors(service)) {
+      if (
+        definition.fromTypeName !== typeName &&
+        definition.toTypeName !== typeName
+      )
+        continue;
+      const driver = getRelationshipDriverInternal(
+        service,
+        definition.fromTypeName,
+        definition.fieldName,
+      );
+      if (!driver.listItemsByIdentity || !driver.deleteItemIfUnchanged)
+        continue; // Health reports unsupported capabilities; never issue an unguarded delete.
+      let after: string | number | undefined;
+      let more = true;
+      while (more) {
+        if (++pages > (service.config.indexing?.limits?.maxBackendPages ?? 256))
+          throw new Error("RELATIONSHIP_CLEANUP_BUDGET_EXCEEDED");
+        const page = await driver.listItemsByIdentity({ limit: 100, after });
+        for (const item of page.items) {
+          const stored = item as typeof item & { toTypeName?: string };
+          if (
+            item.fromTypeName !== definition.fromTypeName ||
+            item.fromTypeFieldName !== definition.fieldName
+          )
+            continue;
+          if (
+            (item.fromTypeName === typeName &&
+              item.fromTypePrimaryFieldValue === id) ||
+            (stored.toTypeName === typeName &&
+              item.toTypePrimaryFieldValue === id)
+          )
+            await driver.deleteItemIfUnchanged(item.id!, item);
+        }
+        const last = page.items.at(-1)?.id;
+        if (page.hasMore && (last === undefined || last === after))
+          throw new Error("RELATIONSHIP_NON_ADVANCING_SOURCE");
+        after = last;
+        more = page.hasMore;
+      }
+    }
+  }
   if (service.config.createRelationshipCleanupItem) {
     await service.config.createRelationshipCleanupItem(
       relationshipOriginatingItem,
@@ -101,7 +192,28 @@ export const createRelationship = async (
     throw new Error(TypeInfoORMServiceError.INVALID_RELATIONSHIP);
   }
 
+  const verifyEndpoints = async () => {
+    for (const [typeName, id] of [
+      [fromTypeName, cleanedItem.fromTypePrimaryFieldValue],
+      [relatedTypeName, cleanedItem.toTypePrimaryFieldValue],
+    ] as const) {
+      if (!(await verifyRelationshipEndpoint(service, typeName, id)).exists)
+        throw new Error("RELATIONSHIP_ENDPOINT_NOT_FOUND");
+    }
+  };
+  await verifyEndpoints();
+
   if (service.config.indexing?.relations) {
+    const relation = service.config.indexing.relations.relationNameFor(
+      fromTypeName,
+      fromTypeFieldName,
+    );
+    if (
+      relationshipDescriptors(service).filter(
+        (d) => d.fromTypeName === fromTypeName && d.relation === relation,
+      ).length !== 1
+    )
+      throw new Error("RELATIONSHIP_IDENTITY_COLLISION");
     const driver = getIndexingRelationshipDriverInternal(service);
 
     await driver.createRelationship(
@@ -109,7 +221,9 @@ export const createRelationship = async (
       relatedTypeName,
       !relationshipIsMultiple,
     );
-
+    // A raced endpoint deletion is reported, not returned as a successful create.
+    // Health can remove residual invalid intent with canonical evidence and CAS.
+    await verifyEndpoints();
     return true;
   }
   const driver = getRelationshipDriverInternal(
@@ -117,41 +231,24 @@ export const createRelationship = async (
     fromTypeName,
     fromTypeFieldName,
   );
-  if (relationshipIsMultiple) {
-    await driver.createItem(cleanedItem);
-  } else {
-    // VALIDATION: Need to update when the field is not an array.
-    const {
-      items: [
-        { [ItemRelationshipInfoIdentifyingKeys.id]: existingIdentifier },
-      ] = [{} as ItemRelationshipInfo],
-    } = (await driver.listItems(
-      {
-        criteria: {
-          and: [
-            {
-              fieldName: ItemRelationshipInfoKeys.fromTypeName,
-              operator: ComparisonOperators.EQUALS,
-              value: fromTypeName,
-            },
-            {
-              fieldName: ItemRelationshipInfoKeys.fromTypeFieldName,
-              operator: ComparisonOperators.EQUALS,
-              value: fromTypeFieldName,
-            },
-          ],
-        },
-        itemsPerPage: 1,
-      },
-      [ItemRelationshipInfoIdentifyingKeys.id],
-    )) as ListItemsResults<ItemRelationshipInfo>;
+  // Canonical relationship collections use one stable identity per single-valued
+  // origin slot, or per multi-valued edge. Concurrent replacement cannot create
+  // two single-valued records, and repeating a create is idempotent.
+  const id = canonicalRelationshipKey(
+    cleanedItem,
+    relatedTypeName,
+    relationshipIsMultiple,
+    cleanedItem.toTypePrimaryFieldValue,
+  );
+  const stored = {
+    ...cleanedItem,
+    id,
+    toTypeName: relatedTypeName,
+    multiple: relationshipIsMultiple,
+  };
+  await driver.updateItem(id, stored);
+  await verifyEndpoints();
 
-    if (existingIdentifier) {
-      await driver.updateItem(existingIdentifier, cleanedItem);
-    } else {
-      await driver.createItem(cleanedItem);
-    }
-  }
   return true;
 };
 
@@ -208,41 +305,34 @@ export const deleteRelationship = async (
     fromTypeName,
     fromTypeFieldName,
   );
-  const { items: itemList = [], cursor } = (await driver.listItems({
-    criteria: {
-      and: [
-        {
-          fieldName: ItemRelationshipInfoKeys.fromTypeName,
-          operator: ComparisonOperators.EQUALS,
-          value: fromTypeName,
-        },
-        {
-          fieldName: ItemRelationshipInfoKeys.fromTypePrimaryFieldValue,
-          operator: ComparisonOperators.EQUALS,
-          value: fromTypePrimaryFieldValue,
-        },
-        {
-          fieldName: ItemRelationshipInfoKeys.fromTypeFieldName,
-          operator: ComparisonOperators.EQUALS,
-          value: fromTypeFieldName,
-        },
-        {
-          fieldName: ItemRelationshipInfoKeys.toTypePrimaryFieldValue,
-          operator: ComparisonOperators.EQUALS,
-          value: toTypePrimaryFieldValue,
-        },
-      ],
-    },
-  })) as ListItemsResults<ItemRelationshipInfo>;
-  for (const item of itemList) {
-    const { id: itemId } = item;
-
-    await driver.deleteItem(itemId);
+  if (!driver.deleteItemIfUnchanged)
+    throw new Error("RELATIONSHIP_SNAPSHOT_DELETE_UNSUPPORTED");
+  const multiple = !!getTypeInfo(service, fromTypeName).fields?.[
+    fromTypeFieldName
+  ]?.array;
+  const id = canonicalRelationshipKey(
+    cleanedItem,
+    relatedTypeName,
+    multiple,
+    toTypePrimaryFieldValue,
+  );
+  let current;
+  try {
+    current = await driver.readItem(id);
+  } catch (error: any) {
+    if (error?.message !== DATA_ITEM_DB_DRIVER_ERRORS.ITEM_NOT_FOUND)
+      throw error;
+    return { success: true, remainingItemsExist: false };
   }
-  return {
-    success: true,
-    remainingItemsExist: !!cursor,
-  };
+  const stored = current as typeof current & { toTypeName?: string };
+  if (
+    current.toTypePrimaryFieldValue !== toTypePrimaryFieldValue ||
+    stored.toTypeName !== relatedTypeName
+  )
+    return { success: true, remainingItemsExist: false };
+  const success = await driver.deleteItemIfUnchanged(id, current);
+  if (!success) throw new Error("RELATIONSHIP_CONCURRENT_MUTATION");
+  return { success: true, remainingItemsExist: false };
 };
 
 /**
@@ -254,7 +344,7 @@ export const listRelationships = async (
   service: ORMServiceContext,
   config: ListRelationshipsConfig,
 ): Promise<ListItemsResults<ItemRelationshipInfo>> => {
-  const { relationshipItemOrigin, ...remainingConfig } = config;
+  const { relationshipItemOrigin } = config;
   validateORMRelationshipItem(service, relationshipItemOrigin, [
     ItemRelationshipInfoKeys.toTypePrimaryFieldValue,
   ]);
@@ -276,46 +366,7 @@ export const listRelationships = async (
     throw new Error(TypeInfoORMServiceError.INVALID_RELATIONSHIP);
   }
 
-  const results = service.config.indexing?.relations
-    ? await getIndexingRelationshipDriverInternal(service).listRelationships(
-        {
-          relationshipItemOrigin: {
-            fromTypeName,
-            fromTypeFieldName,
-            fromTypePrimaryFieldValue,
-          },
-          ...remainingConfig,
-        },
-        relatedTypeName,
-      )
-    : await getRelationshipDriverInternal(
-        service,
-        fromTypeName,
-        fromTypeFieldName,
-      ).listItems({
-        ...remainingConfig,
-        criteria: {
-          and: [
-            {
-              fieldName: ItemRelationshipInfoKeys.fromTypeName,
-              operator: ComparisonOperators.EQUALS,
-              value: fromTypeName,
-            },
-            {
-              fieldName: ItemRelationshipInfoKeys.fromTypeFieldName,
-              operator: ComparisonOperators.EQUALS,
-              value: fromTypeFieldName,
-            },
-            {
-              fieldName: ItemRelationshipInfoKeys.fromTypePrimaryFieldValue,
-              operator: ComparisonOperators.EQUALS,
-              value: fromTypePrimaryFieldValue,
-            },
-          ],
-        },
-      });
-
-  return results as ListItemsResults<ItemRelationshipInfo>;
+  return listRelationshipSet(service, config, relatedTypeName);
 };
 
 /**

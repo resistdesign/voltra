@@ -1,0 +1,51 @@
+{
+  "file": "./RelationalIntegrity.test-utils.ts",
+  "tests": [
+    {
+      "export": "runRelationalIntegrity",
+      "conditions": [],
+      "operation": "DEEP_EQUALS",
+      "expectation": {
+        "memory": {
+          "exact": true,
+          "unique": 1005,
+          "total": 1005,
+          "boundedReads": true,
+          "typeIsolation": true,
+          "deletedBoundaryResumes": true,
+          "badCursor": true,
+          "missingMirrorDetected": true,
+          "partialRepaired": true,
+          "ambiguous": true,
+          "concurrencySafe": true,
+          "noResurrection": true,
+          "maintenanceBounded": true
+        },
+        "dynamoEqual": true,
+        "s3Equal": true
+      }
+    },
+    {
+      "export": "runRelationalInterleavings",
+      "conditions": [],
+      "operation": "DEEP_EQUALS",
+      "expectation": {
+        "singleCAS": true,
+        "deleteWins": true,
+        "replacementWins": true,
+        "exactBatch": true,
+        "metadataRepaired": true
+      }
+    },
+    {
+      "export": "runRelationalHydrationRace",
+      "conditions": [],
+      "operation": "DEEP_EQUALS",
+      "expectation": {
+        "dropped": true,
+        "emptyHasPosition": true,
+        "nextExact": true
+      }
+    }
+  ]
+}

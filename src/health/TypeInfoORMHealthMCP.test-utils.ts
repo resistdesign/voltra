@@ -1,8 +1,4 @@
-import {
-  AWS,
-  handleCloudFunctionEvent,
-  type RouteMap,
-} from "../api/Router";
+import { AWS, handleCloudFunctionEvent, type RouteMap } from "../api/Router";
 import {
   addTypeInfoORMHealthMCPToRouteMap,
   type TypeInfoORMHealthMCPMonitor,
@@ -70,6 +66,7 @@ const getMonitor = (): TypeInfoORMHealthMCPMonitor => ({
     passCount: 4,
     structuredComplete: false,
     textComplete: false,
+    relationshipComplete: false,
     canonicalComplete: true,
     schemaReconcileComplete: true,
     structuredTypeNames: [],
@@ -224,8 +221,7 @@ export const runHealthMCPToolsScenario = async () => {
     destructiveHint: tool.annotations?.destructiveHint,
     idempotentHint: tool.annotations?.idempotentHint,
     outputRepairModeValues: tool.outputSchema?.properties?.repairMode?.enum,
-    outputContinuationType:
-      tool.outputSchema?.properties?.continuation?.type,
+    outputContinuationType: tool.outputSchema?.properties?.continuation?.type,
   }));
 };
 

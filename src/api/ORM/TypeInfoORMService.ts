@@ -1,3 +1,10 @@
+import {
+  listCanonicalRelationshipSnapshots,
+  inspectCanonicalRelationship,
+  type CanonicalRelationshipSnapshot,
+} from "./TypeInfoORMService/canonicalRelationships";
+import { inspectRelationshipRecord } from "./TypeInfoORMService/relationshipMaintenance";
+import type { RelationalStorageRecord } from "../Indexing/rel/RelationalIndexBackend";
 import type { TypeInfoORMOperationObserver } from "./TypeInfoORMService/Types";
 /**
  * @packageDocumentation
@@ -134,10 +141,60 @@ export class TypeInfoORMService implements TypeInfoORMAPI {
     observer: TypeInfoORMOperationObserver,
   ): (() => void) => observability.addOperationObserver(this.service, observer);
 
-  /**
-   * Return all TypeInfo types known to this ORM for index maintenance.
-   * @returns Type descriptors derived from current ORM/index configuration.
-   */
+  /** Bounded relationship-family enumeration for native Health maintenance. */
+  listRelationshipIndexRecords = async (options: {
+    limit: number;
+    cursor?: string;
+    previousDescriptors?: TypeInfoORMIndexMaintenanceTypeDescriptor[];
+  }): Promise<
+    | import("./TypeInfoORMService/Types").TypeInfoORMRelationshipAuditPage
+    | undefined
+  > => {
+    const backend = this.service.config.indexing?.relations?.backend;
+    if (!backend)
+      return listCanonicalRelationshipSnapshots(this.service, options);
+    const page = await backend.listRecords?.(options);
+    return page
+      ? {
+          ...page,
+          records: page.records.map((record) => ({
+            kind: "native" as const,
+            record,
+          })),
+        }
+      : {
+          records: [] as { kind: "native"; record: RelationalStorageRecord }[],
+          unsupported: true,
+        };
+  };
+
+  /** Strong relationship inspection/repair for Health; applications protect maintenance entrypoints. */
+  inspectRelationshipIndexRecord = (
+    entry:
+      | CanonicalRelationshipSnapshot
+      | { kind: "native"; record: RelationalStorageRecord },
+    options: {
+      repair?: boolean;
+      allowSchemaRepair?: boolean;
+      previousDescriptors?: TypeInfoORMIndexMaintenanceTypeDescriptor[];
+    } = {},
+  ) =>
+    entry.kind === "canonical"
+      ? inspectCanonicalRelationship(
+          this.service,
+          entry,
+          options.repair === true,
+          options.allowSchemaRepair,
+        )
+      : inspectRelationshipRecord(
+          this.service,
+          entry.record,
+          options.repair,
+          options.allowSchemaRepair,
+          options.previousDescriptors,
+        );
+
+  /** Return all configured collection descriptors, including relationship schema identity. */
   getIndexMaintenanceTypeDescriptors =
     (): TypeInfoORMIndexMaintenanceTypeDescriptor[] =>
       maintenanceDescriptors.getIndexMaintenanceTypeDescriptors(this.service);

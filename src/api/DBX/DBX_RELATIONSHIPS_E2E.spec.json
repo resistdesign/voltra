@@ -77,7 +77,7 @@
       "export": "runDbxRelationshipsAuthor2TargetsScenario",
       "conditions": [],
       "operation": "ARRAY_EQUALS",
-      "expectation": ["post-3", "post-missing"]
+      "expectation": ["post-3"]
     },
     {
       "export": "runDbxRelationshipsAuthor2ResolvedIdsScenario",
@@ -89,13 +89,7 @@
       "export": "runDbxRelationshipsAuthor2MissingReadsScenario",
       "conditions": [],
       "operation": "ARRAY_EQUALS",
-      "expectation": [
-        {
-          "id": "post-missing",
-          "statusCode": 500,
-          "message": "ITEM_NOT_FOUND"
-        }
-      ]
+      "expectation": []
     },
     {
       "export": "runDbxRelationshipsPost1AuthorTargetsScenario",
@@ -128,7 +122,7 @@
       "export": "runDbxRelationshipsAuthor2TargetsAfterDeleteScenario",
       "conditions": [],
       "operation": "ARRAY_EQUALS",
-      "expectation": ["post-3", "post-missing"]
+      "expectation": []
     },
     {
       "export": "runDbxRelationshipsAuthor2ResolvedIdsAfterDeleteScenario",
@@ -140,18 +134,7 @@
       "export": "runDbxRelationshipsAuthor2MissingReadsAfterDeleteScenario",
       "conditions": [],
       "operation": "ARRAY_EQUALS",
-      "expectation": [
-        {
-          "id": "post-3",
-          "statusCode": 500,
-          "message": "ITEM_NOT_FOUND"
-        },
-        {
-          "id": "post-missing",
-          "statusCode": 500,
-          "message": "ITEM_NOT_FOUND"
-        }
-      ]
+      "expectation": []
     },
     {
       "export": "runDbxRelationshipsDeleteMissingRelationResultScenario",
@@ -166,7 +149,7 @@
       "export": "runDbxRelationshipsAuthor2TargetsAfterPruneScenario",
       "conditions": [],
       "operation": "ARRAY_EQUALS",
-      "expectation": ["post-3"]
+      "expectation": []
     }
   ]
 }

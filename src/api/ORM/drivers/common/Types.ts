@@ -127,6 +127,11 @@ export type DataItemDBDriver<
    * @param uniqueIdentifier Unique identifier value for the item.
    * @returns True when the item was deleted.
    */
+  /** Delete exactly an observed canonical snapshot, atomically; absent capability forbids destructive snapshot-based repair. */
+  deleteItemIfUnchanged?(
+    uniqueIdentifier: ItemType[UniquelyIdentifyingFieldName],
+    expected: Partial<ItemType>,
+  ): Promise<boolean>;
   deleteItem(
     uniqueIdentifier: ItemType[UniquelyIdentifyingFieldName],
   ): Promise<boolean>;

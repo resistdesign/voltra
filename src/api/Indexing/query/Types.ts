@@ -242,6 +242,8 @@ export interface CandidateExecutionBudget {
  * buffers must never leave the execution scope or be reused across requests.
  */
 export type CandidateSource = {
+  /** Public logical set scope for cursor mismatch detection; never physical plan, policy or execution state. */
+  logicalIdentity?: unknown;
   key: string;
   kind: "term" | "range" | "text" | "all" | "boolean";
   ordering?: IndexOrderBy[];

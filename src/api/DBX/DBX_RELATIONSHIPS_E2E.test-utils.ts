@@ -93,7 +93,7 @@ const buildPosts = (authorIds: string[]): Array<Omit<Post, "id">> => [
 const listRelationshipTargets = (
   results?: ListItemsResults<ItemRelationshipInfo>,
 ): string[] =>
-  (results?.items ?? []).map((item) => item.toTypePrimaryFieldValue);
+  (results?.items ?? []).map((item) => String(item.toTypePrimaryFieldValue));
 
 const requireOkParsedBody = <T>(response: {
   statusCode: number;

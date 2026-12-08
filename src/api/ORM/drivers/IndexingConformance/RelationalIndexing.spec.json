@@ -18,7 +18,9 @@
             }
           }
         ],
-        "nextCursor": "eyJ2IjoxLCJ0IjoicmVsIiwibGFzdElkIjoiYiJ9"
+        "readCount": 2,
+        "evaluatedCount": 1,
+        "nextCursor": "{\"version\":2,\"scope\":\"[\\\"a\\\",\\\"owns\\\",\\\"out\\\"]\",\"after\":\"b\"}"
       }
     },
     {
@@ -37,7 +39,9 @@
               "weight": 2
             }
           }
-        ]
+        ],
+        "readCount": 2,
+        "evaluatedCount": 1
       }
     },
     {
@@ -56,14 +60,16 @@
               "weight": 1
             }
           }
-        ]
+        ],
+        "readCount": 2,
+        "evaluatedCount": 1
       }
     },
     {
       "export": "runRelationalIndexingCursorScenario",
       "conditions": [],
       "operation": "===",
-      "expectation": "eyJ2IjoxLCJ0IjoicmVsIiwibGFzdElkIjoiYiIsImNvbnRpbnVhdGlvblRva2VuIjoidG9rZW4tMSJ9"
+      "expectation": "{\"version\":2,\"scope\":\"[\\\"a\\\",\\\"owns\\\",\\\"out\\\"]\",\"after\":\"b\"}"
     },
     {
       "export": "runRelationalIndexingCursorDecodedScenario",
@@ -71,7 +77,7 @@
       "operation": "DEEP_EQUALS",
       "expectation": {
         "lastId": "b",
-        "continuationToken": "token-1"
+        "scope": "[\"a\",\"owns\",\"out\"]"
       }
     },
     {
@@ -131,7 +137,9 @@
             }
           }
         ],
-        "nextCursor": "eyJ2IjoxLCJ0IjoicmVsIiwiY29udGludWF0aW9uVG9rZW4iOiJ7XCJwa1wiOlwidjEjcmUjZSNzI2Ejb3ducyNvdXRcIixcInNrXCI6XCJlI3MjYlwifSJ9"
+        "readCount": 2,
+        "evaluatedCount": 1,
+        "nextCursor": "{\"version\":2,\"scope\":\"[\\\"a\\\",\\\"owns\\\",\\\"out\\\"]\",\"after\":\"b\"}"
       }
     },
     {
@@ -150,7 +158,9 @@
               "weight": 2
             }
           }
-        ]
+        ],
+        "readCount": 2,
+        "evaluatedCount": 1
       }
     },
     {
@@ -169,7 +179,9 @@
               "weight": 2
             }
           }
-        ]
+        ],
+        "readCount": 2,
+        "evaluatedCount": 2
       }
     },
     {
@@ -187,7 +199,7 @@
       "operation": "DEEP_EQUALS",
       "expectation": {
         "statusCode": 200,
-        "body": "{\"edges\":[{\"key\":{\"from\":\"x\",\"to\":\"y\",\"relation\":\"likes\"}}]}"
+        "body": "{\"edges\":[{\"key\":{\"from\":\"x\",\"to\":\"y\",\"relation\":\"likes\"}}],\"readCount\":2,\"evaluatedCount\":1}"
       }
     }
   ]

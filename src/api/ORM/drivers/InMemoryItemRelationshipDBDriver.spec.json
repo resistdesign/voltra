@@ -6,9 +6,9 @@
       "conditions": [],
       "operation": "ARRAY_EQUALS",
       "expectation": [
-        "User|favoritePost|user-1|post-1",
-        "User|favoritePost|user-1|post-2",
-        "User|likes|user-2|post-3"
+        "[\"User\",\"favoritePost\",\"user-1\",\"post-1\"]",
+        "[\"User\",\"favoritePost\",\"user-1\",\"post-2\"]",
+        "[\"User\",\"likes\",\"user-2\",\"post-3\"]"
       ]
     },
     {
@@ -16,28 +16,28 @@
       "conditions": [],
       "operation": "ARRAY_EQUALS",
       "expectation": [
-        "User|favoritePost|user-1|post-1",
-        "User|favoritePost|user-1|post-2"
+        "[\"User\",\"favoritePost\",\"user-1\",\"post-1\"]",
+        "[\"User\",\"favoritePost\",\"user-1\",\"post-2\"]"
       ]
     },
     {
       "export": "runInMemoryRelationshipDriverPage1IdsScenario",
       "conditions": [],
       "operation": "ARRAY_EQUALS",
-      "expectation": ["User|favoritePost|user-1|post-1"]
+      "expectation": ["[\"User\",\"favoritePost\",\"user-1\",\"post-1\"]"]
     },
     {
       "export": "runInMemoryRelationshipDriverPage2IdsScenario",
       "conditions": [],
       "operation": "ARRAY_EQUALS",
-      "expectation": ["User|favoritePost|user-1|post-2"]
+      "expectation": ["[\"User\",\"favoritePost\",\"user-1\",\"post-2\"]"]
     },
     {
       "export": "runInMemoryRelationshipDriverAfterUpdateScenario",
       "conditions": [],
       "operation": "DEEP_EQUALS",
       "expectation": {
-        "id": "User|favoritePost|user-1|post-1",
+        "id": "[\"User\",\"favoritePost\",\"user-1\",\"post-1\"]",
         "toTypePrimaryFieldValue": "post-1b"
       }
     },
@@ -51,7 +51,7 @@
       "export": "runInMemoryRelationshipDriverRemainingFavoriteIdsScenario",
       "conditions": [],
       "operation": "ARRAY_EQUALS",
-      "expectation": ["User|favoritePost|user-1|post-1"]
+      "expectation": ["[\"User\",\"favoritePost\",\"user-1\",\"post-1\"]"]
     },
     {
       "export": "runInMemoryRelationshipDriverInvalidCursorErrorScenario",

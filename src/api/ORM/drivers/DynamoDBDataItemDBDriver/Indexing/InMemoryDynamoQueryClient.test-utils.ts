@@ -211,6 +211,7 @@ export class InMemoryDynamoQueryClient implements DynamoQueryClient {
     ) {
       return { conditionFailed: true };
     }
+    if(input.ConditionExpression === "attribute_not_exists(#version)" && current?.version !== undefined) return {conditionFailed:true};
     const expected = input.ExpressionAttributeValues?.[":expectedVersion"];
     if (expected !== undefined && (current?.version ?? 0) !== expected) {
       return { conditionFailed: true };

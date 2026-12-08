@@ -369,3 +369,13 @@ only after authoritative canonical validation and retains strong-read, version,
 preview/apply and post-cleanup race safeguards. Index maintenance receipts are
 bounded physical positions, never pending query results. No live rebuild is run
 by this implementation.
+
+### Native relationship sets and Health
+
+Directional relationship membership now uses versioned authoritative intent and
+CAS-guarded outgoing/incoming mirrors in the existing record family. Typed
+endpoints, exact batched membership and seek sources feed this same set planner;
+public relationship pages use emitted-only v3 positions too. No public cross-type
+criteria syntax is introduced here. See [the relationship contract](rel/README.md)
+and [native Health integration](../../health/README.md) for authority, schema and
+endpoint lifecycle, protected repairs, ambiguity and required alpha rebuilds.

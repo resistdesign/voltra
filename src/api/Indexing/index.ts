@@ -35,3 +35,7 @@ export * from "./tokenize";
 export * from "./Types";
 export * from "./Trace";
 export * from "./Handler/Config";
+
+export * from "./rel/entityIdentity";
+
+export * from "./rel/candidateSource";

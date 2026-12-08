@@ -427,7 +427,6 @@ export const runUnifiedIndexTableCoordinatedMutationScenario = async () => {
     createRelationEdgesDdbDependencies({
       client,
       table,
-      mutationCoordinator,
     }),
   );
   const occupancyFields: StructuredOccupancyFieldMap = {
