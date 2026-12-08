@@ -15,7 +15,8 @@ export const getTypeInfo = (
   service: ORMServiceContext,
   typeName: string,
 ): TypeInfo => {
-  const typeInfo = service.config.typeInfoMap[typeName];
+  const typeInfo = Object.hasOwn(service.config.typeInfoMap, typeName)
+    ? service.config.typeInfoMap[typeName] : undefined;
 
   if (!typeInfo) {
     throw {

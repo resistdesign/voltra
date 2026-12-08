@@ -12,6 +12,7 @@ import {
   ListItemsConfig,
   ListItemsResults,
   ListRelationshipsConfig,
+  ListRelatedItemsConfig,
 } from "../SearchTypes";
 import { TypeInfoDataItem } from "../TypeParsing/TypeInfo";
 
@@ -207,7 +208,7 @@ export type TypeInfoORMAPI = {
    * @returns Related item list results.
    */
   listRelatedItems: (
-    config: ListRelationshipsConfig,
+    config: ListRelatedItemsConfig,
     selectedFields?: (keyof TypeInfoDataItem)[],
   ) => Promise<ListItemsResults<Partial<TypeInfoDataItem>>>;
   /**

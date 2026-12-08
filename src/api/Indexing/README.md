@@ -378,7 +378,7 @@ origin state and a write-ahead reverse locator in existing unified storage.
 Directional relationship membership uses versioned authoritative intent and
 CAS-guarded outgoing/incoming mirrors in the existing record family. Typed
 endpoints, exact batched membership and seek sources feed this same set planner;
-public relationship pages use emitted-only v3 positions too. No public cross-type
-criteria syntax is introduced here. See [the relationship contract](rel/README.md)
+public relationship pages use emitted-only v3 positions too. Cross-type `related` and explicit scalar `inQuery` predicates compose in this
+same recursive language; see [cross-TypeInfo queries](../ORM/CROSS_TYPE_QUERIES.md). See [the relationship contract](rel/README.md)
 and [native Health integration](../../health/README.md) for authority, schema and
 endpoint lifecycle, protected repairs, ambiguity and required alpha rebuilds.

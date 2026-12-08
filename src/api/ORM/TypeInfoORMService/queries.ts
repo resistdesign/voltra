@@ -3,7 +3,7 @@ import type {
   ListItemsConfig,
   ListItemsResults,
 } from "../../../common/SearchTypes";
-import { doesTypeInfoDataItemMatchSearchCriteria } from "../../../common/SearchUtils";
+import { createQuerySets } from "./querySets";
 import {
   validateSearchCriteria,
   validateSearchFields,
@@ -16,11 +16,9 @@ import {
   QueryExecutionBudget,
   searchIndex,
   type CandidateExecutionBudget,
-  type IndexExpression,
   type VerifiedIndexCandidate,
 } from "../../Indexing/query";
 import type { DocId } from "../../Indexing/Types";
-import { criteriaToIndexExpression } from "../indexing/criteriaToIndexExpression";
 import {
   canonicalQueryBackend,
   createCanonicalSource,
@@ -51,7 +49,13 @@ export const list = async (
   validateReadOperation(service, typeName, selected);
   const info = getTypeInfo(service, typeName),
     primary = String(info.primaryField);
-  const leaves = config.criteria ? validateSearchCriteria(config.criteria) : [];
+  const leaves = config.criteria
+    ? validateSearchCriteria(config.criteria, {
+        maxDepth: service.config.indexing?.limits?.maxExpressionDepth ?? 16,
+        maxLeaves: service.config.indexing?.limits?.maxLeafCount ?? 64,
+        maxOrBranches: service.config.indexing?.limits?.maxOrBranches ?? 32,
+      })
+    : [];
   const validation = validateSearchFields(
     typeName,
     service.config.typeInfoMap,
@@ -62,28 +66,9 @@ export const list = async (
   const indexing = service.config.indexing;
   const limits = { ...DEFAULT_INDEX_SEARCH_LIMITS, ...indexing?.limits };
   const budget = new QueryExecutionBudget(limits);
-  let expression: IndexExpression = { type: "all" };
-  let compiled = !!indexing;
-  if (config.criteria) {
-    if (indexing) {
-      try {
-        expression = criteriaToIndexExpression(
-          typeName,
-          config.criteria,
-          getIndexedFieldCapabilities(service, typeName),
-          indexing.limits,
-        )!;
-      } catch (error: any) {
-        if (
-          error?.message !== "INDEXING_UNSUPPORTED_CRITERIA" ||
-          !indexing.allowFullScanFallback
-        )
-          throw error;
-        compiled = false;
-        expression = { type: "canonical", criteria: config.criteria };
-      }
-    } else expression = { type: "canonical", criteria: config.criteria };
-  }
+  const program = createQuerySets(service)(typeName, config.criteria);
+  const expression = program.expression;
+  const compiled = program.indexed;
   const driver = getDriverInternal(service, typeName),
     raw = new Map<DocId, Partial<TypeInfoDataItem>>();
   const eligible = new Map<
@@ -95,19 +80,13 @@ export const list = async (
     ids: DocId[],
     scope: CandidateExecutionBudget,
   ): Promise<VerifiedIndexCandidate[]> => {
-    const missing = ids.filter((id) => !eligible.has(id));
+    const missing = ids.filter(
+      (id) => !eligible.has(id) && typeof id === info.fields?.[primary]?.type,
+    );
     const records = await readCanonicalBatch(driver, missing, raw, scope);
+    const matches = await program.matches(records, scope);
     for (const [id, item] of records) {
-      if (
-        config.criteria &&
-        !doesTypeInfoDataItemMatchSearchCriteria(
-          config.criteria,
-          item as TypeInfoDataItem,
-          typeName,
-          service.config.typeInfoMap,
-        )
-      )
-        continue;
+      if (item[primary] !== id || !matches.has(id)) continue;
       eligible.set(id, {
         item,
         candidate: {
@@ -171,6 +150,7 @@ export const list = async (
             )
         : [],
       allItems,
+      canonicalSource: program.predicateSource,
       verifyCandidates: verify,
       onEmit: ({ id }) => {
         const entry = eligible.get(id);

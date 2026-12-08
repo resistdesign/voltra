@@ -281,6 +281,8 @@ export type IndexSearchOptions = {
   limits?: Partial<IndexSearchLimits>;
   /** Optional outer request scope, including pre-query authorization reads. */
   budget?: CandidateExecutionBudget;
+  /** Request-local typed set compilation for predicates requiring canonical or cross-collection evidence. */
+  canonicalSource?: (criteria: SearchCriteria) => Promise<CandidateSource>;
   /** Canonical typed universe, also used by NOT and unindexed/all-item queries. */
   allItems?: CandidateSource;
   /** Batched authoritative predicate check before order or page boundaries. */

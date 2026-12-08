@@ -1,8 +1,8 @@
 # Native relationship membership
 
 Relationships use the same generic set planner as field, text and typed-universe
-sources. This phase adds native primitives and integrity maintenance, not public
-cross-type criteria syntax (#431). Voltra enforces TypeInfo and data integrity;
+sources. The ORM exposes direct/inverse/nested `related` criteria and typed scalar
+`inQuery` subqueries through the same planner; see [cross-TypeInfo queries](../../ORM/CROSS_TYPE_QUERIES.md). Voltra enforces TypeInfo and data integrity;
 trusted application handlers authorize callers and response disclosure. Raw
 relational backends/handlers do not independently enforce canonical endpoint
 existence or TypeInfo. Use the ORM integration for those checks.

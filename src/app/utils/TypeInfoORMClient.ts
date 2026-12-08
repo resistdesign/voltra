@@ -12,6 +12,7 @@ import {
   ListItemsConfig,
   ListItemsResults,
   ListRelationshipsConfig,
+  ListRelatedItemsConfig,
 } from "../../common/SearchTypes";
 import {
   DeleteRelationshipResults,
@@ -202,7 +203,7 @@ export class TypeInfoORMClient implements TypeInfoORMAPI {
    * @returns Related item list results.
    */
   listRelatedItems = async (
-    config: ListRelationshipsConfig,
+    config: ListRelatedItemsConfig,
     selectedFields?: (keyof TypeInfoDataItem)[],
   ): Promise<ListItemsResults<Partial<TypeInfoDataItem>>> => {
     return await this.makeRequest(TypeInfoORMAPIRoutePaths.LIST_RELATED_ITEMS, [

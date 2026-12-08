@@ -320,6 +320,15 @@ const runTypeInfoORMStructuredScenario = async () => {
   });
   const structuredCallCountAfterUnindexedQuery =
     structuredReaderCalls.terms + structuredReaderCalls.ranges;
+  // Primary equality now uses canonical point membership. Keep a genuinely
+  // unsupported scalar operation to verify explicit full-scan fallback telemetry.
+  await orm.list("Post", {
+    criteria: {
+      fieldName: "title",
+      operator: ComparisonOperators.ENDS_WITH,
+      value: "World",
+    },
+  });
 
   const noteTypeInfoMap: TypeInfoMap = {
     Note: {
@@ -403,8 +412,8 @@ const runTypeInfoORMStructuredScenario = async () => {
     invalidCursorPropagated,
     afterUpdateIds: afterUpdate.items.map((item) => item.id),
     configuredQueryUsedStructured: structuredCallCountAfterConfiguredQuery > 0,
-    unconfiguredQueryUsesIdentityUniverse:
-      structuredCallCountAfterUnindexedQuery >
+    primaryQueryUsesPointLookup:
+      structuredCallCountAfterUnindexedQuery ===
       structuredCallCountAfterConfiguredQuery,
     unindexedTitleIds: unindexedTitleQuery.items.map((item) => item.id),
     nonIdPrimaryFieldIds: noteByTitle.items.map((item) => item.noteKey),
@@ -459,10 +468,8 @@ export const runTypeInfoORMStructuredConfiguredQueryUsedStructuredScenario =
   async () =>
     (await runTypeInfoORMStructuredScenario()).configuredQueryUsedStructured;
 
-export const runTypeInfoORMStructuredUnconfiguredIdentityUniverseScenario =
-  async () =>
-    (await runTypeInfoORMStructuredScenario())
-      .unconfiguredQueryUsesIdentityUniverse;
+export const runTypeInfoORMStructuredPrimaryPointLookupScenario = async () =>
+  (await runTypeInfoORMStructuredScenario()).primaryQueryUsesPointLookup;
 
 export const runTypeInfoORMStructuredUnindexedTitleIdsScenario = async () =>
   (await runTypeInfoORMStructuredScenario()).unindexedTitleIds;

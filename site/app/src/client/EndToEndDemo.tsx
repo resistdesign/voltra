@@ -13,7 +13,7 @@ import {
   type FieldCriterion,
   type ListItemsConfig,
   type ListItemsResults,
-  type ListRelationshipsConfig,
+  type ListRelatedItemsConfig,
   LogicalOperators,
 } from "../../../../src/common/SearchTypes";
 import {
@@ -189,7 +189,7 @@ export const EndToEndDemo: FC = () => {
 
   const loadRelationship = useCallback(
     async (personId: string) => {
-      const config: ListRelationshipsConfig = {
+      const config: ListRelatedItemsConfig = {
         relationshipItemOrigin: {
           fromTypeName: "Person",
           fromTypeFieldName: "car",

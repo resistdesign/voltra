@@ -13,7 +13,7 @@ import {
   SortField,
 } from "./SearchTypes";
 import {
-  validateSearchCriteria,
+  validateLocalSearchCriteria,
   validateSearchFields,
 } from "./SearchValidation";
 import { normalizeIndexText } from "./TextNormalization";
@@ -219,7 +219,7 @@ export const compare = (
   fieldCriterion: FieldCriterion,
   fieldValue: any,
 ): boolean => {
-  validateSearchCriteria(fieldCriterion);
+  validateLocalSearchCriteria(fieldCriterion);
   const {
     operator,
     value: criterionValue,
@@ -259,7 +259,7 @@ export const compareArray = (
   fieldCriterion: FieldCriterion,
   fieldValue: any[] | undefined,
 ) => {
-  validateSearchCriteria(fieldCriterion);
+  validateLocalSearchCriteria(fieldCriterion);
   const { operator } = fieldCriterion;
   if (
     [ComparisonOperators.EXISTS, ComparisonOperators.NOT_EXISTS].includes(
@@ -309,7 +309,7 @@ export const doesTypeInfoDataItemMatchSearchCriteria = (
   if (typeof item !== "object" || item === null) {
     return false;
   }
-  const leaves = validateSearchCriteria(searchCriteria);
+  const leaves = validateLocalSearchCriteria(searchCriteria);
   if (typeInfoMap && typeInfoName) {
     const result = validateSearchFields(
       typeInfoName,
@@ -336,6 +336,8 @@ export const doesTypeInfoDataItemMatchSearchCriteria = (
     if ("and" in node) return node.and!.every(matches);
     if ("or" in node) return node.or!.some(matches);
     if ("not" in node) return !matches(node.not!);
+    if ("related" in node || "inQuery" in node)
+      throw new Error("SEARCH_CRITERIA_REQUIRES_QUERY_ENGINE");
     const field = fields?.[node.fieldName];
     const value = item[node.fieldName];
     return field?.array || Array.isArray(value)
@@ -360,12 +362,12 @@ export const getFilterTypeInfoDataItemsBySearchCriteria = (
   typeInfoName?: string,
   typeInfoMap?: TypeInfoMap,
 ) => {
-  validateSearchCriteria(searchCriteria);
+  validateLocalSearchCriteria(searchCriteria);
   if (typeInfoMap && typeInfoName) {
     const result = validateSearchFields(
       typeInfoName,
       typeInfoMap,
-      validateSearchCriteria(searchCriteria),
+      validateLocalSearchCriteria(searchCriteria),
       true,
     );
     if (

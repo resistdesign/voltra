@@ -240,6 +240,20 @@ export const normalizeQueryExpression = (
     if ("and" in node) return { and: ordered(node.and!.map(criteria)) };
     if ("or" in node) return { or: ordered(node.or!.map(criteria)) };
     if ("not" in node) return { not: criteria(node.not!) };
+    if ("related" in node && node.related.criteria)
+      return {
+        related: { ...node.related, criteria: criteria(node.related.criteria) },
+      };
+    if ("inQuery" in node && node.inQuery.query.criteria)
+      return {
+        inQuery: {
+          ...node.inQuery,
+          query: {
+            ...node.inQuery.query,
+            criteria: criteria(node.inQuery.query.criteria),
+          },
+        },
+      };
     return node;
   };
   if ("and" in expression)

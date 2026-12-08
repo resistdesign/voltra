@@ -64,6 +64,8 @@ export const leafSource = async (
   options: IndexSearchOptions,
   budget: CandidateExecutionBudget,
 ): Promise<CandidateSource> => {
+  if (leaf.type === "canonical" && options.canonicalSource)
+    return options.canonicalSource(leaf.criteria);
   if (leaf.type === "all" || leaf.type === "canonical") {
     if (options.typeName && options.identityIndex)
       return {

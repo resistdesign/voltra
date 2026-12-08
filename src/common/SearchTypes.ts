@@ -211,6 +211,34 @@ export type FieldCriterion =
   | RangeFieldCriterion
   | ValuelessFieldCriterion;
 
+/** Traverse one exact TypeInfo relationship from the current collection to the opposite endpoint. */
+export type RelationshipCriterion = {
+  related: {
+    /** Full declared originating TypeInfo name. */
+    fromTypeName: string;
+    /** Declared relationship field path. */
+    fieldName: string;
+    /** out: current collection is the origin; in: current collection is the target. */
+    direction: "out" | "in";
+  } & (
+    | { item: string | number; criteria?: never }
+    | { criteria?: SearchCriteria; item?: never }
+  );
+};
+
+/** Typed scalar semijoin: the current field belongs to the selected subquery field's set. */
+export type MembershipQueryCriterion = {
+  inQuery: {
+    fieldName: string;
+    query: {
+      typeName: string;
+      /** Explicit scalar projection; never implicit raw-ID joining. */
+      select: string;
+      criteria?: SearchCriteria;
+    };
+  };
+};
+
 /**
  * Serializable recursive criteria. A field predicate needs no wrapper.
  * Empty Boolean groups are invalid; NOT complements the authorized typed universe.
@@ -220,6 +248,8 @@ export type FieldCriterion =
  */
 export type SearchCriteria =
   | FieldCriterion
+  | RelationshipCriterion
+  | MembershipQueryCriterion
   | { and: SearchCriteria[]; or?: never; not?: never; fieldName?: never }
   | { or: SearchCriteria[]; and?: never; not?: never; fieldName?: never }
   | { not: SearchCriteria; and?: never; or?: never; fieldName?: never };
@@ -302,6 +332,11 @@ export type ListRelationshipsConfig = PagingInfo & {
   /**
    * Relationship origin info used to filter related records.
    * */
+  relationshipItemOrigin: ItemRelationshipOriginItemInfo;
+};
+
+/** Ordinary item query restricted to a known relationship origin. */
+export type ListRelatedItemsConfig = ListItemsConfig & {
   relationshipItemOrigin: ItemRelationshipOriginItemInfo;
 };
 
