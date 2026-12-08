@@ -45,11 +45,17 @@ export const validateRelationshipItem = (
     for (const rKV of relKeyValues) {
       const universalRKV = rKV as keyof ItemRelationshipInfoType;
       const omitRKV = omitFields.includes(rKV);
+      const value = relationshipItem[universalRKV];
+      const isIdentity =
+        rKV === ItemRelationshipInfoKeys.fromTypePrimaryFieldValue ||
+        rKV === ItemRelationshipInfoKeys.toTypePrimaryFieldValue;
+      const validValue =
+        typeof value === "string" ||
+        (isIdentity && typeof value === "number" && Number.isFinite(value));
 
       if (
         // Invalid Field Value
-        (universalRKV in relationshipItem &&
-          typeof relationshipItem[universalRKV] !== "string") ||
+        (universalRKV in relationshipItem && !validValue) ||
         (omitRKV && universalRKV in relationshipItem)
       ) {
         results.valid = false;
@@ -64,7 +70,10 @@ export const validateRelationshipItem = (
       } else if (
         // Missing Field
         !omitRKV &&
-        (!(universalRKV in relationshipItem) || !relationshipItem[universalRKV])
+        (!(universalRKV in relationshipItem) ||
+          value === undefined ||
+          value === null ||
+          value === "")
       ) {
         results.valid = false;
         results.error = getErrorDescriptor(

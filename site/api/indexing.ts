@@ -54,6 +54,5 @@ export const relationalBackend = new RelationalDdbBackend(
   createRelationEdgesDdbDependencies({
     client: ddbAdapter,
     table: indexingTable,
-    mutationCoordinator: indexMutationCoordinator,
   }),
 );

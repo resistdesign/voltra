@@ -94,6 +94,9 @@ export const getWrappedDriverWithExtendedErrorData = <
   if (driver.readItemStronglyConsistent)
     driverWrapper.readItemStronglyConsistent =
       driver.readItemStronglyConsistent.bind(driver);
+  if (driver.deleteItemIfUnchanged)
+    driverWrapper.deleteItemIfUnchanged =
+      driver.deleteItemIfUnchanged.bind(driver);
   if (driver.readItems) driverWrapper.readItems = driver.readItems.bind(driver);
   return driverWrapper;
 };
@@ -129,16 +132,21 @@ export const getRelationshipDriverInternal = (
     throw new Error(TypeInfoORMServiceError.NO_RELATIONSHIP_DRIVERS_SUPPLIED);
   }
 
-  const driver = service.config.getRelationshipDriver(typeName, fieldName);
+  const driver = service.config.getRelationshipDriver();
 
   if (!driver) {
     throw new Error(TypeInfoORMServiceError.INVALID_RELATIONSHIP_DRIVER);
   }
 
-  return getWrappedDriverWithExtendedErrorData(driver, {
-    typeName,
-    fieldName,
-  });
+  const wrapped: ItemRelationshipDBDriver =
+    getWrappedDriverWithExtendedErrorData(driver, { typeName, fieldName });
+  if (driver.listIncidentRelationships)
+    wrapped.listIncidentRelationships =
+      driver.listIncidentRelationships.bind(driver);
+  if (driver.inspectRelationshipEndpointIndex)
+    wrapped.inspectRelationshipEndpointIndex =
+      driver.inspectRelationshipEndpointIndex.bind(driver);
+  return wrapped;
 };
 
 /**

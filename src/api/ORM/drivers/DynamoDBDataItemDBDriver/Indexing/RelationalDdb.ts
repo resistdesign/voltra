@@ -1,11 +1,11 @@
+import { relationalPartitionRelation } from "../../../../Indexing/rel/relationIdentity";
 /**
  * @packageDocumentation
  *
  * DynamoDB backend for relational edges. Stores each edge twice (out/in) to
  * support directional traversal with cursor-based paging.
  */
-import { IndexMutationCoordinator } from "./IndexMutationCoordinator";
-import type { DynamoQueryClient, WriteRequest } from "./Types";
+import type { DynamoQueryClient } from "./Types";
 import {
   INDEX_ITEM_KINDS,
   INDEX_KEY_PARTS,
@@ -29,6 +29,10 @@ import {
   type RelationalStorageKey,
   type RelationalStorageRecord,
 } from "../../../../Indexing/rel/RelationalIndexBackend";
+import {
+  listDynamoIndexItemsByKind,
+  hydrateDynamoIndexKeysStrongly,
+} from "./MaintenanceEnumeration";
 import type { Direction } from "../../../../Indexing/rel/Types";
 
 type EdgeMetadata = Record<string, unknown>;
@@ -77,82 +81,6 @@ export type RelationsTableNames = IndexTableConfig;
 export type RelationsDdbConfig = {
   client: DynamoQueryClient;
   table: IndexTableConfig;
-  batchSize?: number;
-  /** Shared coordinator for compatible derived writes. */
-  mutationCoordinator?: IndexMutationCoordinator;
-};
-
-type TableWrite = {
-  tableName: string;
-  request: WriteRequest;
-};
-
-const chunkRequests = (
-  requests: TableWrite[],
-  size: number,
-): TableWrite[][] => {
-  const chunks: TableWrite[][] = [];
-  for (let index = 0; index < requests.length; index += size) {
-    chunks.push(requests.slice(index, index + size));
-  }
-  return chunks;
-};
-
-export const createRelationEdgesDdbDependencies = <
-  TMetadata extends EdgeMetadata = EdgeMetadata,
->(
-  config: RelationsDdbConfig,
-): RelationEdgesDdbDependencies<TMetadata> => {
-  assertIndexTableConfig(config.table);
-  const tableName = config.table.tableName;
-  const batchSize = config.batchSize ?? 25;
-  const mutationCoordinator =
-    config.mutationCoordinator ?? new IndexMutationCoordinator(config.client);
-
-  return {
-    putEdges: async (items) => {
-      const writes = items.map<TableWrite>((item) => ({
-        tableName,
-        request: { PutRequest: { Item: item as Record<string, unknown> } },
-      }));
-      const chunks = chunkRequests(writes, batchSize);
-      for (const chunk of chunks) {
-        await mutationCoordinator.write(chunk);
-      }
-    },
-    deleteEdges: async (keys) => {
-      const writes = keys.map<TableWrite>((key) => ({
-        tableName,
-        request: { DeleteRequest: { Key: key as Record<string, unknown> } },
-      }));
-      const chunks = chunkRequests(writes, batchSize);
-      for (const chunk of chunks) {
-        await mutationCoordinator.write(chunk);
-      }
-    },
-    queryEdges: async ({ edgeKey, limit, exclusiveStartKey }) => {
-      const response = await config.client.query({
-        TableName: tableName,
-        KeyConditionExpression: "#edgeKey = :edgeKey",
-        ExpressionAttributeNames: {
-          "#edgeKey": relationEdgesSchema.partitionKey,
-        },
-        ExpressionAttributeValues: {
-          ":edgeKey": edgeKey,
-        },
-        ExclusiveStartKey: exclusiveStartKey
-          ? (exclusiveStartKey as Record<string, unknown>)
-          : undefined,
-        Limit: limit,
-      });
-
-      return {
-        items: (response.Items ?? []) as RelationEdgesDdbItem<TMetadata>[],
-        lastEvaluatedKey: response.LastEvaluatedKey as
-          RelationEdgesDdbKey | undefined,
-      };
-    },
-  };
 };
 
 /**
@@ -165,13 +93,13 @@ export const createRelationEdgesDdbDependencies = <
 export function encodeRelationEdgePartitionKey(
   entityId: string,
   relation: string,
-  direction: Direction,
+  direction: Direction | "state" | "locator",
 ): string {
   return buildIndexScalarKey(
     INDEX_ITEM_KINDS.relationshipEdge,
     "entity",
     entityId,
-    relation,
+    relationalPartitionRelation(direction, relation),
     direction,
   );
 }
@@ -187,7 +115,7 @@ export function encodeRelationEdgePartitionKey(
 export function buildRelationEdgeDdbKey(
   entityId: string,
   relation: string,
-  direction: Direction,
+  direction: Direction | "state" | "locator",
   otherId: string,
 ): RelationEdgesDdbKey {
   return assertDynamoIndexTableKey({
@@ -208,7 +136,7 @@ export function buildRelationEdgeDdbKey(
 export function buildRelationEdgeDdbItem<TMetadata extends EdgeMetadata>(
   entityId: string,
   relation: string,
-  direction: Direction,
+  direction: Direction | "state" | "locator",
   otherId: string,
   metadata?: TMetadata,
 ): RelationEdgesDdbItem<TMetadata> {
@@ -220,167 +148,137 @@ export function buildRelationEdgeDdbItem<TMetadata extends EdgeMetadata>(
   };
 }
 
-/**
- * Query request for relation edges.
- */
-export type RelationEdgesQueryRequest = {
-  /**
-   * Partition key for the relation edge query.
-   */
-  edgeKey: string;
-  /**
-   * Optional maximum number of items to return.
-   */
-  limit?: number;
-  /**
-   * Optional exclusive start key for pagination.
-   */
-  exclusiveStartKey?: RelationEdgesDdbKey;
-};
-
-/**
- * Query results for relation edges.
- */
-export type RelationEdgesQueryResult<
-  TMetadata extends EdgeMetadata = EdgeMetadata,
-> = {
-  /**
-   * Returned items for the query.
-   */
-  items: RelationEdgesDdbItem<TMetadata>[];
-  /**
-   * Last evaluated key for pagination.
-   */
-  lastEvaluatedKey?: RelationEdgesDdbKey;
-};
-
-/**
- * DynamoDB dependencies required for relation edge storage.
- */
-export type RelationEdgesDdbDependencies<
-  TMetadata extends EdgeMetadata = EdgeMetadata,
-> = {
-  /**
-   * Batch put relation edge items.
-   * @param items Edge items to store.
-   * @returns Promise resolved once stored.
-   */
-  putEdges(items: RelationEdgesDdbItem<TMetadata>[]): Promise<void>;
-  /**
-   * Batch delete relation edge keys.
-   * @param keys Edge keys to delete.
-   * @returns Promise resolved once deleted.
-   */
-  deleteEdges(keys: RelationEdgesDdbKey[]): Promise<void>;
-  /**
-   * Query relation edges by key.
-   * @param request Query request parameters.
-   * @returns Query results and pagination key.
-   */
-  queryEdges(
-    request: RelationEdgesQueryRequest,
-  ): Promise<RelationEdgesQueryResult<TMetadata>>;
-};
-
-type RelationEdgesCursorToken = RelationEdgesDdbKey;
-
-function encodeRelationEdgesToken(
-  key?: RelationEdgesDdbKey,
-): string | undefined {
-  if (!key) {
-    return undefined;
-  }
-
-  return JSON.stringify(key);
-}
-
-function decodeRelationEdgesToken(
-  token?: string,
-): RelationEdgesCursorToken | undefined {
-  if (!token) {
-    return undefined;
-  }
-
-  const parsed = JSON.parse(token) as Partial<RelationEdgesCursorToken>;
-
-  if (typeof parsed.pk !== "string" || typeof parsed.sk !== "string") {
-    throw new Error("Invalid relation edges cursor token.");
-  }
-
-  return { pk: parsed.pk, sk: parsed.sk };
-}
-
-/**
- * Adapt DynamoDB IO to Voltra's generic relational storage contract.
- */
-const createRelationalDdbStorage = <
-  TMetadata extends EdgeMetadata = EdgeMetadata,
+/** Strong base-table reads, conditional versions and the existing maintenance GSI. */
+export const createRelationEdgesDdbDependencies = <
+  T extends EdgeMetadata = EdgeMetadata,
 >(
-  dependencies: RelationEdgesDdbDependencies<TMetadata>,
-): RelationalIndexStorage<TMetadata> => ({
-  put: async (records: Array<RelationalStorageRecord<TMetadata>>) => {
-    await dependencies.putEdges(
-      records.map((record) =>
-        buildRelationEdgeDdbItem(
-          record.entityId,
-          record.relation,
-          record.direction,
-          record.otherId,
-          record.metadata,
-        ),
-      ),
+  config: RelationsDdbConfig,
+): RelationalIndexStorage<T> => {
+  assertIndexTableConfig(config.table);
+  const client = config.client,
+    table = config.table.tableName;
+  const keyFor = (key: RelationalStorageKey) =>
+    buildRelationEdgeDdbKey(
+      key.entityId,
+      key.relation,
+      key.direction,
+      key.otherId,
     );
-  },
-  delete: async (keys: RelationalStorageKey[]) => {
-    await dependencies.deleteEdges(
-      keys.map((key) =>
-        buildRelationEdgeDdbKey(
-          key.entityId,
-          key.relation,
-          key.direction,
-          key.otherId,
-        ),
-      ),
-    );
-  },
-  query: async (query) => {
-    const result = await dependencies.queryEdges({
-      edgeKey: encodeRelationEdgePartitionKey(
-        query.entityId,
-        query.relation,
-        query.direction,
-      ),
-      limit: query.limit,
-      exclusiveStartKey: query.lastId
-        ? buildRelationEdgeDdbKey(
-            query.entityId,
-            query.relation,
-            query.direction,
-            query.lastId,
-          )
-        : decodeRelationEdgesToken(query.continuationToken),
-    });
-
-    return {
-      records: result.items.map((item) => ({
-        entityId: query.entityId,
-        relation: query.relation,
-        direction: query.direction,
-        otherId: item.otherId,
-        ...(item.metadata !== undefined ? { metadata: item.metadata } : {}),
-      })),
-      continuationToken: encodeRelationEdgesToken(result.lastEvaluatedKey),
-    };
-  },
-});
-
-/**
- * DynamoDB IO wrapper around the generic relational indexing strategy.
- */
+  return {
+    getMany: async (keys) => {
+      let readCount = 0;
+      const rows = await hydrateDynamoIndexKeysStrongly(
+        client,
+        table,
+        keys.map(keyFor),
+        () => {
+          readCount++;
+        },
+      );
+      const byKey = new Map(
+        rows.map((row) => [JSON.stringify([row.pk, row.sk]), row]),
+      );
+      return {
+        records: keys.map((key) => {
+          const physical = keyFor(key);
+          return byKey.get(JSON.stringify([physical.pk, physical.sk])) as
+            | RelationalStorageRecord<T>
+            | undefined;
+        }),
+        readCount,
+      };
+    },
+    get: async (key) =>
+      (
+        await client.getItem({
+          TableName: table,
+          Key: keyFor(key),
+          ConsistentRead: true,
+        })
+      ).Item as RelationalStorageRecord<T> | undefined,
+    compareExchange: async (
+      record,
+      expectedVersion,
+      expectedAuthorityVersion,
+    ) => {
+      const result = await client.putItem({
+        TableName: table,
+        Item: {
+          ...record,
+          ...keyFor(record),
+          kind: INDEX_ITEM_KINDS.relationshipEdge,
+        },
+        ConditionExpression:
+          expectedVersion === undefined
+            ? "attribute_not_exists(#version)"
+            : expectedAuthorityVersion === undefined
+              ? "#version = :expectedVersion"
+              : "#version = :expectedVersion AND #authorityVersion = :expectedAuthorityVersion",
+        ExpressionAttributeNames: {
+          "#version": "version",
+          ...(expectedAuthorityVersion === undefined
+            ? {}
+            : { "#authorityVersion": "authorityVersion" }),
+        },
+        ...(expectedVersion === undefined
+          ? {}
+          : {
+              ExpressionAttributeValues: {
+                ":expectedVersion": expectedVersion,
+                ...(expectedAuthorityVersion === undefined
+                  ? {}
+                  : { ":expectedAuthorityVersion": expectedAuthorityVersion }),
+              },
+            }),
+      });
+      return !result.conditionFailed;
+    },
+    query: async (query) => {
+      const result = await client.query({
+        TableName: table,
+        KeyConditionExpression: "#pk = :pk",
+        ExpressionAttributeNames: { "#pk": "pk" },
+        ExpressionAttributeValues: {
+          ":pk": keyFor({ ...query, otherId: "" }).pk,
+        },
+        ConsistentRead: true,
+        Limit: query.limit,
+        ExclusiveStartKey:
+          query.after === undefined
+            ? undefined
+            : keyFor({ ...query, otherId: query.after }),
+      });
+      return {
+        records: (result.Items ?? []) as RelationalStorageRecord<T>[],
+        cursor: result.LastEvaluatedKey
+          ? JSON.stringify(result.LastEvaluatedKey)
+          : undefined,
+      };
+    },
+    list: async (options) => {
+      const result = await listDynamoIndexItemsByKind({
+        client,
+        table: config.table,
+        kind: INDEX_ITEM_KINDS.relationshipEdge,
+        limit: options.limit,
+        cursor: options.cursor ? JSON.parse(options.cursor) : undefined,
+        hydrateBaseItems: true,
+      });
+      return {
+        records: result.items.map((item) => ({
+          ...item,
+          diagnosticId: JSON.stringify([item.pk, item.sk]),
+        })) as RelationalStorageRecord<T>[],
+        cursor: result.cursor ? JSON.stringify(result.cursor) : undefined,
+      };
+    },
+  };
+};
+/** Native DynamoDB relational backend; all strategy lives in the generic backend. */
 export class RelationalDdbBackend<
-  TMetadata extends EdgeMetadata = EdgeMetadata,
-> extends RelationalIndexBackend<TMetadata> {
-  constructor(dependencies: RelationEdgesDdbDependencies<TMetadata>) {
-    super(createRelationalDdbStorage(dependencies));
+  T extends EdgeMetadata = EdgeMetadata,
+> extends RelationalIndexBackend<T> {
+  constructor(storage: RelationalIndexStorage<T>) {
+    super(storage);
   }
 }

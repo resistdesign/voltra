@@ -75,7 +75,7 @@ export class InMemoryDataItemDBDriver<
   ItemType extends Record<string, any>,
   UniquelyIdentifyingFieldName extends keyof ItemType,
 > implements DataItemDBDriver<ItemType, UniquelyIdentifyingFieldName> {
-  private items = new OrderedKeyMap<
+  protected items = new OrderedKeyMap<
     ItemType[UniquelyIdentifyingFieldName],
     ItemType
   >();
@@ -89,6 +89,12 @@ export class InMemoryDataItemDBDriver<
       UniquelyIdentifyingFieldName
     >,
   ) {}
+
+  /** Synchronous native storage-index maintenance hook; no asynchronous gap around map mutation. */
+  protected onItemMutation(
+    _previous: ItemType | undefined,
+    _next: ItemType | undefined,
+  ): void {}
 
   /**
    * Create a new item in memory.
@@ -110,7 +116,9 @@ export class InMemoryDataItemDBDriver<
       [uniquelyIdentifyingFieldName]: newItemId,
     } as unknown as ItemType;
 
+    const previous = this.items.get(newItemId);
     this.items.set(newItemId, { ...cleanNewItemWithId });
+    this.onItemMutation(previous, this.items.get(newItemId));
 
     return newItemId as ItemType[UniquelyIdentifyingFieldName];
   };
@@ -218,6 +226,7 @@ export class InMemoryDataItemDBDriver<
     }
 
     this.items.set(uniqueIdentifier, nextItem);
+    this.onItemMutation(existing, nextItem);
 
     return true;
   };
@@ -234,7 +243,23 @@ export class InMemoryDataItemDBDriver<
       throw new Error(DATA_ITEM_DB_DRIVER_ERRORS.MISSING_ID);
     }
 
-    return this.items.delete(uniqueIdentifier);
+    const previous = this.items.get(uniqueIdentifier),
+      deleted = this.items.delete(uniqueIdentifier);
+    if (deleted) this.onItemMutation(previous, undefined);
+    return deleted;
+  };
+
+  /** Atomic snapshot-guarded deletion for canonical maintenance. */
+  public deleteItemIfUnchanged = async (
+    id: ItemType[UniquelyIdentifyingFieldName],
+    expected: Partial<ItemType>,
+  ): Promise<boolean> => {
+    const item = this.items.get(id);
+    if (!item || JSON.stringify(item) !== JSON.stringify(expected))
+      return false;
+    const deleted = this.items.delete(id);
+    if (deleted) this.onItemMutation(item, undefined);
+    return deleted;
   };
 
   /** Native identity seek over current canonical data; never an offset. */

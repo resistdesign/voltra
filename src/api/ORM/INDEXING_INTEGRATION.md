@@ -44,3 +44,31 @@ current TypeInfo so stale text records can still be cleaned during migration.
 `onListRoutingDecision` receives the logical route and, for indexed queries,
 the unified plan diagnostics. `onIndexWrite` receives one event per logical
 document mutation with the field count. Hooks never alter ORM behavior.
+
+## Relationship lifecycle
+
+TypeInfo defines the full canonical origin/field name, destination type and
+cardinality. `canonicalRelationName` preserves ordinary `Contact.manager` names
+and escapes semantic components without collisions. Typed endpoint identity is
+mandatory; there is no consumer naming/encoding resolver. Every candidate must
+match the exact requested definition, direction, anchor and member type.
+
+Normal deletion discovers incident authority through native bounded endpoint
+seeks, independently of query mirrors and current field definitions. State is
+origin-keyed across definitions; the only additional durable index record is a
+reverse target locator in the existing unified storage. Publication reserves
+state and publishes that locator before active commit. Strong hydration and
+exact snapshot/CAS guards preserve concurrent replacements. Physical storage
+operations stay inside drivers.
+
+The canonical collection alternative uses one `getRelationshipDriver()` for all
+definitions, with native incident lookup and guarded strong cleanup. The supplied
+memory driver maintains endpoint maps atomically with canonical writes. Custom
+collections without these capabilities fail explicitly before item deletion.
+
+Successful ordinary deletion permits sequential primary ID reuse. Incomplete
+cleanup must be retried, including after canonical data is already absent;
+concurrent reuse across stores requires application lifecycle serialization.
+Health repairs exceptional discovery-index damage from surviving authority.
+See the [complete relationship contract](../Indexing/rel/README.md) for limits,
+capabilities, write ordering and the alpha clean rebuild using existing storage.

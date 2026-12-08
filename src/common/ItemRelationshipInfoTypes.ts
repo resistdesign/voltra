@@ -38,7 +38,12 @@ export enum ItemRelationshipInfoIdentifyingKeys {
 /**
  * The basis for an `ItemRelationshipInfo` without an assigned identifier.
  * */
-export type BaseItemRelationshipInfo = Record<ItemRelationshipInfoKeys, string>;
+export type BaseItemRelationshipInfo = {
+  fromTypeName: string;
+  fromTypeFieldName: string;
+  fromTypePrimaryFieldValue: string | number;
+  toTypePrimaryFieldValue: string | number;
+};
 
 /**
  * An item containing the information about a relationship between two items.
@@ -60,7 +65,7 @@ export type ItemRelationshipOriginInfo = Record<
  * */
 export type ItemRelationshipOriginItemInfo = ExpandComplexType<
   ItemRelationshipOriginInfo &
-    Record<ItemRelationshipInfoKeys.fromTypePrimaryFieldValue, string>
+    Record<ItemRelationshipInfoKeys.fromTypePrimaryFieldValue, string | number>
 >;
 
 /**
@@ -68,7 +73,7 @@ export type ItemRelationshipOriginItemInfo = ExpandComplexType<
  * */
 export type ItemRelationshipDestinationItemInfo = Record<
   ItemRelationshipInfoKeys.toTypePrimaryFieldValue,
-  string
+  string | number
 >;
 
 /**
@@ -76,11 +81,10 @@ export type ItemRelationshipDestinationItemInfo = Record<
  *
  * Used for relationship originating from a specific item, regardless of field relationship.
  * */
-export type ItemRelationshipOriginatingItemInfo = Record<
-  | ItemRelationshipInfoKeys.fromTypeName
-  | ItemRelationshipInfoKeys.fromTypePrimaryFieldValue,
-  string
->;
+export type ItemRelationshipOriginatingItemInfo = {
+  fromTypeName: string;
+  fromTypePrimaryFieldValue: string | number;
+};
 
 /**
  * One of the various types describing an item relationship.

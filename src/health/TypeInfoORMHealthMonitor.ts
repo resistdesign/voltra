@@ -67,6 +67,8 @@ export type TypeInfoORMHealthProgressResult = {
   structuredComplete: boolean;
   /** Whether full-text index maintenance enumeration is complete. */
   textComplete: boolean;
+  /** Whether the native relationship authority/mirror sweep is complete. */
+  relationshipComplete: boolean;
   /** Whether canonical-item inspection is complete. */
   canonicalComplete: boolean;
   /** Whether confirmed schema reconciliation is complete. */
@@ -234,6 +236,8 @@ type AuditCheckpointData = {
   structuredComplete?: boolean;
   textCursor?: string;
   textComplete?: boolean;
+  relationshipCursor?: string;
+  relationshipComplete?: boolean;
   retentionCursor?: string;
   schemaSignature?: string;
   schemaTypeName?: string;
@@ -275,7 +279,7 @@ const INDEX_SCHEMA_CANDIDATE_ID = "health:index-schema:candidate";
  * Voltra release changes the backend cursor contract so persisted checkpoints
  * restart enumeration instead of replaying an incompatible token.
  */
-const INDEX_AUDIT_CURSOR_VERSION = 2;
+const INDEX_AUDIT_CURSOR_VERSION = 4;
 const DEFAULT_RECORD_RETENTION_MS = 7 * 24 * 60 * 60 * 1000;
 
 const identityKey = (typeName: string, docId: DocId): string =>
@@ -524,6 +528,7 @@ export class TypeInfoORMHealthMonitor {
       passCount: readFiniteNumber(runData.passCount),
       structuredComplete: checkpoint.structuredComplete === true,
       textComplete: checkpoint.textComplete === true,
+      relationshipComplete: checkpoint.relationshipComplete === true,
       canonicalComplete: checkpoint.canonicalComplete === true,
       schemaReconcileComplete: checkpoint.schemaReconcileComplete === true,
       structuredTypeNames: readStringArray(runData.structuredTypeNames),
@@ -602,6 +607,8 @@ export class TypeInfoORMHealthMonitor {
       checkpoint.structuredComplete = false;
       checkpoint.textCursor = undefined;
       checkpoint.textComplete = false;
+      checkpoint.relationshipCursor = undefined;
+      checkpoint.relationshipComplete = false;
     }
 
     let runId = checkpoint.runId;
@@ -662,6 +669,8 @@ export class TypeInfoORMHealthMonitor {
       const schemaState = await this.evaluateSchemaDrift(now, runId);
 
       if (checkpoint.schemaSignature !== schemaState.signature) {
+        checkpoint.relationshipCursor = undefined;
+        checkpoint.relationshipComplete = false;
         checkpoint.schemaSignature = schemaState.signature;
         checkpoint.schemaTypeName = undefined;
         checkpoint.schemaCursor = undefined;
@@ -1201,6 +1210,8 @@ export class TypeInfoORMHealthMonitor {
             // repair cap leaves a confirmed item behind.
             checkpoint.textCursor = pageStartCursor;
             checkpoint.textComplete = false;
+            checkpoint.relationshipCursor = undefined;
+            checkpoint.relationshipComplete = false;
           } else if (page.cursor && page.cursor === pageStartCursor) {
             suspiciousCount += 1;
             await this.store.putRecord(auditProgressFindingId("text"), {
@@ -1220,6 +1231,129 @@ export class TypeInfoORMHealthMonitor {
             checkpoint.textComplete = !page.cursor;
           }
         }
+      }
+
+      while (
+        !checkpoint.relationshipComplete &&
+        remainingBudget > 0 &&
+        !repairDeferred
+      ) {
+        const start = checkpoint.relationshipCursor;
+        const page = await this.orm.listRelationshipIndexRecords({
+          previousDescriptors: schemaState.baselineDescriptors,
+          cursor: start,
+          limit: Math.min(this.options.indexPageSize, remainingBudget),
+        });
+        if (!page) {
+          checkpoint.relationshipComplete = true;
+          break;
+        }
+        remainingBudget -= Math.max(
+          1,
+          page.evaluatedCount ?? page.records.length,
+        );
+        if ("unsupported" in page && page.unsupported) {
+          suspiciousCount++;
+          await this.store.putRecord(
+            "health:finding:relationship-maintenance-unsupported",
+            {
+              kind: "finding",
+              status: "open",
+              scope: "relationshipMaintenanceUnsupported",
+              correlationId: runId,
+              expiresAt: now + this.options.recordRetentionMs,
+            },
+          );
+        }
+
+        let deferred = false;
+        for (const entry of page.records) {
+          const record =
+            entry.kind === "native"
+              ? entry.record
+              : {
+                  entityId: entry.item.fromTypeName,
+                  relation: entry.item.fromTypeFieldName,
+                  direction: "canonical",
+                  otherId: entry.item.id,
+                  version: undefined,
+                  diagnosticId: undefined,
+                };
+          const canRepair =
+            repairMode === "apply" &&
+            repairedCount < this.options.maxRepairsPerRun;
+          const result = await this.orm.inspectRelationshipIndexRecord(entry, {
+            repair: canRepair,
+            allowSchemaRepair: schemaState.confirmed,
+            previousDescriptors: schemaState.baselineDescriptors,
+          });
+          examinedCount++;
+          const id = `health:finding:relationship:${encodeURIComponent(record.diagnosticId ?? JSON.stringify([record.entityId, record.relation, record.direction, record.otherId]))}`;
+          if (!result.issues.length) {
+            const existing = await this.store.readRecord(id);
+            if (existing && existing.status !== "repaired")
+              await this.store.updateRecord(id, {
+                status: "dismissed",
+                correlationId: runId,
+              });
+            continue;
+          }
+          suspiciousCount++;
+          await this.store.putRecord(id, {
+            kind: "finding",
+            status: result.repaired
+              ? "repaired"
+              : result.strong
+                ? "confirmed"
+                : "open",
+            scope: "relationshipIntegrity",
+            correlationId: runId,
+            expiresAt: now + this.options.recordRetentionMs,
+            data: {
+              findingType: "relationshipIntegrity",
+              issues: result.issues,
+              version: record.version,
+              direction: record.direction,
+              strong: result.strong,
+            },
+          });
+          if (result.repaired) {
+            repairedCount++;
+            await this.store.createRecord({
+              kind: "repair",
+              status: "repaired",
+              operation: "relationshipIntegrityRepair",
+              correlationId: runId,
+              expiresAt: now + this.options.recordRetentionMs,
+              data: { findingId: id, issues: result.issues },
+            });
+          } else if (repairMode === "apply" && !canRepair) {
+            repairDeferred = true;
+            deferred = true;
+          }
+        }
+        if (deferred) {
+          checkpoint.relationshipCursor = start;
+          break;
+        }
+        if (page.cursor && page.cursor === start) {
+          suspiciousCount++;
+          await this.store.putRecord(
+            "health:finding:relationship-audit-progress",
+            {
+              kind: "finding",
+              status: "open",
+              scope: "relationshipIndexAuditNonProgress",
+              correlationId: runId,
+              expiresAt: now + this.options.recordRetentionMs,
+            },
+          );
+          checkpoint.relationshipComplete = true;
+          checkpoint.relationshipCursor = undefined;
+          break;
+        }
+        checkpoint.relationshipCursor = page.cursor;
+        checkpoint.relationshipComplete = !page.cursor;
       }
 
       // Preserve deterministic sweep progress before opportunistic probes.
@@ -1511,7 +1645,9 @@ export class TypeInfoORMHealthMonitor {
       );
       checkpoint.retentionCursor = retention.cursor;
       const indexCycleComplete =
-        !!checkpoint.structuredComplete && !!checkpoint.textComplete;
+        !!checkpoint.structuredComplete &&
+        !!checkpoint.textComplete &&
+        !!checkpoint.relationshipComplete;
       const canonicalCycleComplete =
         schemaState.findingCount > 0 || !!checkpoint.canonicalComplete;
       const schemaRepairComplete =
@@ -1552,6 +1688,8 @@ export class TypeInfoORMHealthMonitor {
         checkpoint.structuredComplete = false;
         checkpoint.textCursor = undefined;
         checkpoint.textComplete = false;
+        checkpoint.relationshipCursor = undefined;
+        checkpoint.relationshipComplete = false;
       }
 
       const continuation =
@@ -1814,6 +1952,11 @@ export class TypeInfoORMHealthMonitor {
       textCursor:
         typeof data.textCursor === "string" ? data.textCursor : undefined,
       textComplete: data.textComplete === true,
+      relationshipCursor:
+        typeof data.relationshipCursor === "string"
+          ? data.relationshipCursor
+          : undefined,
+      relationshipComplete: data.relationshipComplete === true,
       retentionCursor:
         typeof data.retentionCursor === "string"
           ? data.retentionCursor

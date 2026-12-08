@@ -3,18 +3,9 @@
  *
  * MCP exposure helpers for bounded Voltra Health operations.
  */
-import {
-  addMCPToRouteMap,
-  type MCPToolAnnotations,
-} from "../api/MCP";
-import type {
-  RouteAuthConfig,
-  RouteMap,
-} from "../api/Router";
-import type {
-  TypeInfoMap,
-  TypeInfoPack,
-} from "../common/TypeParsing";
+import { addMCPToRouteMap, type MCPToolAnnotations } from "../api/MCP";
+import type { RouteAuthConfig, RouteMap } from "../api/Router";
+import type { TypeInfoMap, TypeInfoPack } from "../common/TypeParsing";
 import type {
   TypeInfoORMHealthFindingsOptions,
   TypeInfoORMHealthFindingsResult,
@@ -332,6 +323,12 @@ const HEALTH_MCP_PROGRESS_TYPE_INFO_MAP: TypeInfoMap = {
         optional: false,
       },
       textComplete: {
+        type: "boolean",
+        array: false,
+        readonly: true,
+        optional: false,
+      },
+      relationshipComplete: {
         type: "boolean",
         array: false,
         readonly: true,

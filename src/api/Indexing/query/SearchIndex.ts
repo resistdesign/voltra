@@ -112,6 +112,7 @@ export const searchIndex = async (
   // Public request identity only. No role, physical key, generation or plan metadata.
   const logical = options.logicalQuery;
   const query = fingerprintIndexQuery({
+    universe: options.allItems?.logicalIdentity,
     expression: logical
       ? logical.criteria
         ? normalizeQueryExpression({

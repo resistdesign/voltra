@@ -1,0 +1,162 @@
+{
+  "file": "./EndpointAuthority.test-utils.ts",
+  "tests": [
+    {
+      "export": "runCanonicalDefinitionIsolation",
+      "conditions": [],
+      "operation": "DEEP_EQUALS",
+      "expectation": {
+        "memory": {
+          "ordinary": true,
+          "collisionSafe": true,
+          "qualified": true,
+          "inverseExact": true,
+          "subsetExact": true,
+          "wrongScope": true,
+          "damagedRejected": true,
+          "denied": true,
+          "numeric": true
+        },
+        "dynamoEqual": true,
+        "s3Equal": true
+      }
+    },
+    {
+      "export": "runEndpointDeleteReuse",
+      "conditions": [],
+      "operation": "DEEP_EQUALS",
+      "expectation": {
+        "memory": {
+          "deleted": true,
+          "gone": true,
+          "notRepaired": true,
+          "originGone": true,
+          "typedUnrelatedSurvives": true,
+          "replacementSurvives": true,
+          "explicitDelete": true
+        },
+        "dynamoEqual": true,
+        "s3Equal": true
+      }
+    },
+    {
+      "export": "runEndpointCleanupCost",
+      "conditions": [],
+      "operation": "DEEP_EQUALS",
+      "expectation": {
+        "native": true,
+        "canonical": true
+      }
+    },
+    {
+      "export": "runEndpointPublicationFailures",
+      "conditions": [],
+      "operation": "DEEP_EQUALS",
+      "expectation": {
+        "memory": true,
+        "dynamo": true,
+        "s3": true
+      }
+    },
+    {
+      "export": "runEndpointPublicationRaces",
+      "conditions": [],
+      "operation": "DEEP_EQUALS",
+      "expectation": {
+        "memory": {
+          "protectedPublication": true,
+          "noDelayedCommit": true,
+          "replacementSafe": true
+        },
+        "dynamoEqual": true,
+        "s3Equal": true
+      }
+    },
+    {
+      "export": "runEndpointDeleteRecovery",
+      "conditions": [],
+      "operation": "DEEP_EQUALS",
+      "expectation": {
+        "memory": true,
+        "dynamo": true,
+        "s3": true,
+        "unsupportedExplicit": true
+      }
+    },
+    {
+      "export": "runEndpointHealthLifecycle",
+      "conditions": [],
+      "operation": "DEEP_EQUALS",
+      "expectation": {
+        "memory": {
+          "previewUnchanged": true,
+          "missingReported": true,
+          "repaired": true,
+          "repairedCleanupWorks": true,
+          "orphanRetired": true,
+          "pendingNotActivated": true,
+          "pendingVisible": true,
+          "pendingCanceled": true
+        },
+        "dynamoEqual": true,
+        "s3Equal": true,
+        "canonicalPreview": true,
+        "canonicalRepaired": true,
+        "canonicalCleaned": true
+      }
+    },
+    {
+      "export": "runEndpointIntentObservationGuard",
+      "conditions": [],
+      "operation": "DEEP_EQUALS",
+      "expectation": {
+        "memory": true,
+        "dynamo": true,
+        "s3": true
+      }
+    },
+    {
+      "export": "runCanonicalEndpointLifecycle",
+      "conditions": [],
+      "operation": "DEEP_EQUALS",
+      "expectation": {
+        "surfaced": true,
+        "noCars": true,
+        "typedSelfSurvives": true,
+        "originAndTargetClean": true,
+        "noRevival": true
+      }
+    },
+    {
+      "export": "runEndpointPostcheckReplacement",
+      "conditions": [],
+      "operation": "DEEP_EQUALS",
+      "expectation": {
+        "memory": true,
+        "dynamo": true,
+        "s3": true,
+        "canonical": true
+      }
+    },
+    {
+      "export": "runEndpointHealthPublicationRace",
+      "conditions": [],
+      "operation": "DEEP_EQUALS",
+      "expectation": {
+        "memory": true,
+        "dynamo": true,
+        "s3": true
+      }
+    },
+    {
+      "export": "runEndpointHealthAmbiguousLocator",
+      "conditions": [],
+      "operation": "DEEP_EQUALS",
+      "expectation": {
+        "memory": true,
+        "dynamo": true,
+        "s3": true
+      }
+    }
+  ]
+}

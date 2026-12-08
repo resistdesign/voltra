@@ -1,8 +1,13 @@
+import { canonicalRelationName } from "../../Indexing/rel/relationIdentity";
+import {
+  encodeRelationEntityId,
+  decodeRelationEntityId,
+} from "../../Indexing/rel/entityIdentity";
 /**
  * @packageDocumentation
  *
  * Relationship driver that maps ORM relationship operations to the indexing
- * relational backends (in-memory or DynamoDB).
+ * relational backends (memory, DynamoDB or S3).
  */
 import {
   BaseItemRelationshipInfo,
@@ -18,14 +23,11 @@ import {
 import type {
   Edge,
   EdgeKey,
-  EdgePage,
   RelationalBackend,
   RelationalQueryOptions,
 } from "../../Indexing/rel/Types";
 
 export type { RelationalBackend } from "../../Indexing/rel/Types";
-
-type EdgeMetadata = Record<string, unknown>;
 
 /**
  * Configuration for the indexing relationship driver.
@@ -35,53 +37,17 @@ export type IndexingRelationshipDriverConfig = {
    * Relational backend used for edge operations.
    */
   backend: RelationalBackend;
-  /**
-   * Resolver for relation name from type/field.
-   */
-  relationNameFor: (fromTypeName: string, fromTypeFieldName: string) => string;
-  /**
-   * Optional encoder for entity ids.
-   */
-  encodeEntityId?: (typeName: string, primaryFieldValue: string) => string;
-  /**
-   * Optional decoder for entity ids.
-   */
-  decodeEntityId?: (typeName: string, entityId: string) => string;
-};
-
-const defaultEncodeEntityId = (
-  typeName: string,
-  primaryFieldValue: string,
-): string => `${typeName}#${primaryFieldValue}`;
-
-const defaultDecodeEntityId = (typeName: string, entityId: string): string => {
-  const prefix = `${typeName}#`;
-  return entityId.startsWith(prefix) ? entityId.slice(prefix.length) : entityId;
 };
 
 const buildRelationshipId = (edgeKey: EdgeKey): string =>
-  `${edgeKey.from}|${edgeKey.relation}|${edgeKey.to}`;
+  JSON.stringify([edgeKey.from, edgeKey.relation, edgeKey.to]);
 
 /**
  * Adapter that stores relationships as directional edges via a relational backend.
  */
 export class IndexingRelationshipDriver {
-  private readonly encodeEntityId: (
-    typeName: string,
-    primaryFieldValue: string,
-  ) => string;
-  private readonly decodeEntityId: (
-    typeName: string,
-    entityId: string,
-  ) => string;
-
-  /**
-   * @param config Driver configuration for relation indexing.
-   */
-  constructor(private readonly config: IndexingRelationshipDriverConfig) {
-    this.encodeEntityId = config.encodeEntityId ?? defaultEncodeEntityId;
-    this.decodeEntityId = config.decodeEntityId ?? defaultDecodeEntityId;
-  }
+  /** @param config Generic relational backend and origin-field relation identity. */
+  constructor(private readonly config: IndexingRelationshipDriverConfig) {}
 
   private buildEdgeKey(
     relationship: BaseItemRelationshipInfo,
@@ -93,17 +59,11 @@ export class IndexingRelationshipDriver {
       fromTypePrimaryFieldValue,
       toTypePrimaryFieldValue,
     } = relationship;
-    const relation = this.config.relationNameFor(
-      fromTypeName,
-      fromTypeFieldName,
-    );
+    const relation = canonicalRelationName(fromTypeName, fromTypeFieldName);
 
     return {
-      from: this.encodeEntityId(
-        fromTypeName,
-        String(fromTypePrimaryFieldValue),
-      ),
-      to: this.encodeEntityId(toTypeName, String(toTypePrimaryFieldValue)),
+      from: encodeRelationEntityId(fromTypeName, fromTypePrimaryFieldValue),
+      to: encodeRelationEntityId(toTypeName, toTypePrimaryFieldValue),
       relation,
     };
   }
@@ -114,11 +74,11 @@ export class IndexingRelationshipDriver {
     toTypeName: string,
   ): ItemRelationshipInfo {
     const { fromTypeName, fromTypeFieldName } = origin;
-    const fromTypePrimaryFieldValue = this.decodeEntityId(
+    const fromTypePrimaryFieldValue = decodeRelationEntityId(
       fromTypeName,
       edge.key.from,
     );
-    const toTypePrimaryFieldValue = this.decodeEntityId(
+    const toTypePrimaryFieldValue = decodeRelationEntityId(
       toTypeName,
       edge.key.to,
     );
@@ -132,24 +92,6 @@ export class IndexingRelationshipDriver {
       [ItemRelationshipInfoKeys.toTypePrimaryFieldValue]:
         toTypePrimaryFieldValue,
     };
-  }
-
-  private async removeAllOutgoing(
-    fromId: string,
-    relation: string,
-  ): Promise<void> {
-    let cursor: string | undefined = undefined;
-
-    do {
-      const page = await this.config.backend.getOutgoing(fromId, relation, {
-        limit: 100,
-        cursor,
-      });
-      await Promise.all(
-        page.edges.map((edge) => this.config.backend.removeEdge(edge.key)),
-      );
-      cursor = page.nextCursor;
-    } while (cursor);
   }
 
   /**
@@ -166,17 +108,16 @@ export class IndexingRelationshipDriver {
      */
     toTypeName: string,
     /**
-     * When true, remove existing outgoing edges before inserting.
+     * When true, publish through the one authoritative origin/field slot.
      */
     ensureSingle: boolean,
-  ): Promise<void> {
+  ) {
     const edgeKey = this.buildEdgeKey(relationship, toTypeName);
 
-    if (ensureSingle) {
-      await this.removeAllOutgoing(edgeKey.from, edgeKey.relation);
-    }
-
-    await this.config.backend.putEdge({ key: edgeKey });
+    return this.config.backend.putEdge(
+      { key: edgeKey },
+      { single: ensureSingle },
+    );
   }
 
   /**
@@ -210,20 +151,19 @@ export class IndexingRelationshipDriver {
      * Target type name for the relationship.
      */
     toTypeName: string,
+    single?: boolean,
   ): Promise<ListItemsResults<ItemRelationshipInfo>> {
     const { relationshipItemOrigin, itemsPerPage, cursor } = config;
     const { fromTypeName, fromTypeFieldName, fromTypePrimaryFieldValue } =
       relationshipItemOrigin;
-    const relation = this.config.relationNameFor(
+    const relation = canonicalRelationName(fromTypeName, fromTypeFieldName);
+    const fromId = encodeRelationEntityId(
       fromTypeName,
-      fromTypeFieldName,
-    );
-    const fromId = this.encodeEntityId(
-      fromTypeName,
-      String(fromTypePrimaryFieldValue),
+      fromTypePrimaryFieldValue,
     );
     const options: RelationalQueryOptions = {
       limit: itemsPerPage,
+      single,
       cursor,
     };
     const page = await this.config.backend.getOutgoing(
@@ -231,9 +171,22 @@ export class IndexingRelationshipDriver {
       relation,
       options,
     );
-    const items = page.edges.map((edge) =>
-      this.buildRelationshipInfo(edge, relationshipItemOrigin, toTypeName),
-    );
+    const items = page.edges.flatMap((edge) => {
+      try {
+        const target = decodeRelationEntityId(toTypeName, edge.key.to);
+        if (
+          encodeRelationEntityId(toTypeName, target) !== edge.key.to ||
+          edge.key.from !== fromId
+        )
+          return [];
+        return [
+          this.buildRelationshipInfo(edge, relationshipItemOrigin, toTypeName),
+        ];
+      } catch (error: any) {
+        if (error?.message?.startsWith("INVALID_RELATION_ENTITY")) return [];
+        throw error;
+      }
+    });
 
     return {
       items,

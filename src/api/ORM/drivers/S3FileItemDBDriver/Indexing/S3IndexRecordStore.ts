@@ -9,6 +9,9 @@ export type S3IndexRecord = IndexTableKey & Record<string, unknown>;
 export type S3IndexRecordPage<T extends S3IndexRecord = S3IndexRecord> = {
   items: T[];
   cursor?: string;
+  /** Last physically evaluated logical sort key, even if its object disappeared during hydration. */
+  lastSortKey?: string;
+  evaluatedCount?: number;
 };
 
 export type S3IndexRecordQueryOptions = S3IndexObjectListOptions & {
@@ -90,8 +93,16 @@ export class S3IndexRecordStore {
     collection: string,
     item: T,
     expectedVersion: number | undefined,
+    expectedAttributes?: Partial<T>,
   ): Promise<boolean> {
     const current = await this.get<T>(collection, item);
+    if (
+      expectedAttributes &&
+      Object.entries(expectedAttributes).some(
+        ([key, value]) => current?.item[key] !== value,
+      )
+    )
+      return false;
 
     if (expectedVersion === undefined) {
       if (current) {
@@ -184,7 +195,19 @@ export class S3IndexRecordStore {
     const values = await Promise.all(
       page.keys.map((key) => this.store.get<T>(key)),
     );
+    const lastPhysical = page.keys.at(-1);
+    const encoded = lastPhysical?.slice(prefix.length, -5);
+    const lastSortKey = encoded
+      ? new TextDecoder("utf-8", { fatal: true }).decode(
+          Uint8Array.from(encoded.slice(0, -2).match(/../g) ?? [], (hex) => {
+            const value = Number.parseInt(hex, 16);
+            return reverse ? 255 - value : value;
+          }),
+        )
+      : point?.value.sk;
     return {
+      lastSortKey,
+      evaluatedCount: page.keys.length + (point ? 1 : 0),
       items: [
         ...(point ? [point.value] : []),
         ...values.flatMap((entry) => (entry ? [entry.value] : [])),
@@ -202,6 +225,7 @@ export class S3IndexRecordStore {
       page.keys.map((key) => this.store.get<T>(key)),
     );
     return {
+      evaluatedCount: page.keys.length,
       items: values.flatMap((entry) => (entry ? [entry.value] : [])),
       ...(page.cursor ? { cursor: page.cursor } : {}),
     };
