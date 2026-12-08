@@ -101,3 +101,19 @@ Final check commands: `NODE_AUTH_TOKEN='' yarn test` (1,026 core + 58 native), `
 Delivery: implementation commit `a0b42d0b4` is pushed to the existing bot branch and PR https://github.com/resistdesign/voltra/pull/434. The PR title/description now explain the complete final architecture, breaking consumer authorization audit, all-type rebuild, exact local checks and genuine index-free limitation. Every in-scope #429 review item is implemented and verified. Owner re-review/acceptance and merge are external; no formal review, merge, release, deployment or live repair was performed. This initiative remains active for #430/#431 after owner acceptance and merge; #433 stays future confirmation work.
 
 Next: owner re-review of #434.
+
+## #429 — Demo collection-scope integration correction
+
+Owner re-review requests one focused correction: share the existing demo persistence metadata contract across provisioning and ORM/indexing/maintenance/rebuild. Keep the full schema map for MCP, preserve provisioned projection collections, and retain generic ORM identity membership for every configured type regardless of tags.
+
+- [x] Derive one demo persisted collection map and use it in ORM configuration/driver resolution/indexing, provisioning and rebuild; preserve inherited-persisted MCP projections and existing resources.
+- [x] Add a focused regression for collection/descriptor/rebuild/provisioning agreement and non-persisted schema exclusion; verify demo API/IaC builds and unchanged generated resources.
+- [~] Record checks, push the correction and update the existing PR for owner re-review.
+
+Next: align demo storage consumers with the shared persisted collection scope.
+
+Implementation/checks: `site/common/DemoCollections.ts` derives the shared map with the exact existing persisted-tag/string-primary provisioning predicate. ORM configuration, driver resolution, indexing, IaC tables/environment and occupancy rebuild consume it. `MCPDemoPerson` and `MCPDemoCar` retain inherited persistence and their provisioned collections; all nine full schemas remain for MCP and other non-storage consumers. Generic ORM behavior is unchanged. The new native JSON integration regression compares the actual generated template, table environment variables, driver acceptance/rejection, indexing fields, maintenance descriptors and rebuild scope against the four independently expected collection names. It constructs configuration only, performing no storage requests.
+
+Verified: `NODE_AUTH_TOKEN='' yarn test` passes 1,027 core + 58 native specs; targeted DemoCollectionScope spec passes; `yarn tsc --noEmit -p tsconfig.json`, `yarn site:build:api`, `yarn site:build:iac`, `yarn site:build:demo-types` and `git diff --check` pass with the same empty token environment. Regenerated full schema JSON is unchanged. `cmp` confirms the entire generated IaC YAML is byte-for-byte identical to the pre-correction build, preserving all existing resources and table environment variables. No live calls, repair, deployment or #430 work.
+
+Next: push this focused correction and update #434 for owner re-review.

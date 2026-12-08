@@ -9,7 +9,7 @@ import {
 } from "../../src/api";
 import type { TypeInfo } from "../../src/common";
 import { DEMO_ORM_ROUTE_PATH } from "../common/Constants";
-import { DemoTypeInfoMap } from "../common/DemoTypeInfoMap";
+import { DemoCollectionTypeInfoMap } from "../common/DemoCollections";
 import {
   addDemoHealthMCPToRouteMap,
   demoHealthOperationRecorder,
@@ -44,12 +44,13 @@ export const ROUTE_MAP: RouteMap = addRoutesToRouteMap({}, [
  * Shared demo ORM configuration used by both RPC routes and MCP tools.
  */
 export const DEMO_ORM_CONFIG = {
-  typeInfoMap: DemoTypeInfoMap,
+  typeInfoMap: DemoCollectionTypeInfoMap,
   /**
    * Supplies a DynamoDB driver keyed by the demo type's primary field.
    */
   getDriver: (typeName: string) => {
-    const { primaryField }: Partial<TypeInfo> = DemoTypeInfoMap[typeName] || {};
+    const { primaryField }: Partial<TypeInfo> =
+      DemoCollectionTypeInfoMap[typeName] || {};
 
     if (primaryField) {
       const tableName =
@@ -66,20 +67,23 @@ export const DEMO_ORM_CONFIG = {
   observability: {
     onOperation: demoHealthOperationRecorder.observe,
   },
-  indexing: getTypeInfoORMIndexingConfigFromTypeInfoMap(DemoTypeInfoMap, {
-    mutationCoordinator: indexMutationCoordinator,
-    backend: indexBackend,
-    tokenizer: structuredStringTokenizer,
-    allowFullScanFallback: true,
-    relations: {
-      backend: relationalBackend,
-      /**
-       * Generates a stable relation name for an origin type and field pair.
-       */
-      relationNameFor: (fromTypeName, fromTypeFieldName) =>
-        `${fromTypeName}.${fromTypeFieldName}`,
+  indexing: getTypeInfoORMIndexingConfigFromTypeInfoMap(
+    DemoCollectionTypeInfoMap,
+    {
+      mutationCoordinator: indexMutationCoordinator,
+      backend: indexBackend,
+      tokenizer: structuredStringTokenizer,
+      allowFullScanFallback: true,
+      relations: {
+        backend: relationalBackend,
+        /**
+         * Generates a stable relation name for an origin type and field pair.
+         */
+        relationNameFor: (fromTypeName, fromTypeFieldName) =>
+          `${fromTypeName}.${fromTypeFieldName}`,
+      },
     },
-  }),
+  ),
 } satisfies TypeInfoORMServiceConfig;
 
 const ROUTE_MAP_WITH_ORM: RouteMap = addRouteMapToRouteMap(

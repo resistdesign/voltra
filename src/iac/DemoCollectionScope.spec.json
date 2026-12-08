@@ -1,0 +1,22 @@
+{
+  "file": "./DemoCollectionScope.test-utils.ts",
+  "tests": [
+    {
+      "export": "runDemoCollectionScope",
+      "conditions": [],
+      "operation": "DEEP_EQUALS",
+      "expectation": {
+        "tables": ["Car", "MCPDemoCar", "MCPDemoPerson", "Person"],
+        "rebuildScope": ["Car", "MCPDemoCar", "MCPDemoPerson", "Person"],
+        "ormScope": ["Car", "MCPDemoCar", "MCPDemoPerson", "Person"],
+        "maintenanceScope": ["Car", "MCPDemoCar", "MCPDemoPerson", "Person"],
+        "indexingScope": ["Car", "MCPDemoCar", "MCPDemoPerson", "Person"],
+        "environmentMatches": true,
+        "driversResolve": true,
+        "nonPersistedExcluded": true,
+        "fullSchemasRetained": true,
+        "inheritedProjectionCollectionsRetained": true
+      }
+    }
+  ]
+}

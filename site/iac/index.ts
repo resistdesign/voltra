@@ -18,7 +18,10 @@ import {
   DEMO_MCP_ROUTE_PATH,
   DOMAINS,
 } from "../common/Constants";
-import { DemoTypeInfoMap } from "../common/DemoTypeInfoMap";
+import {
+  DemoCollectionTypeInfoMap,
+  DEMO_COLLECTION_TYPE_NAMES,
+} from "../common/DemoCollections";
 import { INDEXING_TABLE_ENV_VAR } from "../common/IndexingTable";
 import { HEALTH_TABLE_ENV_VAR } from "../common/HealthTable";
 
@@ -52,7 +55,8 @@ const IDS = {
     FUNCTION: "APIFunction",
   },
 };
-const IaC = new SimpleCFT({
+/** Demo template, also inspected by the collection-scope integration regression. */
+export const IaC = new SimpleCFT({
   AWSTemplateFormatVersion: "2010-09-09",
   Description: "The Voltra API Demo Backend",
 })
@@ -98,21 +102,17 @@ const IaC = new SimpleCFT({
     },
   })
   .modify((cft) => {
-    for (const typeName in DemoTypeInfoMap) {
-      const { primaryField, tags: { persisted = false } = {} } =
-        DemoTypeInfoMap[typeName];
-
-      if (persisted && typeof primaryField === "string") {
-        cft.applyPack(addDatabase, {
-          tableId: `${typeName}Table`,
-          attributes: {
-            [primaryField]: "S",
-          },
-          keys: {
-            [primaryField]: "HASH",
-          },
-        });
-      }
+    for (const typeName of DEMO_COLLECTION_TYPE_NAMES) {
+      const primaryField = DemoCollectionTypeInfoMap[typeName].primaryField!;
+      cft.applyPack(addDatabase, {
+        tableId: `${typeName}Table`,
+        attributes: {
+          [primaryField]: "S",
+        },
+        keys: {
+          [primaryField]: "HASH",
+        },
+      });
     }
 
     const indexingTableId = "IndexingTable";
@@ -137,17 +137,11 @@ const IaC = new SimpleCFT({
           S3_API_BUCKET_NAME: {
             Ref: IDS.API.FILE_STORAGE,
           },
-          ...Object.keys(DemoTypeInfoMap).reduce<Record<string, any>>(
-            (acc, k) => {
-              const { primaryField, tags: { persisted = false } = {} } =
-                DemoTypeInfoMap[k];
-
-              if (persisted && typeof primaryField === "string") {
-                acc[`TABLE_${k.toUpperCase()}`] = {
-                  Ref: `${k}Table`,
-                };
-              }
-
+          ...DEMO_COLLECTION_TYPE_NAMES.reduce<Record<string, { Ref: string }>>(
+            (acc, typeName) => {
+              acc[`TABLE_${typeName.toUpperCase()}`] = {
+                Ref: `${typeName}Table`,
+              };
               return acc;
             },
             {},
