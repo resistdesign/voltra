@@ -1,3 +1,4 @@
+import { canonicalRelationName } from "../../Indexing/rel/relationIdentity";
 import type { TypeInfoORMIndexMaintenanceTypeDescriptor } from "./Types";
 import { relationalCandidateSource } from "../../Indexing/rel/candidateSource";
 import { encodeRelationEntityId } from "../../Indexing/rel/entityIdentity";
@@ -26,10 +27,7 @@ export const relationshipDescriptors = (service: ORMServiceContext) =>
               fieldName,
               toTypeName: field.typeReference,
               single: !field.array,
-              relation: service.config.indexing?.relations?.relationNameFor(
-                fromTypeName,
-                fieldName,
-              ),
+              relation: canonicalRelationName(fromTypeName, fieldName),
             },
           ]
         : [],
@@ -117,7 +115,7 @@ export const inspectRelationshipRecord = async (
     typeof record.entityId !== "string" ||
     typeof record.relation !== "string" ||
     typeof record.otherId !== "string" ||
-    !["out", "in", "state"].includes(record.direction)
+    !["out", "in", "state", "locator"].includes(record.direction)
   )
     return {
       issues: ["ambiguousUnversionedRecord"],
@@ -134,18 +132,25 @@ export const inspectRelationshipRecord = async (
   const current = await backend.readRecord?.(record);
   if (!current || current.version !== record.version)
     return { issues: [], repaired: false, strong: false };
-  const descriptor = resolveRelationshipEdge(
-    service,
-    relationalRecordEdge(current).key,
-  );
+  if (!current.active && !current.pending)
+    return {
+      issues: await backend.inspectRecord(current),
+      strong: true,
+      repaired: false,
+    };
+  const observedEdge =
+    current.direction === "state" && !current.active && current.pending
+      ? { ...relationalRecordEdge(current).key, to: current.pending.to }
+      : relationalRecordEdge(current).key;
+  const descriptor = resolveRelationshipEdge(service, observedEdge);
   let schemaInvalid = !descriptor || descriptor.single !== current.single;
   const decode = decodeRelationEntityId;
   const priorMatches = previousDescriptors.flatMap((type) =>
     (type.relationshipFields ?? []).flatMap((field) => {
       if (field.relation !== current.relation) return [];
       try {
-        decode(type.typeName, current.from);
-        decode(field.toTypeName, current.to);
+        decode(type.typeName, observedEdge.from);
+        decode(field.toTypeName, observedEdge.to);
         return [field];
       } catch {
         return [];
@@ -181,16 +186,58 @@ export const inspectRelationshipRecord = async (
   const endpointInvalid =
     !!descriptor && !schemaInvalid && (!from?.exists || !to?.exists);
   const strong = schemaInvalid || !!(from?.strong && to?.strong);
-  const issues = current.active
-    ? [
-        ...(schemaInvalid
-          ? ["relationshipSchemaDrift"]
-          : endpointInvalid
-            ? ["relationshipEndpointMissing"]
-            : []),
-        ...(await backend.inspectRecord(current)),
-      ]
-    : [];
+  const issues =
+    current.active || current.pending
+      ? [
+          ...(schemaInvalid
+            ? ["relationshipSchemaDrift"]
+            : endpointInvalid
+              ? ["relationshipEndpointMissing"]
+              : []),
+          ...(await backend.inspectRecord(current)),
+        ]
+      : [];
+  if (
+    current.direction === "state" &&
+    current.pending &&
+    current.active &&
+    !schemaInvalid &&
+    !endpointInvalid
+  ) {
+    const pending = resolveRelationshipEdge(service, {
+      ...observedEdge,
+      to: current.pending.to,
+    });
+    let invalid = !pending && allowSchemaRepair;
+    if (pending) {
+      const a = await verifyRelationshipEndpoint(
+          service,
+          pending.fromTypeName,
+          pending.fromId,
+        ),
+        b = await verifyRelationshipEndpoint(
+          service,
+          pending.toTypeName,
+          pending.toId,
+        );
+      invalid =
+        a.schemaInvalid || b.schemaInvalid
+          ? allowSchemaRepair
+          : a.strong && b.strong && (!a.exists || !b.exists);
+    }
+    if (invalid) {
+      issues.push("pendingEndpointInvalid");
+      return {
+        issues,
+        strong: true,
+        repaired: !!(
+          repair &&
+          backend.cancelPending &&
+          (await backend.cancelPending(current))
+        ),
+      };
+    }
+  }
   let repaired = false;
   if (repair && strong && issues.length) {
     if (
@@ -198,10 +245,7 @@ export const inspectRelationshipRecord = async (
       ((schemaInvalid && allowSchemaRepair) || endpointInvalid)
     ) {
       // Re-read canonical evidence immediately before the version-guarded invalidation.
-      const fresh = resolveRelationshipEdge(
-        service,
-        relationalRecordEdge(current).key,
-      );
+      const fresh = resolveRelationshipEdge(service, observedEdge);
       let stillInvalid = !fresh && schemaInvalid && allowSchemaRepair;
       if (fresh) {
         if (fresh.single !== current.single) stillInvalid = allowSchemaRepair;
@@ -226,7 +270,15 @@ export const inspectRelationshipRecord = async (
         repaired = await backend.invalidateRecord(current);
     } else if (
       (!schemaInvalid && !endpointInvalid) ||
-      (current.direction !== "state" && issues.includes("staleMirror"))
+      (current.direction !== "state" && issues.includes("staleMirror")) ||
+      (current.direction === "locator" &&
+        issues.some((issue) =>
+          [
+            "staleAuthorityLocator",
+            "orphanAuthorityLocator",
+            "authorityLocatorMismatch",
+          ].includes(issue),
+        ))
     ) {
       repaired = await backend.repairRecord(current);
     }
@@ -281,7 +333,21 @@ export const createRelationshipCandidateSource = (
     direction: config.direction,
     memberType,
     single: definition.single,
-    verify: (key) => validRelationshipEdge(service, key),
+    verify: async (key) => {
+      if (key.relation !== definition.relation) return false;
+      const anchor = encodeRelationEntityId(sourceType, config.entityId);
+      if ((config.direction === "out" ? key.from : key.to) !== anchor)
+        return false;
+      const exact = resolveRelationshipEdge(service, key);
+      return (
+        !!exact &&
+        exact.fromTypeName === definition.fromTypeName &&
+        exact.fieldName === definition.fieldName &&
+        exact.toTypeName === definition.toTypeName &&
+        exact.single === definition.single &&
+        (await validRelationshipEdge(service, key))
+      );
+    },
   });
   source.logicalIdentity = {
     fromType: definition.fromTypeName,

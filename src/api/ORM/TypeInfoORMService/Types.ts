@@ -43,13 +43,6 @@ export type TypeInfoORMIndexingConfig = {
      * Backend used for relationship indexing.
      */
     backend: RelationalBackend;
-    /**
-     * Resolver for relation name from type/field.
-     */
-    relationNameFor: (
-      fromTypeName: string,
-      fromTypeFieldName: string,
-    ) => string;
   };
   /**
    * Optional search limits for indexing queries.
@@ -392,12 +385,9 @@ export type TypeInfoORMServiceConfig = {
    */
   getDriver: (typeName: string) => DataItemDBDriver<any, any>;
   /**
-   * Optional relationship driver resolver.
+   * Optional unified canonical relationship collection (all types/fields), with native endpoint discovery.
    */
-  getRelationshipDriver?: (
-    typeName: string,
-    fieldName: string,
-  ) => ItemRelationshipDBDriver;
+  getRelationshipDriver?: () => ItemRelationshipDBDriver;
   /**
    * Optional indexing configuration.
    */

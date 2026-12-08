@@ -35,6 +35,12 @@
 - Never reintroduce generic DAC, ORM role/owner permission evaluation, policy-driven index branches, allow-all stubs or a substitute authorization framework without explicit owner direction.
 - Preserve independent route/auth/IAM/MCP/Health security, TypeInfo restrictions and data minimization. Generated ORM routes are broad data access surfaces and do not guarantee row/field authorization. Applications must deliberately scope handlers, mutations, relationships and response disclosure.
 
+## Core Architecture: Canonical Relationship Identity and Bounded Endpoint Lifecycle
+
+- TypeInfo defines the full canonical origin type/field relationship name and target/cardinality; Voltra owns typed endpoint identity and encoding. Never expose arbitrary ORM relation-name resolvers/aliases, match by unqualified fields/raw IDs, or infer identity from incidental values.
+- Normal endpoint deletion discovers authoritative incident relationships through native, bounded endpoint-keyed lookup, never filtered query results or database-wide scans. Query mirrors are not authority; durable lookup records participate in ordinary mutation and Health integrity.
+- Reuse existing unified index storage. New physical tables/buckets or unrelated infrastructure require explicit owner approval and demonstrated necessity. Primary IDs may be reused after successful cleanup; report incomplete cleanup and cross-store concurrency limits honestly.
+
 ## Plan Completion / Merge Readiness
 
 Finish all open plans, subplans and review checklists assigned to the current PR/scope before reporting merge readiness. No required unchecked/in-progress tasks, unresolved blocking reviews, deferred essential fixes or unverified claims. A PR's existence does not complete a phase. Reconcile implementation and plan, record actual checks and deliver completed plans for owner review/archival under the existing acceptance rule. If blocked, keep plans incomplete and report the blocker. Explicitly scheduled independent later issues (#430, #431, then #433) remain future phases outside #434's merge checklist; do not start or close them early.

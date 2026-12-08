@@ -5,8 +5,6 @@ import type { BaseItemRelationshipInfo } from "../../../common/ItemRelationshipI
 const buildDriver = (): IndexingRelationshipDriver =>
   new IndexingRelationshipDriver({
     backend: new RelationalInMemoryBackend(),
-    relationNameFor: (fromTypeName, fromTypeFieldName) =>
-      `${fromTypeName}.${fromTypeFieldName}`,
   });
 
 const runIndexingRelationshipScenario = async () => {

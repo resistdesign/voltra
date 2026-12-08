@@ -58,7 +58,7 @@
       "operation": "DEEP_EQUALS",
       "expectation": {
         "completed": true,
-        "checkpointCursorVersion": 3,
+        "checkpointCursorVersion": 4,
         "staleStructuredCursorCleared": true
       }
     },

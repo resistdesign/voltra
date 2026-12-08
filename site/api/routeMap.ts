@@ -76,11 +76,6 @@ export const DEMO_ORM_CONFIG = {
       allowFullScanFallback: true,
       relations: {
         backend: relationalBackend,
-        /**
-         * Generates a stable relation name for an origin type and field pair.
-         */
-        relationNameFor: (fromTypeName, fromTypeFieldName) =>
-          `${fromTypeName}.${fromTypeFieldName}`,
       },
     },
   ),

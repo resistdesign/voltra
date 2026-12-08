@@ -93,8 +93,16 @@ export class S3IndexRecordStore {
     collection: string,
     item: T,
     expectedVersion: number | undefined,
+    expectedAttributes?: Partial<T>,
   ): Promise<boolean> {
     const current = await this.get<T>(collection, item);
+    if (
+      expectedAttributes &&
+      Object.entries(expectedAttributes).some(
+        ([key, value]) => current?.item[key] !== value,
+      )
+    )
+      return false;
 
     if (expectedVersion === undefined) {
       if (current) {

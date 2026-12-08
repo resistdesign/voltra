@@ -279,7 +279,7 @@ const INDEX_SCHEMA_CANDIDATE_ID = "health:index-schema:candidate";
  * Voltra release changes the backend cursor contract so persisted checkpoints
  * restart enumeration instead of replaying an incompatible token.
  */
-const INDEX_AUDIT_CURSOR_VERSION = 3;
+const INDEX_AUDIT_CURSOR_VERSION = 4;
 const DEFAULT_RECORD_RETENTION_MS = 7 * 24 * 60 * 60 * 1000;
 
 const identityKey = (typeName: string, docId: DocId): string =>

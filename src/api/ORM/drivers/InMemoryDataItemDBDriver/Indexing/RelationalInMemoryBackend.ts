@@ -1,3 +1,4 @@
+import { relationalPartitionRelation } from "../../../../Indexing/rel/relationIdentity";
 /** Memory persistence for the same versioned relationship contract as cloud drivers. */
 import { OrderedKeyMap } from "../../common/OrderedKeyMap";
 import {
@@ -20,7 +21,11 @@ export class InMemoryRelationalIndexStorage<
     OrderedKeyMap<string, RelationalStorageRecord<T>>
   >();
   private partition(key: Omit<RelationalStorageKey, "otherId">) {
-    return JSON.stringify([key.entityId, key.relation, key.direction]);
+    return JSON.stringify([
+      key.entityId,
+      relationalPartitionRelation(key.direction, key.relation),
+      key.direction,
+    ]);
   }
   get(key: RelationalStorageKey) {
     return structuredClone(this.records.get(keyOf(key)));
@@ -34,8 +39,14 @@ export class InMemoryRelationalIndexStorage<
   compareExchange(
     record: RelationalStorageRecord<T>,
     expectedVersion?: number,
+    expectedAuthorityVersion?: number,
   ) {
-    if (this.records.get(keyOf(record))?.version !== expectedVersion)
+    if (
+      this.records.get(keyOf(record))?.version !== expectedVersion ||
+      (expectedAuthorityVersion !== undefined &&
+        this.records.get(keyOf(record))?.authorityVersion !==
+          expectedAuthorityVersion)
+    )
       return false;
     const stored = structuredClone(record);
     this.records.set(keyOf(record), stored);

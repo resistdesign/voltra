@@ -1,3 +1,4 @@
+import { relationalPartitionRelation } from "../../../../Indexing/rel/relationIdentity";
 /**
  * @packageDocumentation
  *
@@ -92,13 +93,13 @@ export type RelationsDdbConfig = {
 export function encodeRelationEdgePartitionKey(
   entityId: string,
   relation: string,
-  direction: Direction | "state",
+  direction: Direction | "state" | "locator",
 ): string {
   return buildIndexScalarKey(
     INDEX_ITEM_KINDS.relationshipEdge,
     "entity",
     entityId,
-    relation,
+    relationalPartitionRelation(direction, relation),
     direction,
   );
 }
@@ -114,7 +115,7 @@ export function encodeRelationEdgePartitionKey(
 export function buildRelationEdgeDdbKey(
   entityId: string,
   relation: string,
-  direction: Direction | "state",
+  direction: Direction | "state" | "locator",
   otherId: string,
 ): RelationEdgesDdbKey {
   return assertDynamoIndexTableKey({
@@ -135,7 +136,7 @@ export function buildRelationEdgeDdbKey(
 export function buildRelationEdgeDdbItem<TMetadata extends EdgeMetadata>(
   entityId: string,
   relation: string,
-  direction: Direction | "state",
+  direction: Direction | "state" | "locator",
   otherId: string,
   metadata?: TMetadata,
 ): RelationEdgesDdbItem<TMetadata> {
@@ -195,7 +196,11 @@ export const createRelationEdgesDdbDependencies = <
           ConsistentRead: true,
         })
       ).Item as RelationalStorageRecord<T> | undefined,
-    compareExchange: async (record, expectedVersion) => {
+    compareExchange: async (
+      record,
+      expectedVersion,
+      expectedAuthorityVersion,
+    ) => {
       const result = await client.putItem({
         TableName: table,
         Item: {
@@ -206,13 +211,23 @@ export const createRelationEdgesDdbDependencies = <
         ConditionExpression:
           expectedVersion === undefined
             ? "attribute_not_exists(#version)"
-            : "#version = :expectedVersion",
-        ExpressionAttributeNames: { "#version": "version" },
+            : expectedAuthorityVersion === undefined
+              ? "#version = :expectedVersion"
+              : "#version = :expectedVersion AND #authorityVersion = :expectedAuthorityVersion",
+        ExpressionAttributeNames: {
+          "#version": "version",
+          ...(expectedAuthorityVersion === undefined
+            ? {}
+            : { "#authorityVersion": "authorityVersion" }),
+        },
         ...(expectedVersion === undefined
           ? {}
           : {
               ExpressionAttributeValues: {
                 ":expectedVersion": expectedVersion,
+                ...(expectedAuthorityVersion === undefined
+                  ? {}
+                  : { ":expectedAuthorityVersion": expectedAuthorityVersion }),
               },
             }),
       });

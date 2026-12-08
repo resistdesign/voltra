@@ -39,3 +39,5 @@ export * from "./Handler/Config";
 export * from "./rel/entityIdentity";
 
 export * from "./rel/candidateSource";
+
+export * from "./rel/relationIdentity";

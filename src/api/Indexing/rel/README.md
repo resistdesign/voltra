@@ -13,29 +13,46 @@ A relationship is identified by its declared origin type/field, typed origin
 identity and typed target identity. `encodeRelationEntityId(typeName, id)` keeps
 string and numeric IDs distinct and escapes the type namespace. The ORM uses this
 mandatory codec; the former custom entity encoder/decoder configuration is
-removed. Relation names still come from `relationNameFor`. Two fields of the same
-origin type cannot share a relation name. A relation has one declared cardinality;
-changing it requires schema reconciliation, not mixing mutation modes.
+removed. `canonicalRelationName(fullOriginTypeName, fieldPath)` is the shared
+storage-neutral definition identity: ordinary names are `Contact.manager`;
+components escape separators, punctuation and Unicode without collisions. TypeInfo
+alone defines target type and cardinality. There is no application naming override.
+Every source verifies its exact definition, direction, anchor and typed member
+before decoding or admitting a candidate.
 
-The old two directional rows could not distinguish an incomplete create from an
-incomplete delete. Neither surviving row was independent proof of intent. Native
-backends now store an authoritative versioned state slot in the **existing edge
-record family**, alongside the outgoing/incoming mirrors:
+The existing unified relationship record family contains four logical records per
+active edge, with a shared state slot for single-valued replacements:
 
-- Multiple values: one state slot per typed origin/relation/target.
-- Single value: one state slot per typed origin/relation, containing its target.
-- A conditional state update serializes intent. Each mirror names that exact state
-  version. A reader rejects mismatched, inactive or malformed mirrors.
-- Create/replacement commits state before repairing mirrors. A failure is surfaced;
-  retry or Health can finish mirror materialization from committed intent.
-- Delete tombstones state before mirror cleanup. A delayed mirror write cannot
-  restore membership. Repeating a mutation is safe; a conflicting CAS fails with
-  `RELATIONSHIP_CONCURRENT_MUTATION` and must be retried from current state.
-- Repair uses fresh state and observed-version CAS on each changed record. A stale
-  repair cannot overwrite a newer mirror or revive deleted authority. Partial
-  repairs can be retried. There is no cross-store snapshot/transaction promise.
+| Record | Native lookup | Contents |
+| --- | --- | --- |
+| State authority | Typed origin, across all definitions | Canonical definition + slot; committed intent revision, current target and optional bounded publication reservation |
+| Reverse authority locator | Typed target, across all definitions | Typed origin + exact authority slot + referenced intent revision |
+| Outgoing query mirror | Typed origin + canonical definition | Typed target + committed intent revision |
+| Incoming query mirror | Typed target + canonical definition | Typed origin + committed intent revision |
 
-State and mirror tombstones retain versions to prevent ABA. They are durable
+Multiple-valued fields use one state slot per complete edge; single fields use one slot
+per origin/definition. State is directly origin-seekable; no redundant outbound
+locator is needed. Locators identify state, never establish intent.
+
+Create/replacement first CAS-reserves state, preserving any committed target. It
+then CAS-refreshes the destination locator, even if identical, **before** committing
+active intent with the exact reservation version. Finally it repairs query mirrors.
+A failed reservation/locator write cannot publish new active intent. A failed
+post-commit mirror write leaves discoverable authority. Retrying the same intent
+resumes its reservation or repairs derived records without duplicating edges.
+Pending publication stays visible to Health; neither a locator nor a mirror may
+activate it. A replacement superseding a reservation fences the delayed writer.
+
+Delete tombstones authority before derived cleanup. Derived writes/reclamation
+use the exact observed local version and referenced intent revision; locator-first
+observation, strong state reads and mandatory publisher refresh prevent an older
+reclaimer from removing a newly needed locator. An old-target single locator can
+only resolve the current slot; it cannot invalidate its replacement. Failed
+post-create endpoint checks compensate only their exact committed snapshot.
+Conflicting CAS fails with `RELATIONSHIP_CONCURRENT_MUTATION`; retry from current
+state. There is no cross-store snapshot/transaction promise.
+
+State, locator and mirror tombstones retain versions to prevent ABA. They are durable
 relationship lifecycle records, not query sessions. Do not purge them during
 normal concurrent operation; compaction requires a separately controlled clean
 rebuild. Physical tombstones and stale rows consume traversal/audit budgets.
@@ -99,27 +116,61 @@ TypeInfo name and cardinality are stored as genuine relationship metadata, so
 retyping a field cannot cross-match another type with the same raw ID. Public
 results omit those storage metadata fields.
 
-This path also uses the shared set planner. `listItemsByIdentity` must implement
-native strict identity seek; scans/offsets are not a replacement. The supplied
-memory relationship driver supports this. Custom canonical collections without
-that capability fail explicitly (`RELATIONSHIP_IDENTITY_SEEK_UNSUPPORTED`). Use
-one of the native indexed relational backends for standard cloud adjacency.
-Canonical destructive cleanup additionally requires `deleteItemIfUnchanged`, an
-atomic exact-snapshot guard. The memory driver implements it. Health reports
-unsupported custom-driver capabilities rather than issuing an unsafe delete.
+The zero-argument `getRelationshipDriver()` returns one unified canonical
+relationship collection across all definitions. This path uses the shared set
+planner; `listItemsByIdentity` must implement native strict identity seeking for
+listing and Health. Normal deletion instead uses `listIncidentRelationships` on
+the typed endpoint, strong canonical hydration and `deleteItemIfUnchanged` for
+atomic exact-snapshot cleanup. `inspectRelationshipEndpointIndex` permits bounded
+Health verification/repair from unchanged canonical authority. The supplied memory
+driver updates native ordered origin/target maps synchronously with canonical
+mutation, deduplicating self edges. It never scans unrelated relationships during
+endpoint cleanup. Custom drivers missing required capabilities fail explicitly;
+normal deletion checks cleanup support before deleting the canonical item.
+Unsupported audit capabilities remain visible in Health. Standard cloud adjacency
+uses the native indexed relational backends.
 
-Normal ORM create checks both endpoints. Reads exclude missing/invalid endpoints
-and enforce static TypeInfo restrictions. Endpoint deletion cleans outgoing and
-incoming native relationships, and snapshot-guarded canonical relationships, in
-bounded pages. If the explicit cleanup budget is exhausted, the operation fails;
-Health continues to find invalid residual authority. The existing application
-cleanup hook remains available. External canonical deletions are found by Health.
+## Endpoint deletion and identity reuse
+
+ORM deletion seeks origin state and destination locators directly in bounded
+pages, even after definitions are removed or either query mirror is damaged.
+It strongly resolves exact current slots, invalidates matching committed intent
+and cancels matching reservations. Typed identities prevent collateral cleanup
+of another type with the same raw ID. Memory uses ordered native maps; DynamoDB
+uses bounded strong base-table queries, never the maintenance GSI; S3 uses exact
+endpoint prefixes and StartAfter. Physical IO remains under `drivers/`.
+
+Existing `sourcePageSize`, `maxBackendPages` and `maxCandidates` bound cleanup;
+physical rows/tombstones consume the budget. Exhaustion or failed cleanup throws
+instead of claiming success. Retry the deletion before reusing the identity:
+missing canonical data is accepted on retry, relationship cleanup still runs and
+residual item indexes are removed. The boolean result describes whether this
+attempt deleted canonical data, so a completed retry may return false. The
+application cleanup hook remains available after native cleanup.
+
+A **successful** ordinary delete supports sequential reuse of the same typed
+primary ID without inheriting old edges. A failed delete is incomplete; finish its
+retry first. Applications must serialize overlapping create/delete/recreate of
+the same identity across independent stores. Endpoint pre/post checks and exact
+compensation limit ordinary races, but do not provide an atomic concurrent
+incarnation transaction. No application-visible generation or never-reuse rule
+is imposed.
+
+Health recovers exceptional missing/corrupt discovery evidence. Out-of-band loss
+of a destination locator can make normal target cleanup incomplete until Health
+repairs it from surviving authority; recover such damage before relying on
+cleanup/reuse. Total independent evidence loss cannot be solved by adding more
+repair indexes. Ordinary deletion requires no global Health pass.
 
 ## Alpha cutover and limitations
 
 No new table, bucket, GSI, IAM capability, application property or query-specific
 configuration is required. Existing unified-index provisioning is sufficient.
-The relationship record/cursor/identity contract is intentionally breaking:
+The endpoint-wide state/locator layout, canonical `r2` collection keys and Health
+maintenance cursor version 4 are an intentional alpha cutover. Existing public
+emitted-only v3 relationship positions remain scope-bound. No legacy alias/key
+fallback is provided:
+
 
 1. Stop old writers before adopting the new graph contract.
 2. Recreate relationships through the ORM/new native writer from independently

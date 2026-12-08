@@ -185,6 +185,7 @@ export class TypeInfoORMService implements TypeInfoORMAPI {
           entry,
           options.repair === true,
           options.allowSchemaRepair,
+          options.previousDescriptors,
         )
       : inspectRelationshipRecord(
           this.service,

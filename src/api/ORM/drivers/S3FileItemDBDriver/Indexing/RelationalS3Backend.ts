@@ -1,3 +1,4 @@
+import { relationalPartitionRelation } from "../../../../Indexing/rel/relationIdentity";
 /** S3 conditional object IO for generic versioned relationship authority and mirrors. */
 import {
   INDEX_ITEM_KINDS,
@@ -19,7 +20,7 @@ const physicalKey = (key: RelationalStorageKey) => ({
     INDEX_ITEM_KINDS.relationshipEdge,
     "entity",
     key.entityId,
-    key.relation,
+    relationalPartitionRelation(key.direction, key.relation),
     key.direction,
   ),
   sk: buildIndexDocumentSortKey(key.otherId),
@@ -37,7 +38,11 @@ export const createRelationalS3Storage = <T = Record<string, unknown>>(
   return {
     get: async (key) =>
       (await records.get<RecordItem<T>>(collection, physicalKey(key)))?.item,
-    compareExchange: async (record, expectedVersion) =>
+    compareExchange: async (
+      record,
+      expectedVersion,
+      expectedAuthorityVersion,
+    ) =>
       records.putIfVersion(
         collection,
         {
@@ -46,6 +51,9 @@ export const createRelationalS3Storage = <T = Record<string, unknown>>(
           kind: INDEX_ITEM_KINDS.relationshipEdge,
         },
         expectedVersion,
+        expectedAuthorityVersion === undefined
+          ? undefined
+          : { authorityVersion: expectedAuthorityVersion },
       ),
     query: async (query) => {
       const page = await records.listPartition<RecordItem<T>>(

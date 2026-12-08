@@ -124,12 +124,12 @@ export const runRelationalIntegrity = async () => {
       get: storage.get.bind(storage),
       query: storage.query.bind(storage),
       list: storage.list.bind(storage),
-      compareExchange: async (row, version) => {
+      compareExchange: async (row, version, authorityVersion) => {
         if (fail && row.direction === "in") {
           fail = false;
           throw new Error("injected");
         }
-        return storage.compareExchange(row, version);
+        return storage.compareExchange(row, version, authorityVersion);
       },
     });
     try {
@@ -294,12 +294,12 @@ export const runRelationalInterleavings = async () => {
       get: storage.get.bind(storage),
       list: storage.list.bind(storage),
       query: storage.query.bind(storage),
-      compareExchange: async (record, version) => {
+      compareExchange: async (record, version, authorityVersion) => {
         if (!interrupted && record.direction === "in" && record.active) {
           interrupted = true;
           await backend.removeEdge(key);
         }
-        return storage.compareExchange(record, version);
+        return storage.compareExchange(record, version, authorityVersion);
       },
     });
     const repaired = await race.repairRecord(state);
@@ -320,7 +320,7 @@ export const runRelationalInterleavings = async () => {
       get: storage.get.bind(storage),
       list: storage.list.bind(storage),
       query: storage.query.bind(storage),
-      compareExchange: async (record, version) => {
+      compareExchange: async (record, version, authorityVersion) => {
         if (!replaced && record.direction === "in" && record.active) {
           replaced = true;
           await backend.putEdge(
@@ -328,7 +328,7 @@ export const runRelationalInterleavings = async () => {
             { single: true },
           );
         }
-        return storage.compareExchange(record, version);
+        return storage.compareExchange(record, version, authorityVersion);
       },
     });
     const staleRepaired = await replacementRace.repairRecord(observation);

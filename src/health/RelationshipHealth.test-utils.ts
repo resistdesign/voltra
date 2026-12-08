@@ -1,3 +1,4 @@
+import { canonicalRelationName } from "../api/Indexing/rel/relationIdentity";
 import { ItemRelationshipInfoIdentifyingKeys } from "../common/ItemRelationshipInfoTypes";
 import { TypeInfoORMService } from "../api/ORM/TypeInfoORMService";
 import { getTypeInfoORMIndexingConfigFromTypeInfoMap } from "../api/ORM/getTypeInfoORMIndexingConfigFromTypeInfoMap";
@@ -69,8 +70,6 @@ const build = (storage: RelationalIndexStorage | undefined) => {
         ? {
             relations: {
               backend,
-              relationNameFor: (type: string, field: string) =>
-                JSON.stringify([type, field]),
             },
           }
         : {}),
@@ -134,7 +133,7 @@ export const runRelationshipHealth = async () => {
     const key = {
       from: encodeRelationEntityId("Source", "s"),
       to: encodeRelationEntityId("Target", "t"),
-      relation: JSON.stringify(["Source", "targets"]),
+      relation: canonicalRelationName("Source", "targets"),
     };
     const state = (await storage.get(relationAuthorityKey(key, false)))!;
     const incoming = (await storage.get({
@@ -281,7 +280,7 @@ export const runRelationshipSchemaAndAmbiguity = async () => {
   const key = {
     from: encodeRelationEntityId("Source", "s"),
     to: encodeRelationEntityId("Target", "t"),
-    relation: JSON.stringify(["Source", "targets"]),
+    relation: canonicalRelationName("Source", "targets"),
   };
   delete h.map.Source.fields!.targets;
   let schemaRepaired = false;
@@ -295,7 +294,7 @@ export const runRelationshipSchemaAndAmbiguity = async () => {
   // A current valid schema with surviving mirror but no independent authority stays ambiguous.
   const orphan = {
     entityId: key.from,
-    relation: JSON.stringify(["Source", "one"]),
+    relation: canonicalRelationName("Source", "one"),
     direction: "out" as const,
     otherId: key.to,
     from: key.from,
@@ -623,7 +622,7 @@ export const runRelationshipMutationEvidence = async () => {
   const key = {
     from: encodeRelationEntityId("Source", "s"),
     to: encodeRelationEntityId("Target", "t"),
-    relation: JSON.stringify(["Source", "targets"]),
+    relation: canonicalRelationName("Source", "targets"),
   };
   const record = (await h.backend!.storage.get(
     relationAuthorityKey(key, false),
@@ -649,17 +648,15 @@ export const runRelationshipMutationEvidence = async () => {
   const snapshot = (await canonical.canonical.readItem(
     "wrong-slot",
   )) as import("../common/ItemRelationshipInfoTypes").ItemRelationshipInfo;
-  const identity = await canonical
-    .orm()
-    .inspectRelationshipIndexRecord(
-      {
-        kind: "canonical",
-        fromTypeName: "Source",
-        fieldName: "targets",
-        item: snapshot,
-      },
-      { repair: true, allowSchemaRepair: true },
-    );
+  const identity = await canonical.orm().inspectRelationshipIndexRecord(
+    {
+      kind: "canonical",
+      fromTypeName: "Source",
+      fieldName: "targets",
+      item: snapshot,
+    },
+    { repair: true, allowSchemaRepair: true },
+  );
   const identityDriftReported =
     identity.issues.includes("ambiguousCanonicalIdentity") &&
     !identity.repaired;

@@ -1,3 +1,4 @@
+import { canonicalRelationName } from "../../Indexing/rel/relationIdentity";
 /** Canonical relationship collection identities preserve typed member order within a scoped origin. */
 import type { ItemRelationshipOriginItemInfo } from "../../../common/ItemRelationshipInfoTypes";
 import { encodeIndexScalarIdentity } from "../../Indexing/IndexTable";
@@ -7,7 +8,7 @@ export const canonicalRelationshipPrefix = (
   targetType: string,
   multiple: boolean,
 ): string =>
-  `r1#${encodeURIComponent(origin.fromTypeName)}#${encodeURIComponent(origin.fromTypeFieldName)}#${encodeIndexScalarIdentity(origin.fromTypePrimaryFieldValue)}#${encodeURIComponent(targetType)}#${multiple ? "many" : "one"}#`;
+  `r2#${encodeURIComponent(canonicalRelationName(origin.fromTypeName, origin.fromTypeFieldName))}#${encodeIndexScalarIdentity(origin.fromTypePrimaryFieldValue)}#${encodeURIComponent(targetType)}#${multiple ? "many" : "one"}#`;
 /** One origin slot for singles or one typed target for each multiple edge. */
 export const canonicalRelationshipKey = (
   origin: ItemRelationshipOriginItemInfo,

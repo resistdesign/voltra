@@ -1,3 +1,4 @@
+import { canonicalRelationName } from "../../Indexing/rel/relationIdentity";
 /** Public relationship pages use the existing set planner and emitted-only v3 positions. */
 import type { ListRelationshipsConfig } from "../../../common/SearchTypes";
 import type { ItemRelationshipInfo } from "../../../common/ItemRelationshipInfoTypes";
@@ -52,10 +53,7 @@ export const listRelationshipSet = async (
             origin.fromTypeName,
             origin.fromTypePrimaryFieldValue,
           ),
-          relations.relationNameFor(
-            origin.fromTypeName,
-            origin.fromTypeFieldName,
-          ),
+          canonicalRelationName(origin.fromTypeName, origin.fromTypeFieldName),
           encodeRelationEntityId(targetType, id),
         ])
       : canonicalRelationshipKey(origin, targetType, multiple, id),

@@ -70,6 +70,12 @@ export const relationalCandidateSource = (config: {
       budget.examine(examined);
       const candidates = [];
       for (const edge of page.edges) {
+        if (
+          edge.key.relation !== config.relation ||
+          (config.direction === "out" ? edge.key.from : edge.key.to) !==
+            config.entityId
+        )
+          continue;
         budget.read(2);
         if (await config.verify(edge.key))
           candidates.push({

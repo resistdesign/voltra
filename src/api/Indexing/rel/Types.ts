@@ -110,7 +110,20 @@ export type RelationalBackend<TMetadata = Record<string, unknown>> = {
   putEdge(
     edge: Edge<TMetadata>,
     options?: { single?: boolean },
-  ): Promise<void> | void;
+  ):
+    | Promise<RelationalStorageRecord<TMetadata>>
+    | RelationalStorageRecord<TMetadata>;
+  /** Cancel exactly an observed pending publication, retaining any committed intent. */
+  cancelPending?(record: RelationalStorageRecord<TMetadata>): Promise<boolean>;
+  /** Endpoint-wide discovery and guarded invalidation, independent of definitions/query mirrors. */
+  cleanupEndpointPage?(
+    entityId: string,
+    options: { limit: number; cursor?: string },
+  ): Promise<{
+    cursor?: string;
+    evaluatedCount: number;
+    invalidatedCount: number;
+  }>;
   /** Strong exact authority membership. */
   hasEdge(
     key: EdgeKey,

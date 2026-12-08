@@ -175,7 +175,23 @@ export type SupportedDataItemDBDriverEntry = {
 export type ItemRelationshipDBDriver = DataItemDBDriver<
   ItemRelationshipInfo,
   ItemRelationshipInfoIdentifyingKeys.id
->;
+> & {
+  /** Native incident-authority index over one unified canonical relationship collection. */
+  listIncidentRelationships?(
+    endpoint: { typeName: string; id: string | number },
+    options: { limit: number; after?: string },
+  ): Promise<{
+    items: ItemRelationshipInfo[];
+    hasMore: boolean;
+    lastId?: string;
+    evaluatedCount: number;
+  }>;
+  /** Atomically inspect/repair endpoint index entries from an exactly observed canonical snapshot. */
+  inspectRelationshipEndpointIndex?(
+    item: ItemRelationshipInfo,
+    repair?: boolean,
+  ): Promise<{ issues: string[]; repaired: boolean }>;
+};
 
 /**
  * The location information for a file.

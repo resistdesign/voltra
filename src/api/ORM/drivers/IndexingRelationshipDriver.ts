@@ -1,3 +1,4 @@
+import { canonicalRelationName } from "../../Indexing/rel/relationIdentity";
 import {
   encodeRelationEntityId,
   decodeRelationEntityId,
@@ -36,10 +37,6 @@ export type IndexingRelationshipDriverConfig = {
    * Relational backend used for edge operations.
    */
   backend: RelationalBackend;
-  /**
-   * Resolver for relation name from type/field.
-   */
-  relationNameFor: (fromTypeName: string, fromTypeFieldName: string) => string;
 };
 
 const buildRelationshipId = (edgeKey: EdgeKey): string =>
@@ -62,10 +59,7 @@ export class IndexingRelationshipDriver {
       fromTypePrimaryFieldValue,
       toTypePrimaryFieldValue,
     } = relationship;
-    const relation = this.config.relationNameFor(
-      fromTypeName,
-      fromTypeFieldName,
-    );
+    const relation = canonicalRelationName(fromTypeName, fromTypeFieldName);
 
     return {
       from: encodeRelationEntityId(fromTypeName, fromTypePrimaryFieldValue),
@@ -114,13 +108,13 @@ export class IndexingRelationshipDriver {
      */
     toTypeName: string,
     /**
-     * When true, remove existing outgoing edges before inserting.
+     * When true, publish through the one authoritative origin/field slot.
      */
     ensureSingle: boolean,
-  ): Promise<void> {
+  ) {
     const edgeKey = this.buildEdgeKey(relationship, toTypeName);
 
-    await this.config.backend.putEdge(
+    return this.config.backend.putEdge(
       { key: edgeKey },
       { single: ensureSingle },
     );
@@ -162,10 +156,7 @@ export class IndexingRelationshipDriver {
     const { relationshipItemOrigin, itemsPerPage, cursor } = config;
     const { fromTypeName, fromTypeFieldName, fromTypePrimaryFieldValue } =
       relationshipItemOrigin;
-    const relation = this.config.relationNameFor(
-      fromTypeName,
-      fromTypeFieldName,
-    );
+    const relation = canonicalRelationName(fromTypeName, fromTypeFieldName);
     const fromId = encodeRelationEntityId(
       fromTypeName,
       fromTypePrimaryFieldValue,

@@ -168,71 +168,38 @@ export const listCanonicalRelationshipSnapshots = async (
   },
 ) => {
   if (!service.config.getRelationshipDriver) return undefined;
-  const definitions = [
-    ...new Map(
-      [
-        ...(options.previousDescriptors ?? []).flatMap((d) =>
-          (d.relationshipFields ?? []).map((field) => ({
-            fromTypeName: d.typeName,
-            ...field,
-          })),
-        ),
-        ...relationshipDescriptors(service),
-      ].map((d) => [JSON.stringify([d.fromTypeName, d.fieldName]), d]),
-    ).values(),
-  ].sort((a, b) =>
-    JSON.stringify([a.fromTypeName, a.fieldName]).localeCompare(
-      JSON.stringify([b.fromTypeName, b.fieldName]),
-    ),
-  );
-  const position = options.cursor
-    ? (JSON.parse(options.cursor) as { definition: string; after?: string })
-    : undefined;
-  const index = position
-    ? definitions.findIndex(
-        (d) =>
-          JSON.stringify([d.fromTypeName, d.fieldName]) === position.definition,
-      )
-    : 0;
-  if (index < 0) throw new Error("RELATIONSHIP_SCHEMA_CURSOR_CHANGED");
-  const definition = definitions[index];
-  if (!definition) return { records: [] as CanonicalRelationshipSnapshot[] };
-  const driver = getRelationshipDriverInternal(
-    service,
-    definition.fromTypeName,
-    definition.fieldName,
-  );
-  if (!driver.listItemsByIdentity)
+  const driver = getRelationshipDriverInternal(service, "", "");
+  if (
+    !driver.listItemsByIdentity ||
+    !driver.listIncidentRelationships ||
+    !driver.inspectRelationshipEndpointIndex ||
+    !driver.readItemStronglyConsistent ||
+    !driver.deleteItemIfUnchanged
+  )
     return {
       records: [] as CanonicalRelationshipSnapshot[],
       unsupported: true,
     };
+  const position = options.cursor
+    ? (JSON.parse(options.cursor) as { after: string })
+    : undefined;
   const page = await driver.listItemsByIdentity({
     limit: options.limit,
     after: position?.after,
   });
-  const records = page.items
-    .filter(
-      (item): item is ItemRelationshipInfo =>
-        item.fromTypeName === definition.fromTypeName &&
-        item.fromTypeFieldName === definition.fieldName,
-    )
-    .map((item) => ({
-      kind: "canonical" as const,
-      fromTypeName: definition.fromTypeName,
-      fieldName: definition.fieldName,
-      item,
-    }));
-  const next = page.hasMore ? definition : definitions[index + 1];
+  const records = page.items.map((item) => ({
+    kind: "canonical" as const,
+    fromTypeName: item.fromTypeName ?? "",
+    fieldName: item.fromTypeFieldName ?? "",
+    item: item as ItemRelationshipInfo,
+  }));
+  const last = page.items.at(-1)?.id;
+  if (page.hasMore && (typeof last !== "string" || last === position?.after))
+    throw new Error("RELATIONSHIP_NON_ADVANCING_SOURCE");
   return {
     records,
     evaluatedCount: page.items.length,
-    cursor: next
-      ? JSON.stringify({
-          definition: JSON.stringify([next.fromTypeName, next.fieldName]),
-          ...(page.hasMore ? { after: page.items.at(-1)?.id } : {}),
-        })
-      : undefined,
+    cursor: page.hasMore ? JSON.stringify({ after: last }) : undefined,
   };
 };
 
@@ -242,6 +209,7 @@ export const inspectCanonicalRelationship = async (
   snapshot: CanonicalRelationshipSnapshot,
   repair: boolean,
   allowSchemaRepair = false,
+  previousDescriptors: TypeInfoORMIndexMaintenanceTypeDescriptor[] = [],
 ) => {
   const driver = getRelationshipDriverInternal(
     service,
@@ -294,6 +262,22 @@ export const inspectCanonicalRelationship = async (
       strong: false,
       repaired: false,
     };
+  const currentOwner = relationshipDescriptors(service).some(
+    (d) =>
+      d.fromTypeName === current.fromTypeName &&
+      d.fieldName === current.fromTypeFieldName,
+  );
+  const previousOwners = previousDescriptors.flatMap((d) =>
+    (d.relationshipFields ?? []).filter(
+      (field) =>
+        d.typeName === current.fromTypeName &&
+        field.fieldName === current.fromTypeFieldName &&
+        field.toTypeName === stored.toTypeName &&
+        field.single === !stored.multiple,
+    ),
+  );
+  if (!currentOwner && previousOwners.length !== 1)
+    return { issues: ["unscopedRelationship"], strong: false, repaired: false };
   const evidence = async () => {
     const descriptor = relationshipDescriptors(service).find(
       (d) =>
@@ -328,11 +312,29 @@ export const inspectCanonicalRelationship = async (
     return { schemaInvalid, strong, issues };
   };
   const initial = await evidence();
+  const discovery = driver.inspectRelationshipEndpointIndex
+    ? await driver.inspectRelationshipEndpointIndex(snapshot.item, false)
+    : { issues: ["endpointIndexInspectionUnsupported"], repaired: false };
   let repaired = false;
+  if (
+    !initial.issues.length &&
+    discovery.issues.length &&
+    repair &&
+    initial.strong &&
+    driver.inspectRelationshipEndpointIndex
+  )
+    repaired = (
+      await driver.inspectRelationshipEndpointIndex(snapshot.item, true)
+    ).repaired;
+  initial.issues.push(...discovery.issues);
   if (
     repair &&
     initial.strong &&
-    initial.issues.length &&
+    initial.issues.some(
+      (issue) =>
+        issue !== "canonicalEndpointIndexMissing" &&
+        issue !== "endpointIndexInspectionUnsupported",
+    ) &&
     (!initial.schemaInvalid || allowSchemaRepair) &&
     driver.deleteItemIfUnchanged
   ) {

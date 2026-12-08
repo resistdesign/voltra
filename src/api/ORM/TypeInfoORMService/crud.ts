@@ -13,7 +13,10 @@ import { DATA_ITEM_DB_DRIVER_ERRORS } from "../drivers/common";
 import type { ORMServiceContext } from "./ServiceContext";
 import { getDriverInternal } from "./driverUtils";
 import { getCleanItem, getCleanSelectedFields } from "./itemUtils";
-import { cleanupRelationships } from "./relationships";
+import {
+  cleanupRelationships,
+  ensureRelationshipCleanupSupported,
+} from "./relationships";
 import { getTypeInfo } from "./typeInfoUtils";
 import {
   validate,
@@ -112,15 +115,36 @@ export const deleteItem = async (
   primaryFieldValue: any,
 ): Promise<boolean> => {
   validateDeleteOperation(service, typeName, primaryFieldValue);
+  ensureRelationshipCleanupSupported(service, typeName);
   const driver = getDriverInternal(service, typeName);
-  const previous = service.config.indexing
-    ? await driver.readItem(primaryFieldValue)
-    : undefined;
-  const result = await driver.deleteItem(primaryFieldValue);
+  let previous: Partial<TypeInfoDataItem> | undefined;
+  if (service.config.indexing) {
+    try {
+      previous = await driver.readItem(primaryFieldValue);
+    } catch (error: any) {
+      if (error?.message !== DATA_ITEM_DB_DRIVER_ERRORS.ITEM_NOT_FOUND)
+        throw error;
+    }
+  }
+  let result = false;
+  try {
+    result = await driver.deleteItem(primaryFieldValue);
+  } catch (error: any) {
+    if (error?.message !== DATA_ITEM_DB_DRIVER_ERRORS.ITEM_NOT_FOUND)
+      throw error;
+  }
+  // Missing canonical data on a retry must not skip residual relationship/index cleanup.
   await cleanupRelationships(service, {
     fromTypeName: typeName,
     fromTypePrimaryFieldValue: primaryFieldValue,
   });
-  if (previous) await service.api.removeItemIndexes(typeName, previous);
+  if (service.config.indexing)
+    await service.api.removeItemIndexes(
+      typeName,
+      previous ?? {
+        [String(getTypeInfo(service, typeName).primaryField)]:
+          primaryFieldValue,
+      },
+    );
   return result;
 };

@@ -1,10 +1,7 @@
 import { DATA_ITEM_DB_DRIVER_ERRORS } from "../drivers/common";
 import { listRelationshipSet } from "./relationshipQueries";
 import { canonicalRelationshipKey } from "./relationshipIdentity";
-import {
-  verifyRelationshipEndpoint,
-  relationshipDescriptors,
-} from "./relationshipMaintenance";
+import { verifyRelationshipEndpoint } from "./relationshipMaintenance";
 import { encodeRelationEntityId } from "../../Indexing/rel/entityIdentity";
 import { validateRelationshipOperation } from "./validation";
 /** Internal relationships for TypeInfoORMService. */
@@ -56,6 +53,26 @@ export const cleanRelationshipItem = (
   return cleanedItem as BaseItemRelationshipInfo;
 };
 
+/** Fail before canonical deletion when native endpoint discovery/guarded cleanup is unavailable. */
+export const ensureRelationshipCleanupSupported = (
+  service: ORMServiceContext,
+  typeName: string,
+): void => {
+  const relations = service.config.indexing?.relations;
+  if (relations) {
+    if (!relations.backend.cleanupEndpointPage)
+      throw new Error("RELATIONSHIP_ENDPOINT_CLEANUP_UNSUPPORTED");
+  } else {
+    const driver = getRelationshipDriverInternal(service, typeName, "");
+    if (
+      !driver.listIncidentRelationships ||
+      !driver.deleteItemIfUnchanged ||
+      !driver.readItemStronglyConsistent
+    )
+      throw new Error("RELATIONSHIP_ENDPOINT_CLEANUP_UNSUPPORTED");
+  }
+};
+
 /**
  * @returns Promise resolved once cleanup is complete.
  */
@@ -67,88 +84,73 @@ export const cleanupRelationships = async (
   relationshipOriginatingItem: ItemRelationshipOriginatingItemInfo,
 ): Promise<void> => {
   const relations = service.config.indexing?.relations;
+  const { fromTypeName: typeName, fromTypePrimaryFieldValue: id } =
+    relationshipOriginatingItem;
+  const limits = service.config.indexing?.limits;
+  const maxPages = limits?.maxBackendPages ?? 256,
+    maxRows = limits?.maxCandidates ?? 10000;
+  const pageSize = Math.min(100, limits?.sourcePageSize ?? 32);
+  let pages = 0,
+    rows = 0,
+    cursor: string | undefined;
+  const limit = () => {
+    if (pages++ >= maxPages || rows >= maxRows)
+      throw new Error("RELATIONSHIP_CLEANUP_BUDGET_EXCEEDED");
+    return Math.min(pageSize, maxRows - rows);
+  };
   if (relations) {
-    const encode = encodeRelationEntityId;
-    const { fromTypeName: typeName, fromTypePrimaryFieldValue: id } =
-      relationshipOriginatingItem;
-    const entity = encode(typeName, id);
-    let pages = 0;
-    for (const definition of relationshipDescriptors(service)) {
-      for (const direction of ["out", "in"] as const) {
-        if (
-          (direction === "out"
-            ? definition.fromTypeName
-            : definition.toTypeName) !== typeName
-        )
-          continue;
-        let cursor: string | undefined;
-        do {
-          if (
-            ++pages > (service.config.indexing?.limits?.maxBackendPages ?? 256)
-          )
-            throw new Error("RELATIONSHIP_CLEANUP_BUDGET_EXCEEDED");
-          const page = await (direction === "out"
-            ? relations.backend.getOutgoing(entity, definition.relation!, {
-                limit: 100,
-                cursor,
-              })
-            : relations.backend.getIncoming(entity, definition.relation!, {
-                limit: 100,
-                cursor,
-              }));
-          for (const edge of page.edges)
-            await relations.backend.removeEdge(edge.key);
-          if (page.nextCursor && page.nextCursor === cursor)
-            throw new Error("RELATIONSHIP_NON_ADVANCING_SOURCE");
-          cursor = page.nextCursor;
-        } while (cursor);
-      }
-    }
-  }
-  if (!relations && service.config.getRelationshipDriver) {
-    const { fromTypeName: typeName, fromTypePrimaryFieldValue: id } =
-      relationshipOriginatingItem;
-    let pages = 0;
-    for (const definition of relationshipDescriptors(service)) {
-      if (
-        definition.fromTypeName !== typeName &&
-        definition.toTypeName !== typeName
-      )
-        continue;
-      const driver = getRelationshipDriverInternal(
-        service,
-        definition.fromTypeName,
-        definition.fieldName,
+    if (!relations.backend.cleanupEndpointPage)
+      throw new Error("RELATIONSHIP_ENDPOINT_CLEANUP_UNSUPPORTED");
+    do {
+      const start = cursor;
+      const page = await relations.backend.cleanupEndpointPage(
+        encodeRelationEntityId(typeName, id),
+        { limit: limit(), cursor },
       );
-      if (!driver.listItemsByIdentity || !driver.deleteItemIfUnchanged)
-        continue; // Health reports unsupported capabilities; never issue an unguarded delete.
-      let after: string | number | undefined;
-      let more = true;
-      while (more) {
-        if (++pages > (service.config.indexing?.limits?.maxBackendPages ?? 256))
-          throw new Error("RELATIONSHIP_CLEANUP_BUDGET_EXCEEDED");
-        const page = await driver.listItemsByIdentity({ limit: 100, after });
-        for (const item of page.items) {
-          const stored = item as typeof item & { toTypeName?: string };
-          if (
-            item.fromTypeName !== definition.fromTypeName ||
-            item.fromTypeFieldName !== definition.fieldName
-          )
-            continue;
-          if (
-            (item.fromTypeName === typeName &&
-              item.fromTypePrimaryFieldValue === id) ||
-            (stored.toTypeName === typeName &&
-              item.toTypePrimaryFieldValue === id)
-          )
-            await driver.deleteItemIfUnchanged(item.id!, item);
+      rows += page.evaluatedCount;
+      if (page.cursor && page.cursor === start)
+        throw new Error("RELATIONSHIP_NON_ADVANCING_SOURCE");
+      cursor = page.cursor;
+    } while (cursor);
+  } else if (service.config.getRelationshipDriver) {
+    const driver = getRelationshipDriverInternal(service, typeName, "");
+    if (
+      !driver.listIncidentRelationships ||
+      !driver.deleteItemIfUnchanged ||
+      !driver.readItemStronglyConsistent
+    )
+      throw new Error("RELATIONSHIP_ENDPOINT_CLEANUP_UNSUPPORTED");
+    let more = true;
+    while (more) {
+      const page = await driver.listIncidentRelationships(
+        { typeName, id },
+        { limit: limit(), after: cursor },
+      );
+      rows += page.evaluatedCount;
+      for (const reference of page.items) {
+        let current;
+        try {
+          current = await driver.readItemStronglyConsistent(reference.id);
+        } catch (error: any) {
+          if (error?.message !== DATA_ITEM_DB_DRIVER_ERRORS.ITEM_NOT_FOUND)
+            throw error;
+          continue;
         }
-        const last = page.items.at(-1)?.id;
-        if (page.hasMore && (last === undefined || last === after))
-          throw new Error("RELATIONSHIP_NON_ADVANCING_SOURCE");
-        after = last;
-        more = page.hasMore;
+        const stored = current as typeof current & { toTypeName?: string };
+        if (
+          (current.fromTypeName === typeName &&
+            current.fromTypePrimaryFieldValue === id) ||
+          (stored.toTypeName === typeName &&
+            current.toTypePrimaryFieldValue === id)
+        ) {
+          if (!(await driver.deleteItemIfUnchanged(reference.id, current)))
+            throw new Error("RELATIONSHIP_CONCURRENT_MUTATION");
+        }
       }
+      if (page.hasMore && (page.lastId === undefined || page.lastId === cursor))
+        throw new Error("RELATIONSHIP_NON_ADVANCING_SOURCE");
+      cursor = page.lastId;
+      more = page.hasMore;
     }
   }
   if (service.config.createRelationshipCleanupItem) {
@@ -204,26 +206,21 @@ export const createRelationship = async (
   await verifyEndpoints();
 
   if (service.config.indexing?.relations) {
-    const relation = service.config.indexing.relations.relationNameFor(
-      fromTypeName,
-      fromTypeFieldName,
-    );
-    if (
-      relationshipDescriptors(service).filter(
-        (d) => d.fromTypeName === fromTypeName && d.relation === relation,
-      ).length !== 1
-    )
-      throw new Error("RELATIONSHIP_IDENTITY_COLLISION");
     const driver = getIndexingRelationshipDriverInternal(service);
 
-    await driver.createRelationship(
+    const committed = await driver.createRelationship(
       cleanedItem,
       relatedTypeName,
       !relationshipIsMultiple,
     );
-    // A raced endpoint deletion is reported, not returned as a successful create.
-    // Health can remove residual invalid intent with canonical evidence and CAS.
-    await verifyEndpoints();
+    try {
+      await verifyEndpoints();
+    } catch (error) {
+      await service.config.indexing.relations.backend.invalidateRecord?.(
+        committed,
+      );
+      throw error;
+    }
     return true;
   }
   const driver = getRelationshipDriverInternal(
@@ -247,7 +244,13 @@ export const createRelationship = async (
     multiple: relationshipIsMultiple,
   };
   await driver.updateItem(id, stored);
-  await verifyEndpoints();
+  try {
+    await verifyEndpoints();
+  } catch (error) {
+    if (driver.deleteItemIfUnchanged)
+      await driver.deleteItemIfUnchanged(id, stored);
+    throw error;
+  }
 
   return true;
 };

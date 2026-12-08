@@ -372,7 +372,10 @@ by this implementation.
 
 ### Native relationship sets and Health
 
-Directional relationship membership now uses versioned authoritative intent and
+TypeInfo relationships use full canonical origin/field names and typed endpoints.
+Normal deletion seeks authority by endpoint independently of query mirrors, using
+origin state and a write-ahead reverse locator in existing unified storage.
+Directional relationship membership uses versioned authoritative intent and
 CAS-guarded outgoing/incoming mirrors in the existing record family. Typed
 endpoints, exact batched membership and seek sources feed this same set planner;
 public relationship pages use emitted-only v3 positions too. No public cross-type

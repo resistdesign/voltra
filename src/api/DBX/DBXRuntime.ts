@@ -91,8 +91,6 @@ const buildMemoryIndexingConfig = (
     allowFullScanFallback: true,
     relations: {
       backend: new RelationalInMemoryBackend(),
-      relationNameFor: (fromTypeName, fromTypeFieldName) =>
-        `${fromTypeName}.${fromTypeFieldName}`,
     },
   };
 
