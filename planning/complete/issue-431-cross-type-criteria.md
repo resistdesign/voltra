@@ -1,6 +1,6 @@
 # Set-oriented ORM initiative — #431
 
-**Status: reopened for the latest #436 changes-requested review.** Earlier delivery notes below are historical; the review checklist at the end governs completion.
+**Status: complete — latest #436 changes-requested review addressed.** Earlier delivery notes are historical; the completed review checklist and final evidence at the end govern this delivery.
 
 Start: merged main `58f541507` (includes #428–#430 and PR #435). Previous phase records: `planning/complete/set-oriented-orm-initiative.md` and `planning/complete/issue-430-relational-health.md`. Scope: issue #431, final engineering phase. No DAC, compatibility aliases, new Domain/View API, temporary query state, physical infrastructure, consumer repository changes, release/deployment/live operations or #433 implementation.
 
@@ -44,7 +44,7 @@ Review of c48a8a08e identifies (1) canonical inverse endpoint-record order incor
 - [x] Add source-first scalar semijoins with same-snapshot verified canonical projections and native root exact/primary sources. Reuse bounded request-local expansion/planner/budgets; preserve root-first fallback, mappings, scalar equality, Boolean/negative semantics and root ordering.
 - [x] Add independent acceptance regressions for prefix/escaped/numeric/qualified canonical member ordering, fresh/deleted boundaries, large native/scoped seeks and maintenance; selective scalar costs with 1,000 unrelated roots, aliases/primaries/scalar edge cases, corrupt witnesses, recursion, broad fallback and shared budgets across actual adapters.
 - [x] Update execution/capability/adoption docs; run focused/full core/native, DBX medium, full-source types, package/declarations, exports/consumer, Astro/TypeDoc, demo types/API/IaC and diff checks; confirm generated infrastructure unchanged.
-- [~] Reconcile all review requirements and plan, commit/push updates to #436, close completed plan under the owner's standing closure instruction before handing back for review. No formal review/merge/release/deploy.
+- [x] Reconcile all review requirements and plan, commit/push updates to #436, close completed plan under the owner's standing closure instruction before handing back for review. No formal review/merge/release/deploy.
 
 Next: correct canonical logical member lookup and its lifecycle/Health contract, then scalar source-first expansion in plan order.
 
@@ -58,4 +58,8 @@ Next: collect focused/full engineering checks and generated-resource comparison,
 
 Final review verification: `NODE_AUTH_TOKEN='' yarn test` passes **1,069 core + 58 native**; all **6 DBX medium** specs pass. `yarn tsc --noEmit -p tsconfig.json`, `yarn build` including declarations, `yarn test:exports`, `yarn test:consumer` including scoped member capability types, `yarn site:build:app` including Astro/TypeDoc, `yarn site:build:demo-types`, `yarn site:build:api`, `yarn site:build:iac` and `git diff --check` pass. Generated demo IaC matches the pre-review artifact byte-for-byte. All Yarn commands use an empty token only for config expansion; no credentials were read or stored. No additional inline review comments were present. The last additions also prove bounded fallback for a sparse but expensive unsupported source scan, exact stable budget/order error codes, zero provider writes in selective queries and native member seeks without a root-domain walk. All nine focused review specs pass with the full prior suite.
 
-Both review requirements, their acceptance coverage, documentation and engineering checks are complete. Only delivery bookkeeping remains: commit/push the existing #436 branch, update its description, then record and push closed-plan delivery before handing it back. No new review is requested with open required work.
+Both review requirements, their acceptance coverage, documentation and engineering checks are complete. Delivery bookkeeping is completed below on the same #436 branch. No review is requested with required implementation or verification work open.
+
+Review delivery complete: implementation `e5e7fd38b` is pushed to the existing `feat/431-cross-type-criteria` branch / PR https://github.com/resistdesign/voltra/pull/436. Every review requirement and associated checklist item is complete, including the custom-driver limitations, scoped lookup Health lifecycle, verified scalar projection/plan selection and measured native cost/position regressions. The same PR description records the final implementation and actual **1,069 core + 58 native + 6 DBX** checks plus package/types/export/consumer/site/demo verification. This plan returns to `planning/complete/issue-431-cross-type-criteria.md` under the owner's standing pre-merge closure instruction; no active #431 plan remains. Existing #428–#430 records are unchanged. No essential implementation/check is deferred. CI and owner acceptance are external; no formal review, merge/auto-merge, release/deployment, live data work, consumer changes or #433 implementation was performed.
+
+Next: owner re-review of #436. The owner coordinates framework release and consumer adoption after acceptance/merge; #433 remains later deployed confirmation without release gating.
