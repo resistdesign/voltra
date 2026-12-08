@@ -1,4 +1,6 @@
-# Set-oriented ORM initiative
+# Set-oriented ORM initiative — completed through #429
+
+**Status: closed.** The owner requested closure for #434 merge. All #428/#429 implementation and review checklists are complete, including the demo collection-scope correction. This file is the completed record for those phases; it does not claim completion of later issues.
 
 **Current owner decision:** Caller-specific authorization belongs in application handlers. The final #434 review removes DAC entirely; older #428 notes are historical and must not be implemented again. #430/#431 retain static TypeInfo validation and integrity; #433 has no release gating.
 
@@ -16,11 +18,10 @@ Syntax: ordinary `{ fieldName: "age", operator: ComparisonOperators.GREATER_THAN
 
 Access design: the visible universe contains only canonical items of the requested readable type with item READ access and readable values for every referenced predicate/order field. Unknown/denied field values exclude the item before Boolean evaluation, including OR/NOT. Static TypeInfo denials reject requests, including explicit projections. DAC uses existing role resolution, operation groups, owner prefixes and field/value paths. Selected fields never control predicate authority. Candidate indexes never grant access.
 
-## Subsequent ordered phases
+## Completed phase and future handoff
 
 - [x] #429 — Native ordered set execution and stateless pagination: https://github.com/resistdesign/voltra/issues/429
-- [ ] #430 — Native relational set primitives and Health integrity: https://github.com/resistdesign/voltra/issues/430
-- [ ] #431 — Cross-TypeInfo criteria and ORM integration: https://github.com/resistdesign/voltra/issues/431
+Future work, outside the completed #434 scope: [#430 — Native relational set primitives and Health integrity](https://github.com/resistdesign/voltra/issues/430), then [#431 — Cross-TypeInfo criteria and ORM integration](https://github.com/resistdesign/voltra/issues/431). These issues are unimplemented and must be planned when started after owner acceptance/merge. #433 remains later deployed confirmation work with no release gating. They are not open tasks in this closed plan.
 
 No production/cloud operations, new physical indexes, compatibility aliases, persisted queries, temporary tables or query sessions. Backend details remain exclusively in drivers/. After owner merge begin #429 from main using this plan and the preceding PR.
 
@@ -44,7 +45,7 @@ PR: https://github.com/resistdesign/voltra/pull/432 (bot-authored, against main)
 
 Final local verification: 1,038 core + 58 native specs, 6 DBX medium specs, package/declaration build, full-source tsc, package export validation, consumer install/type/import smoke (including recursive types and rejected legacy syntax), Astro/TypeDoc, demo API and IaC builds, and git diff --check all pass. Local Yarn commands used an empty NODE_AUTH_TOKEN for configuration expansion; no registry credentials were read or persisted.
 
-Next: after owner merge of #432, start #429 from updated main. Implement native ordered execution/stateless pagination before #430 and #431; do not release between phases. Keep this single active plan and update it with each merged issue's handoff.
+Historical handoff: after owner merge of #432, start #429 from updated main. Implement native ordered execution/stateless pagination before #430 and #431; do not release between phases. Keep this single active plan and update it with each merged issue's handoff.
 
 ## PR #432 owner review — service organization
 
@@ -55,7 +56,7 @@ Owner review: https://github.com/resistdesign/voltra/pull/432#discussion_r483274
 - [x] Verify public contracts, bound callbacks, observation behavior and authorization with existing specs, package/consumer checks and site/TypeDoc builds.
 - [x] Update the same PR and record verification and review handoff here.
 
-Next: owner re-review of #432, then #429 from main after owner merge.
+Historical handoff: owner re-review of #432, then #429 from main after owner merge.
 
 Review implementation: TypeInfoORMService.ts now contains constructor/observer wiring and the 24 bound public methods (about 540 lines including public documentation, down from about 4,100). Its component folder holds the 26 unchanged public contracts in Types.ts, per-instance dependencies/state in ServiceContext.ts, and standalone utility modules for access, validation, queries/canonical evaluation, drivers, item shaping, CRUD, relationships, observability, index fields/mutations, descriptors, inspection, cleanup and schema reconciliation. Pure helpers stay context-free; stateful helpers take explicit typed context. Calls between public operations use the bound API reference to preserve nested observations. No implementation inheritance/mixins, runtime binding casts, new package exports, or backend-specific code were introduced.
 
@@ -63,7 +64,7 @@ Refactor audit: all 65 extracted function bodies match the original AST after no
 
 Review delivery: pushed refactor commit bd097968a to the existing #432 branch and updated its PR description with the component organization and extraction audit. Full-source TypeScript checking also passes. The public wrapper is 539 lines; all prior behavior tests and package/site checks pass. Updated GitHub CI is pending at this handoff. The owner review thread remains available for the owner's re-review; no formal review or merge was submitted by the agent.
 
-## #429 — Final architectural refinement (implemented; owner re-review pending)
+## #429 — Final architectural refinement (complete)
 
 Owner review of 3ed66377f explicitly expands #434 and supersedes ALL earlier DAC instructions in this initiative. Voltra is a trusted server-side ORM: remove the entire DAC subsystem, with no replacement or compatibility layer. Preserve TypeInfo restrictions, independent route/auth/IAM/MCP/Health protection, data integrity, recursive criteria and position-only pagination. Earlier #428/DAC notes above are historical, not active requirements.
 
@@ -78,7 +79,7 @@ Owner review of 3ed66377f explicitly expands #434 and supersedes ALL earlier DAC
 
 #430/#431 retain native relationship/Health/cross-type TypeInfo goals without DAC. #433 remains a later deployed E2E confirmation suite with clear output and no release gating; replace old DAC coverage with retained TypeInfo and independent API authorization/disclosure tests. Their existing issue text predates this decision and needs owner correction. No live operations, release, deployment, repair or consumer-repository changes in this PR.
 
-Next: publish the completed final refinement to the existing #434 PR for owner re-review.
+Historical handoff: publish the completed final refinement to the existing #434 PR for owner re-review.
 
 Implementation: typed structured writes now maintain a reserved per-type ordinary term membership, including no-user-index types; no canonical property, new record family or app config. Default and complement sources seek that partition through the same planner. Membership is included in mirrors/descriptors/schema fingerprints, retries, delete/cleanup/reindex, strong validation and canonical audit. Bounded ordinary-term maintenance also discovers orphan membership without a mirror. Health audit cursor version is now 2 and charges filtered term work; it drains bounded structured phases while budget permits. Strong-read capability is preserved by wrapped drivers.
 
@@ -88,7 +89,7 @@ DAC implementation/config/context/errors/operation groups/role maps/caches/route
 
 Final verification: 1,026 core and 58 native specs, all 6 DBX medium specs, package/declarations, full-source TypeScript, exports/consumer smoke, Astro/TypeDoc, demo API/IaC and diff checks pass. Obsolete DAC-only cases were deleted; retained behavior has new static-query/relationship, logical live-position, 1,000-item universe/Health/partial-write and S3 prefix regressions. Native default pages assert at most two source reads, one canonical hydration batch, and no document-domain enumeration. Index-free update/delete assert zero redundant reads; indexed update retains two snapshot reads. No later-phase work or live/cloud/consumer operations.
 
-Next: publish the verified implementation and reconcile the same-PR handoff.
+Historical handoff: publish the verified implementation and reconcile the same-PR handoff.
 
 Final boundary audit: live code and rebuilt declarations contain no DAC implementation/config/types/context or former client/base aliases. Generated routes retain explicit authConfig (default anyAuthorized), update-operator options, the same operation map and configured TypeInfo limits. Public synthetic demo and read-only Health/MCP boundaries are unchanged. The authorization migration document requires consumers to remove old configuration and audit raw/generated routes and trusted direct callers; no claim is made that outside applications are migrated.
 
@@ -98,9 +99,9 @@ Code simplification: deleted the DAC core/helper modules and dedicated tests, co
 
 Final check commands: `NODE_AUTH_TOKEN='' yarn test` (1,026 core + 58 native), `yarn test:dbx:med` (6), `yarn build`, `yarn exec tsc --noEmit -p tsconfig.json`, `yarn test:exports`, `yarn test:consumer`, `yarn site:build:app` (including TypeDoc), `yarn site:build:api`, `yarn site:build:iac`, and `git diff --check` all pass (Yarn used the same empty token environment). The final added upsert lifecycle assertions also pass in the targeted TypeUniverse spec. Staged TypeScript changes include new regressions/helpers: 1,834 lines added, 5,243 removed, net 3,409 fewer lines. No workflow or IaC source edits.
 
-Delivery: implementation commit `a0b42d0b4` is pushed to the existing bot branch and PR https://github.com/resistdesign/voltra/pull/434. The PR title/description now explain the complete final architecture, breaking consumer authorization audit, all-type rebuild, exact local checks and genuine index-free limitation. Every in-scope #429 review item is implemented and verified. Owner re-review/acceptance and merge are external; no formal review, merge, release, deployment or live repair was performed. This initiative remains active for #430/#431 after owner acceptance and merge; #433 stays future confirmation work.
+Delivery: implementation commit `a0b42d0b4` is pushed to the existing bot branch and PR https://github.com/resistdesign/voltra/pull/434. The PR title/description now explain the complete final architecture, breaking consumer authorization audit, all-type rebuild, exact local checks and genuine index-free limitation. Every in-scope #429 review item is implemented and verified. Owner re-review/acceptance and merge are external; no formal review, merge, release, deployment or live repair was performed. This completed record hands off #430/#431 after owner acceptance and merge; #433 stays future confirmation work.
 
-Next: owner re-review of #434.
+Historical handoff: owner re-review of #434.
 
 ## #429 — Demo collection-scope integration correction
 
@@ -110,14 +111,20 @@ Owner re-review requests one focused correction: share the existing demo persist
 - [x] Add a focused regression for collection/descriptor/rebuild/provisioning agreement and non-persisted schema exclusion; verify demo API/IaC builds and unchanged generated resources.
 - [x] Record checks, push the correction and update the existing PR for owner re-review.
 
-Next: align demo storage consumers with the shared persisted collection scope.
+Historical handoff: align demo storage consumers with the shared persisted collection scope.
 
 Implementation/checks: `site/common/DemoCollections.ts` derives the shared map with the exact existing persisted-tag/string-primary provisioning predicate. ORM configuration, driver resolution, indexing, IaC tables/environment and occupancy rebuild consume it. `MCPDemoPerson` and `MCPDemoCar` retain inherited persistence and their provisioned collections; all nine full schemas remain for MCP and other non-storage consumers. Generic ORM behavior is unchanged. The new native JSON integration regression compares the actual generated template, table environment variables, driver acceptance/rejection, indexing fields, maintenance descriptors and rebuild scope against the four independently expected collection names. It constructs configuration only, performing no storage requests.
 
 Verified: `NODE_AUTH_TOKEN='' yarn test` passes 1,027 core + 58 native specs; targeted DemoCollectionScope spec passes; `yarn tsc --noEmit -p tsconfig.json`, `yarn site:build:api`, `yarn site:build:iac`, `yarn site:build:demo-types` and `git diff --check` pass with the same empty token environment. Regenerated full schema JSON is unchanged. `cmp` confirms the entire generated IaC YAML is byte-for-byte identical to the pre-correction build, preserving all existing resources and table environment variables. No live calls, repair, deployment or #430 work.
 
-Next: push this focused correction and update #434 for owner re-review.
+Historical handoff: push this focused correction and update #434 for owner re-review.
 
 Delivery: correction `06b98a8a0` is pushed to the existing #434 branch; the PR description records the scope alignment, retained projections/resources and regression/build results. All requested integration checklist items are complete. Owner re-review/merge remains external.
 
-Next: owner re-review of #434.
+Historical handoff: owner re-review of #434.
+
+## Plan closure
+
+Closed at the owner’s explicit request after the final integration correction. All current-PR checklist items are complete and verified. Moved to `planning/complete/set-oriented-orm-initiative.md`; no active plan remains for #434. Later issue links above preserve the ordered future work without marking it implemented or making it a merge requirement for this PR. No product code or test expectations changed in this closure.
+
+Next: owner merge of #434; plan #430 separately when started.
