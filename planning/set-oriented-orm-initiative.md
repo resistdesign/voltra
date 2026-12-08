@@ -108,7 +108,7 @@ Owner re-review requests one focused correction: share the existing demo persist
 
 - [x] Derive one demo persisted collection map and use it in ORM configuration/driver resolution/indexing, provisioning and rebuild; preserve inherited-persisted MCP projections and existing resources.
 - [x] Add a focused regression for collection/descriptor/rebuild/provisioning agreement and non-persisted schema exclusion; verify demo API/IaC builds and unchanged generated resources.
-- [~] Record checks, push the correction and update the existing PR for owner re-review.
+- [x] Record checks, push the correction and update the existing PR for owner re-review.
 
 Next: align demo storage consumers with the shared persisted collection scope.
 
@@ -117,3 +117,7 @@ Implementation/checks: `site/common/DemoCollections.ts` derives the shared map w
 Verified: `NODE_AUTH_TOKEN='' yarn test` passes 1,027 core + 58 native specs; targeted DemoCollectionScope spec passes; `yarn tsc --noEmit -p tsconfig.json`, `yarn site:build:api`, `yarn site:build:iac`, `yarn site:build:demo-types` and `git diff --check` pass with the same empty token environment. Regenerated full schema JSON is unchanged. `cmp` confirms the entire generated IaC YAML is byte-for-byte identical to the pre-correction build, preserving all existing resources and table environment variables. No live calls, repair, deployment or #430 work.
 
 Next: push this focused correction and update #434 for owner re-review.
+
+Delivery: correction `06b98a8a0` is pushed to the existing #434 branch; the PR description records the scope alignment, retained projections/resources and regression/build results. All requested integration checklist items are complete. Owner re-review/merge remains external.
+
+Next: owner re-review of #434.
