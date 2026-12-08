@@ -1,6 +1,5 @@
 import type { TypeInfoMap } from "../../../../common/TypeParsing/TypeInfo";
 import {
-  createQueryCursorCodec,
   searchIndex,
   type IndexBackend,
   type IndexExpression,
@@ -19,8 +18,6 @@ import { InMemoryS3IndexObjectStore } from "../S3FileItemDBDriver/Indexing/S3Ind
 import type { StructuredWriter } from "../../../Indexing/structured/Handlers";
 import type { DocId } from "../../../Indexing/Types";
 
-const secret = "voltra-ordered-set-native-test-secret-000000000000";
-const cursorCodec = createQueryCursorCodec(secret);
 const eq = (field: string, value: string | number): IndexExpression => ({
   type: "term",
   field,
@@ -67,7 +64,6 @@ const collect = async (
     const page = await searchIndex(backend, expression, {
       ...options,
       cursor,
-      cursorCodec: createQueryCursorCodec(secret),
     });
     ids.push(...page.candidateIds);
     pages.push(page);
@@ -227,78 +223,83 @@ export const runCompoundAndTypedOrdering = async () => {
   };
 };
 
-export const runCursorProtection = async () => {
-  const { backend } = await largeFixture();
+export const runPositionValidation = async () => {
+  const { backend } = await fixture(1000);
   const options: IndexSearchOptions = {
     limit: 2,
-    cursorCodec,
-    orderBy: [{ field: "score" }],
-    planFingerprintParts: { role: "reader" },
-    limits: { sourcePageSize: 4, maxSortCandidates: 4 },
+    orderBy: [{ field: "score", valueType: "number" }],
+    limits: { sourcePageSize: 64, maxSortCandidates: 4 },
   };
   const first = await searchIndex(backend, range, options);
-  const token = first.cursor!;
-  const next = await searchIndex(backend, range, {
+  const position = JSON.parse(first.cursor!);
+  const fresh = await fixture(1000);
+  const next = await searchIndex(fresh.backend, range, {
     ...options,
-    cursor: token,
-    cursorCodec: createQueryCursorCodec(secret),
+    cursor: first.cursor,
   });
-  const bytes = atob(token.replace(/-/g, "+").replace(/_/g, "/"));
-  const payload = JSON.parse(await cursorCodec.open(token));
+  const bad = [
+    null,
+    {},
+    { ...position, ready: [] },
+    { ...position, after: { ...position.after, pending: [] } },
+    { ...position, after: { id: {}, order: [0] } },
+    { ...position, after: { id: "x", order: [] } },
+    { ...position, after: { id: "x", order: ["0"] } },
+    { ...position, version: 2 },
+    { ...position, after: { id: "x", order: [null, null] } },
+  ];
+  const errors: string[] = [];
+  for (const value of bad)
+    errors.push(
+      await errorCode(() =>
+        searchIndex(backend, range, {
+          ...options,
+          cursor: JSON.stringify(value),
+        }),
+      ),
+    );
+  const fabricated = JSON.stringify({
+    ...position,
+    after: { id: id(900), order: [300] },
+  });
+  const deep = await searchIndex(fresh.backend, range, {
+    ...options,
+    cursor: fabricated,
+    limits: { ...options.limits, sourcePageSize: 8, maxCandidates: 24 },
+  });
   return {
     next: next.candidateIds,
-    opaque:
-      !bytes.includes("id000") &&
-      !bytes.includes("score") &&
-      !bytes.includes("reader"),
-    noOffset: !("offset" in payload),
-    bounded: token.length < 16384,
-    tamper: await errorCode(() =>
-      searchIndex(backend, range, {
-        ...options,
-        cursor:
-          token.slice(0, 20) +
-          (token[20] === "A" ? "B" : "A") +
-          token.slice(21),
-      }),
-    ),
-    wrongKey: await errorCode(() =>
-      searchIndex(backend, range, {
-        ...options,
-        cursor: token,
-        cursorCodec: createQueryCursorCodec(secret + "different"),
-      }),
-    ),
-    wrongScope: await errorCode(() =>
-      searchIndex(backend, range, {
-        ...options,
-        cursor: token,
-        planFingerprintParts: { role: "other" },
-      }),
-    ),
+    exactPosition:
+      Object.keys(position).sort().join() === "after,query,version" &&
+      Object.keys(position.after).sort().join() === "id,order" &&
+      position.after.id === id(1) &&
+      JSON.stringify(position.after.order) === "[0]",
+    bounded: first.cursor!.length < 200,
+    malformed: errors.every((error) => error === "INDEX_QUERY_INVALID_CURSOR"),
     wrongType: await errorCode(() =>
       searchIndex(backend, range, {
         ...options,
-        cursor: token,
+        cursor: first.cursor,
         typeName: "Other",
       }),
     ),
     wrongOrder: await errorCode(() =>
       searchIndex(backend, range, {
         ...options,
-        cursor: token,
+        cursor: first.cursor,
         orderBy: [{ field: "score", reverse: true }],
       }),
     ),
     oldCursor: await errorCode(() =>
       searchIndex(backend, range, {
         ...options,
-        cursor: btoa(JSON.stringify({ version: 1, offset: 2 })),
+        cursor: JSON.stringify({ version: 1, offset: 2 }),
       }),
     ),
-    missingSecret: await errorCode(() =>
-      searchIndex(backend, range, { ...options, cursorCodec: undefined }),
-    ),
+    fabricated: deep.candidateIds,
+    deepBounded:
+      deep.diagnostics.candidatesExamined <= 16 &&
+      deep.diagnostics.backendPagesRead <= 4,
   };
 };
 
@@ -306,7 +307,6 @@ export const runEligibilityAndBudgets = async () => {
   const { backend } = await largeFixture();
   const options: IndexSearchOptions = {
     limit: 3,
-    cursorCodec,
     orderBy: [{ field: "score" }],
     limits: {
       sourcePageSize: 16,
@@ -341,7 +341,6 @@ export const runEligibilityAndBudgets = async () => {
       { or: [eq("group", "even"), eq("group", "odd")] },
       {
         limit: 4,
-        cursorCodec,
         limits: { maxBackendPages: 2, sourcePageSize: 2 },
       },
     ),
@@ -349,7 +348,6 @@ export const runEligibilityAndBudgets = async () => {
   const compoundBound = await errorCode(() =>
     searchIndex(backend, range, {
       limit: 1,
-      cursorCodec,
       orderBy: [{ field: "score" }, { field: "owner" }],
       limits: { maxSortCandidates: 8, sourcePageSize: 4 },
     }),
@@ -367,7 +365,7 @@ export const runEligibilityAndBudgets = async () => {
     searchIndex(
       backend,
       { type: "all" },
-      { allItems: stalled, verifyCandidates: async () => [], cursorCodec },
+      { allItems: stalled, verifyCandidates: async () => [] },
     ),
   );
   const staleOrder = await errorCode(() =>
@@ -515,7 +513,6 @@ export const runS3MissingStateRebuild = async () => {
     },
   };
   const orm = new TypeInfoORMService({
-    cursorSecret: secret,
     typeInfoMap,
     getDriver: () => driver,
     getRelationshipDriver: () => relationships,
@@ -577,8 +574,8 @@ export const runSelectiveConjunctionSources = async () => {
   });
   return {
     ids: result.ids,
-    denseProbedOnce: denseReads === 1,
-    sparseResumed: sparseReads <= 3,
+    denseProbePerRequest: denseReads <= result.pages.length,
+    sparseSeekBounded: sparseReads <= result.pages.length * 2,
     bounded: result.pages.every(
       (page) => page.diagnostics.candidatesExamined <= 20,
     ),
@@ -592,7 +589,6 @@ export const runNormalizedAndGenerationContinuation = async () => {
   };
   const options: IndexSearchOptions = {
     limit: 2,
-    cursorCodec,
     orderBy: [{ field: "score" }],
     limits: { sourcePageSize: 3, maxSortCandidates: 4 },
   };
@@ -619,7 +615,7 @@ export const runNormalizedAndGenerationContinuation = async () => {
   return {
     first: first.candidateIds,
     next: next.candidateIds,
-    staleGeneration,
+    generationReconstructed: staleGeneration === "none",
   };
 };
 
@@ -643,7 +639,6 @@ export const runUnicodeOrderAndAtomicPage = async () => {
   const error = await errorCode(() =>
     searchIndex(large.backend, range, {
       limit: 1,
-      cursorCodec,
       orderBy: [{ field: "score" }],
       limits: { sourcePageSize: 1, maxBackendPages: 5 },
       verifyCandidates: async (ids, budget) => {
@@ -656,4 +651,195 @@ export const runUnicodeOrderAndAtomicPage = async () => {
     }),
   );
   return { unicode: ordered.ids, error, emissions };
+};
+
+/** Deep logical seeks touch only the boundary tie/cells and a bounded next batch. */
+export const runDeepSeekDriverParity = async () => {
+  const memory = new StructuredInMemoryBackend();
+  const client = new InMemoryDynamoQueryClient();
+  const store = new InMemoryS3IndexObjectStore();
+  const ddb = new StructuredDdbBackend({
+    client,
+    table: { tableName: "SeekParity" },
+  });
+  const s3 = new StructuredS3Backend({ store });
+  const variants = [
+    { reader: memory, writer: memory, fresh: () => memory },
+    {
+      reader: ddb.reader,
+      writer: ddb.writer,
+      fresh: () =>
+        new StructuredDdbBackend({ client, table: { tableName: "SeekParity" } })
+          .reader,
+    },
+    {
+      reader: s3.reader,
+      writer: s3.writer,
+      fresh: () => new StructuredS3Backend({ store }).reader,
+    },
+  ];
+  const outputs: unknown[] = [];
+  for (const variant of variants) {
+    const fields = {
+      score: { type: "number" as const },
+      bucket: { type: "number" as const },
+    };
+    for (let index = 159; index >= 0; index--)
+      await variant.writer.write(
+        id(index),
+        {
+          bucket: 1,
+          ...(index < 152
+            ? { score: Math.floor(index / 4) }
+            : index % 2
+              ? {}
+              : { score: null }),
+        },
+        { typeName: "Record", occupancyFields: fields },
+      );
+    const options: IndexSearchOptions = {
+      typeName: "Record",
+      limit: 1,
+      orderBy: [{ field: "score", valueType: "number", optional: true }],
+      occupancyFields: fields,
+      limits: {
+        maxSortCandidates: 2,
+        sourcePageSize: 32,
+        maxBackendPages: 100,
+        maxCandidates: 96,
+      },
+    };
+    const expression = eq("bucket", 1);
+    const first = await searchIndex(
+      { values: variant.reader },
+      expression,
+      options,
+    );
+    const query = JSON.parse(first.cursor!).query;
+    const deep = await searchIndex({ values: variant.fresh() }, expression, {
+      ...options,
+      cursor: JSON.stringify({
+        version: 3,
+        query,
+        after: { id: id(141), order: [35] },
+      }),
+    });
+    const missing = await searchIndex({ values: variant.fresh() }, expression, {
+      ...options,
+      cursor: JSON.stringify({
+        version: 3,
+        query,
+        after: { id: id(155), order: [null] },
+      }),
+    });
+    const reverseOptions = {
+      ...options,
+      orderBy: [{ ...options.orderBy![0], reverse: true }],
+    };
+    const reversed = await collect(
+      { values: variant.fresh() },
+      expression,
+      reverseOptions,
+    );
+    const forward = await collect(
+      { values: variant.fresh() },
+      expression,
+      options,
+    );
+    const expected = Array.from({ length: 160 }, (_, index) => id(index));
+    const expectedReverse = [...expected.slice(0, 152)]
+      .reverse()
+      .concat([...expected.slice(152)].reverse());
+    const boundary = JSON.parse(deep.cursor!).after;
+    outputs.push({
+      deep: deep.candidateIds,
+      missing: missing.candidateIds,
+      costBounded:
+        deep.diagnostics.candidatesExamined <= 36 &&
+        deep.diagnostics.backendPagesRead <= 6,
+      forward: JSON.stringify(forward.ids) === JSON.stringify(expected),
+      reverse: JSON.stringify(reversed.ids) === JSON.stringify(expectedReverse),
+      positionOnly:
+        Object.keys(JSON.parse(deep.cursor!)).sort().join() ===
+          "after,query,version" &&
+        JSON.stringify(boundary) ===
+          JSON.stringify({ id: id(142), order: [35] }),
+    });
+  }
+  return {
+    memory: outputs[0],
+    dynamoEqual: JSON.stringify(outputs[0]) === JSON.stringify(outputs[1]),
+    s3Equal: JSON.stringify(outputs[0]) === JSON.stringify(outputs[2]),
+  };
+};
+
+/** Every overlapping OR child seeks to the same identity boundary; heads stay local. */
+export const runWideUnionPositions = async () => {
+  const { backend } = await fixture(1000);
+  const expression: IndexExpression = {
+    or: Array.from({ length: 16 }, (_, index) =>
+      eq("tags", index % 2 ? "a" : "b"),
+    ).map((leaf) => ({ ...leaf, mode: "contains" }) as IndexExpression),
+  };
+  const options: IndexSearchOptions = {
+    limit: 2,
+    limits: { sourcePageSize: 64, maxCandidates: 2048, maxBackendPages: 256 },
+  };
+  const first = await searchIndex(backend, expression, options);
+  const token = JSON.parse(first.cursor!);
+  const deep = await searchIndex(backend, expression, {
+    ...options,
+    cursor: JSON.stringify({ ...token, after: { id: id(900), order: [] } }),
+  });
+  const results = await collect(backend, expression, {
+    ...options,
+    limit: 19,
+    limits: { ...options.limits, maxCandidates: 2048, maxBackendPages: 1000 },
+  });
+  return {
+    ids: deep.candidateIds,
+    total: results.ids.length,
+    unique: new Set(results.ids).size,
+    terminal: !results.pages.at(-1)?.cursor,
+    bounded:
+      deep.diagnostics.candidatesExamined <= 1152 &&
+      deep.diagnostics.backendPagesRead <= 160,
+    tokens: results.pages.every(
+      (page) =>
+        !page.cursor ||
+        (Object.keys(JSON.parse(page.cursor)).sort().join() ===
+          "after,query,version" &&
+          Object.keys(JSON.parse(page.cursor).after).sort().join() ===
+            "id,order" &&
+          page.cursor.length < 200),
+    ),
+  };
+};
+
+/** Live keysets re-seek current data; moving an unconsumed row ahead does not pin old buffers. */
+export const runLivePositionSeek = async () => {
+  const { values, backend } = await fixture(10);
+  const options: IndexSearchOptions = {
+    limit: 2,
+    orderBy: [{ field: "score", valueType: "number" }],
+    limits: { sourcePageSize: 64 },
+  };
+  const first = await searchIndex(backend, range, options);
+  await values.write(id(2), { score: 99 });
+  await values.write("before", { score: 0 });
+  const ids: DocId[] = [];
+  let cursor = first.cursor;
+  let pages = 0;
+  do {
+    const page = await searchIndex({ values }, range, { ...options, cursor });
+    ids.push(...page.candidateIds);
+    cursor = page.cursor;
+    if (++pages > 10) throw new Error("Live seek failed termination");
+  } while (cursor);
+  return {
+    first: first.candidateIds,
+    remaining: ids,
+    terminal: !cursor,
+    unique: new Set(ids).size === ids.length,
+  };
 };

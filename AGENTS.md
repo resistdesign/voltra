@@ -22,6 +22,17 @@
 - All supported drivers, including in-memory drivers, must receive the same Voltra indexing semantics by implementing the same generic driver contracts. Never remove or weaken generic functionality merely to separate storage concerns.
 - Treat any backend-specific contamination of generic API code as an architectural regression requiring correction before completion.
 
+## Core Architecture: Stateless Position-Only Pagination
+
+- **SEVERE CORE OBJECTIVE:** Across ORM, indexing, relationships, drivers and clients, a continuation is a bounded logical position, never suspended execution or a result set. Use deterministic complete ordering and keyset/seek pagination with typed identity ties. Reconstruct each request; disclose only currently readable boundary values and minimal safe metadata.
+- **NEVER** serialize candidate IDs/records, pending rows, buffers, child heads, occupancy cells, prefetch, selection snapshots or unconsumed execution state into cursors, directly, nested, encoded, compressed or encrypted. Never persist cursors, query sessions, result sets or buffers or retain them across requests in caches/memory. No offsets, giant ID criteria or hidden fallback recreating these techniques. Bounded request-local batches and merge heads are allowed and must be discarded. Durable indexes of canonical data are not temporary query state.
+- **NEVER** add encryption, signing secrets, crypto codecs, secret provisioning or infrastructure to conceal internal cursor state or compensate for unsafe contents. Tokens grant no access. Validate untrusted boundaries and enforce current TypeInfo/DAC every request; never disclose private fields or identifiers. Solve index/seek/ordering semantics. Exceptions require explicit owner-approved architectural direction.
+- Preserve bounded resource use, deterministic global ordering, deduplication, index maintenance/healing and storage-driver isolation. Fail unsupported/budget-exceeded queries explicitly; never quietly materialize huge sets or return incorrect pages. No compatibility paths for rejected alpha designs.
+
+## Plan Completion / Merge Readiness
+
+Finish all open plans, subplans and review checklists assigned to the current PR/scope before reporting merge readiness. No required unchecked/in-progress tasks, unresolved blocking reviews, deferred essential fixes or unverified claims. A PR's existence does not complete a phase. Reconcile implementation and plan, record actual checks and deliver completed plans for owner review/archival under the existing acceptance rule. If blocked, keep plans incomplete and report the blocker. Explicitly scheduled independent later issues (#430, #431, then #433) remain future phases outside #434's merge checklist; do not start or close them early.
+
 ## Project Structure & Module Organization
 
 - `src/` holds the TypeScript source. Key areas include `src/api/`, `src/app/`, `src/common/`, and `src/iac/`.

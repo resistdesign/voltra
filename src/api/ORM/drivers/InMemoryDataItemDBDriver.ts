@@ -1,3 +1,4 @@
+import { OrderedKeyMap } from "./common/OrderedKeyMap";
 import { validateSearchCriteria } from "../../../common/SearchValidation";
 import {
   DATA_ITEM_DB_DRIVER_ERRORS,
@@ -74,7 +75,10 @@ export class InMemoryDataItemDBDriver<
   ItemType extends Record<string, any>,
   UniquelyIdentifyingFieldName extends keyof ItemType,
 > implements DataItemDBDriver<ItemType, UniquelyIdentifyingFieldName> {
-  private items = new Map<ItemType[UniquelyIdentifyingFieldName], ItemType>();
+  private items = new OrderedKeyMap<
+    ItemType[UniquelyIdentifyingFieldName],
+    ItemType
+  >();
 
   constructor(
     /**
@@ -231,6 +235,21 @@ export class InMemoryDataItemDBDriver<
     }
 
     return this.items.delete(uniqueIdentifier);
+  };
+
+  /** Native identity seek over current canonical data; never an offset. */
+  public listItemsByIdentity = async ({
+    limit,
+    after,
+  }: {
+    limit: number;
+    after?: string | number;
+  }) => {
+    const page = this.items.page({ limit, after: after as never });
+    return {
+      items: page.values.map((item) => ({ ...item })),
+      hasMore: page.hasMore,
+    };
   };
 
   /**

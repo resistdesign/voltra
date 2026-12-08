@@ -31,6 +31,7 @@
           "1",
           "4"
         ],
+        "staleOrderRejected": true,
         "ordinary": [],
         "missingRoleRejected": true,
         "doubleNot": [
@@ -80,6 +81,7 @@
           "1",
           "4"
         ],
+        "staleOrderRejected": true,
         "ordinary": [],
         "missingRoleRejected": true,
         "doubleNot": [
@@ -130,6 +132,7 @@
           "1",
           "4"
         ],
+        "staleOrderRejected": true,
         "ordinary": [],
         "missingRoleRejected": true,
         "doubleNot": [

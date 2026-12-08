@@ -402,8 +402,6 @@ export type TypeInfoORMReindexStoredTypeResults = {
  * The basis for the configuration for the TypeInfoORMService.
  * */
 export type BaseTypeInfoORMServiceConfig = {
-  /** Stable server-only secret (32+ UTF-8 bytes) for authenticated opaque query cursors. */
-  cursorSecret?: string;
   /**
    * Type info map used to validate and shape items.
    */

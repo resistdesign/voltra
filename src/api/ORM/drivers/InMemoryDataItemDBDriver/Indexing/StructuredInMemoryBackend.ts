@@ -1,26 +1,22 @@
+import { OrderedKeyMap } from "../../common/OrderedKeyMap";
 /**
  * @packageDocumentation
  *
  * Independent, inspectable in-memory structured indexing backend.
  */
-import type { DocId } from "../../../../Indexing/Types";
-import { encodeSortableIndexValue } from "../../../../Indexing/IndexTable";
-import type { StructuredSearchDependencies } from "../../../../Indexing/structured/SearchStructured";
-import type { StructuredWriter } from "../../../../Indexing/structured/Handlers";
 import {
-  StructuredIndexWriter,
-  type StructuredDerivedMutation,
-  type StructuredWriterDependencies,
-} from "../../../../Indexing/structured/StructuredWriter";
-import type {
-  StructuredQueryOptions,
-  WhereValue,
-} from "../../../../Indexing/structured/Types";
+  buildIndexDocumentSortKey,
+  encodeSortableIndexValue,
+} from "../../../../Indexing/IndexTable";
+import type { StructuredWriter } from "../../../../Indexing/structured/Handlers";
+import type { StructuredSearchDependencies } from "../../../../Indexing/structured/SearchStructured";
 import {
   buildStructuredDocFieldsItem,
   buildStructuredDocFieldsKey,
+  buildStructuredRangeKey,
   buildStructuredRangePartitionKey,
   buildStructuredTermKey,
+  serializeStructuredValue,
   type StructuredDocFieldsItem,
   type StructuredDocFieldsRecord,
   type StructuredDocFieldsState,
@@ -29,10 +25,6 @@ import {
   type StructuredTermIndexItem,
   type StructuredTermIndexKey,
 } from "../../../../Indexing/structured/StructuredIndexRecords";
-import {
-  type StructuredStringTokenizerConfig,
-  buildStructuredStringContainsTokens,
-} from "../../../../Indexing/structured/StructuredStringLike";
 import {
   INITIAL_STRUCTURED_OCCUPANCY_GENERATION,
   buildStructuredGenerationStateItem,
@@ -47,6 +39,17 @@ import {
   type StructuredOccupancyItem,
   type StructuredWriteContext,
 } from "../../../../Indexing/structured/StructuredOccupancy";
+import { type StructuredStringTokenizerConfig } from "../../../../Indexing/structured/StructuredStringLike";
+import {
+  StructuredIndexWriter,
+  type StructuredDerivedMutation,
+  type StructuredWriterDependencies,
+} from "../../../../Indexing/structured/StructuredWriter";
+import type {
+  StructuredQueryOptions,
+  WhereValue,
+} from "../../../../Indexing/structured/Types";
+import type { DocId } from "../../../../Indexing/Types";
 
 type StructuredIndexRecord =
   | StructuredDocFieldsItem
@@ -89,35 +92,6 @@ const decodeCursor = (
   }
 };
 
-const paginate = <T extends { pk: string; sk: string }>(
-  source: T[],
-  options: StructuredQueryOptions = {},
-): { items: T[]; cursor?: string } => {
-  const ordered = source
-    .slice()
-    .sort((left, right) =>
-      left.sk < right.sk ? -1 : left.sk > right.sk ? 1 : 0,
-    );
-  if (options.reverse) {
-    ordered.reverse();
-  }
-  const cursor = decodeCursor(options.cursor);
-  const remaining = cursor
-    ? ordered.filter((item) =>
-        options.reverse ? item.sk < cursor.sk : item.sk > cursor.sk,
-      )
-    : ordered;
-  const limit = options.limit ?? remaining.length;
-  const items = remaining.slice(0, limit);
-  const last = items[items.length - 1];
-  return {
-    items,
-    ...(last && items.length < remaining.length
-      ? { cursor: JSON.stringify({ pk: last.pk, sk: last.sk }) }
-      : {}),
-  };
-};
-
 /**
  * In-memory structured backend with its own maps and query implementation.
  *
@@ -127,6 +101,11 @@ const paginate = <T extends { pk: string; sk: string }>(
 export class StructuredInMemoryBackend
   implements StructuredSearchDependencies, StructuredWriter
 {
+  readonly supportsSeek = true as const;
+  private readonly partitions = new Map<
+    string,
+    OrderedKeyMap<string, StructuredIndexRecord>
+  >();
   private readonly records = new Map<string, StructuredIndexRecord>();
   private readonly indexWriter: StructuredIndexWriter;
 
@@ -229,11 +208,19 @@ export class StructuredInMemoryBackend
   }
 
   private put(record: StructuredIndexRecord): void {
-    this.records.set(recordKey(record), clone(record));
+    const item = clone(record);
+    this.records.set(recordKey(item), item);
+    let partition = this.partitions.get(item.pk);
+    if (!partition) {
+      partition = new OrderedKeyMap((a, b) => (a < b ? -1 : a > b ? 1 : 0));
+      this.partitions.set(item.pk, partition);
+    }
+    partition.set(item.sk, item);
   }
 
   private delete(record: { pk: string; sk: string }): void {
     this.records.delete(recordKey(record));
+    this.partitions.get(record.pk)?.delete(record.sk);
   }
 
   private find<T extends StructuredIndexRecord>(
@@ -256,20 +243,39 @@ export class StructuredInMemoryBackend
     );
   }
 
-  /** Term lookup over independently stored term records. */
+  private partitionPage<T extends StructuredIndexRecord>(
+    pk: string,
+    options: StructuredQueryOptions,
+    lower?: string,
+    upper?: string,
+    seek?: string,
+  ): { items: T[]; cursor?: string } {
+    const page = this.partitions
+      .get(pk)
+      ?.page({
+        limit: options.limit ?? 100,
+        reverse: options.reverse,
+        lower,
+        upper,
+        after: decodeCursor(options.cursor)?.sk ?? seek,
+      });
+    const items = (page?.values ?? []) as T[];
+    const last = items.at(-1);
+    return {
+      items,
+      cursor:
+        page?.hasMore && last ? JSON.stringify({ pk, sk: last.sk }) : undefined,
+    };
+  }
+  /** Native identity seek in one term partition. */
   readonly terms: StructuredSearchDependencies["terms"] = {
-    query: async (
-      field,
-      mode,
-      value,
-      options: StructuredQueryOptions = {},
-    ): Promise<StructuredPage> => {
-      const partition = buildStructuredTermKey(field, value, mode);
-      const page = paginate(
-        this.find<StructuredTermIndexItem>(
-          (record) => record.kind === "st" && record.pk === partition,
-        ),
+    query: async (field, mode, value, options = {}) => {
+      const page = this.partitionPage<StructuredTermIndexItem>(
+        buildStructuredTermKey(field, value, mode),
         options,
+        undefined,
+        undefined,
+        options.after ? buildIndexDocumentSortKey(options.after.id) : undefined,
       );
       return {
         candidateIds: page.items.map((item) => item.docId),
@@ -277,47 +283,33 @@ export class StructuredInMemoryBackend
       };
     },
   };
-
-  /** Range traversal over independently stored range records. */
+  /** Native tuple seek in one range partition; no query-sized sorting or copy. */
   readonly ranges: StructuredSearchDependencies["ranges"] = {
     between: async (field, lower, upper, options = {}) =>
-      this.rangePage(
-        field,
-        (item) =>
-          compareValues(item.value, lower) >= 0 &&
-          compareValues(item.value, upper) <= 0,
-        options,
-      ),
+      this.rangePage(field, lower, upper, options),
     gte: async (field, lower, options = {}) =>
-      this.rangePage(
-        field,
-        (item) => compareValues(item.value, lower) >= 0,
-        options,
-      ),
+      this.rangePage(field, lower, undefined, options),
     lte: async (field, upper, options = {}) =>
-      this.rangePage(
-        field,
-        (item) => compareValues(item.value, upper) <= 0,
-        options,
-      ),
+      this.rangePage(field, undefined, upper, options),
     all: async (field, options = {}) =>
-      this.rangePage(field, () => true, options),
+      this.rangePage(field, undefined, undefined, options),
   };
-
   private rangePage(
     field: string,
-    accept: (item: StructuredRangeIndexItem) => boolean,
+    lower: WhereValue | undefined,
+    upper: WhereValue | undefined,
     options: StructuredQueryOptions,
   ): StructuredPage {
-    const partition = buildStructuredRangePartitionKey(field);
-    const page = paginate(
-      this.find<StructuredRangeIndexItem>(
-        (record) =>
-          record.kind === "sr" &&
-          record.pk === partition &&
-          accept(record as StructuredRangeIndexItem),
-      ),
+    const page = this.partitionPage<StructuredRangeIndexItem>(
+      buildStructuredRangePartitionKey(field),
       options,
+      lower === undefined ? undefined : `${serializeStructuredValue(lower)}#`,
+      upper === undefined
+        ? undefined
+        : `${serializeStructuredValue(upper)}#\uffff`,
+      options.after
+        ? buildStructuredRangeKey(options.after.value!, options.after.id)
+        : undefined,
     );
     return {
       candidateIds: page.items.map((item) => item.docId),
@@ -325,8 +317,7 @@ export class StructuredInMemoryBackend
       lastEvaluatedKey: page.cursor,
     };
   }
-
-  /** Sparse occupancy traversal over persisted in-memory records. */
+  /** Inclusive cell seek within a single criterion chunk. */
   readonly occupancy: NonNullable<StructuredSearchDependencies["occupancy"]> = {
     getActiveGeneration: async () => this.getGenerationState().activeGeneration,
     query: async (
@@ -337,20 +328,23 @@ export class StructuredInMemoryBackend
       upperChunk,
       options = {},
     ) => {
-      const partition = buildStructuredOccupancyPartitionKey(
-        generation,
-        criterionField,
-        sortField,
-      );
-      const page = paginate(
-        this.find<StructuredOccupancyItem>(
-          (record) =>
-            record.kind === "so" &&
-            record.pk === partition &&
-            record.sk >= lowerChunk &&
-            record.sk <= upperChunk,
+      const cell =
+        options.fromValue === undefined
+          ? undefined
+          : `${lowerChunk}#${encodeSortableIndexValue(options.fromValue)}`;
+      const lower =
+        cell && !options.reverse && cell > lowerChunk ? cell : lowerChunk;
+      const upper =
+        cell && options.reverse && cell < upperChunk ? cell : upperChunk;
+      const page = this.partitionPage<StructuredOccupancyItem>(
+        buildStructuredOccupancyPartitionKey(
+          generation,
+          criterionField,
+          sortField,
         ),
         options,
+        lower,
+        upper,
       );
       return {
         cells: page.items.map(({ sortToken, sortValue }) => ({
@@ -361,19 +355,15 @@ export class StructuredInMemoryBackend
       };
     },
   };
-
-  /** Stable document-id stream for missing eligible sort values. */
+  /** Native identity seek in the final missing bucket. */
   readonly missing: NonNullable<StructuredSearchDependencies["missing"]> = {
     all: async (generation, sortField, options = {}) => {
-      const partition = buildStructuredMissingPartitionKey(
-        generation,
-        sortField,
-      );
-      const page = paginate(
-        this.find<StructuredMissingItem>(
-          (record) => record.kind === "sm" && record.pk === partition,
-        ),
+      const page = this.partitionPage<StructuredMissingItem>(
+        buildStructuredMissingPartitionKey(generation, sortField),
         options,
+        undefined,
+        undefined,
+        options.after ? buildIndexDocumentSortKey(options.after.id) : undefined,
       );
       return {
         candidateIds: page.items.map((item) => item.docId),

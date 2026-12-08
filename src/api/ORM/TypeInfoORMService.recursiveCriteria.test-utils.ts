@@ -187,7 +187,6 @@ export const runRecursiveORMAccess = async (
       })
     : undefined;
   const writer = new TypeInfoORMService({
-    cursorSecret: "voltra-native-spec-cursor-secret-000000000000",
     typeInfoMap: map,
     getDriver: () => driver,
     getRelationshipDriver: () => relationships,
@@ -207,7 +206,6 @@ export const runRecursiveORMAccess = async (
   ])
     await writer.create("Record", item);
   const orm = new TypeInfoORMService({
-    cursorSecret: "voltra-native-spec-cursor-secret-000000000000",
     typeInfoMap: map,
     getDriver: () => driver,
     getRelationshipDriver: () => relationships,
@@ -242,6 +240,15 @@ export const runRecursiveORMAccess = async (
       },
       { typeName: "Record" },
     );
+  let staleOrderRejected = !indexed;
+  if (indexed) {
+    try {
+      await ids({ not: equal("secret", "yes") }, true);
+    } catch (error: any) {
+      staleOrderRejected = error.code === "INDEX_QUERY_STALE_ORDER";
+    }
+    await writer.reindexStoredItem("Record", "1");
+  }
   const sortedNot = await ids({ not: equal("secret", "yes") }, true);
   const ordinary = await ids(equal("secret", "yes"));
   const missingRoleRejected = await errorOf(() =>
@@ -297,6 +304,10 @@ export const runRecursiveORMAccess = async (
     id: "reader",
     constraints: [
       { type: Rule.ALLOW, resourcePath: [...prefix, "READ", "Record", "1"] },
+      {
+        type: Rule.ALLOW,
+        resourcePath: [...prefix, "READ", "Record", "1", "id", "1"],
+      },
       {
         type: Rule.ALLOW,
         resourcePath: [...prefix, "READ", "Record", "1", "tags", "safe"],
@@ -395,6 +406,7 @@ export const runRecursiveORMAccess = async (
   return {
     not,
     sortedNot,
+    staleOrderRejected,
     ordinary,
     missingRoleRejected,
     doubleNot,
@@ -440,7 +452,6 @@ export const runRecursiveBudgets = async (indexed: boolean) => {
     ? { backend: { values, valueWriter: values }, limits: { maxCandidates: 2 } }
     : undefined;
   const orm = new TypeInfoORMService({
-    cursorSecret: "voltra-native-spec-cursor-secret-000000000000",
     typeInfoMap,
     getDriver: () => driver,
     getRelationshipDriver: () => relationships,
@@ -457,17 +468,22 @@ export const runRecursiveBudgets = async (indexed: boolean) => {
   const budgetOrm = indexed
     ? orm
     : new TypeInfoORMService({
-    cursorSecret: "voltra-native-spec-cursor-secret-000000000000",
         typeInfoMap,
         getDriver: () => driver,
         getRelationshipDriver: () => relationships,
         useDAC: false,
-        indexing: { backend: { values }, allowFullScanFallback: true, limits: { maxCandidates: 2 } },
+        indexing: {
+          backend: { values },
+          allowFullScanFallback: true,
+          limits: { maxCandidates: 2 },
+        },
       });
   let overflow = "none";
   try {
     await budgetOrm.list("NumberRecord", {
-      criteria: indexed ? { not: equal("score", 2) } : { and: [{ not: equal("score", 2) }, equal("score", 1)] },
+      criteria: indexed
+        ? { not: equal("score", 2) }
+        : { and: [{ not: equal("score", 2) }, equal("score", 1)] },
     });
   } catch (error: any) {
     overflow = error.code;

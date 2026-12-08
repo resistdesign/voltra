@@ -35,7 +35,8 @@ export const canonicalQueryBackend = (): IndexBackend => {
   };
 };
 
-/** Bounded driver enumeration. Its progress is always encrypted at the ORM boundary. */
+/** Native identity seek when available; otherwise bounded exact enumeration only.
+ * Physical enumeration receipts are private to this request and never public positions. */
 export const createCanonicalSource = (
   driver: DataItemDBDriver<any, any>,
   typeName: string,
@@ -44,9 +45,23 @@ export const createCanonicalSource = (
 ): CandidateSource => ({
   key: `canonical:${typeName}`,
   kind: "all",
-  read: async ({ limit, cursor }, budget) => {
+  ordering: driver.listItemsByIdentity ? [] : undefined,
+  read: async ({ limit, cursor, after }, budget) => {
     budget.read();
-    const page = await driver.listItems({ itemsPerPage: limit, cursor });
+    const native = driver.listItemsByIdentity
+      ? await driver.listItemsByIdentity({
+          limit,
+          after: cursor ? JSON.parse(cursor) : after?.id,
+        })
+      : undefined;
+    const page = native
+      ? {
+          items: native.items,
+          cursor: native.hasMore
+            ? JSON.stringify(native.items.at(-1)?.[primaryField])
+            : undefined,
+        }
+      : await driver.listItems({ itemsPerPage: limit, cursor });
     budget.examine(page.items.length);
     cache.clear();
     return {

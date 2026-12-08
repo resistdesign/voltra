@@ -1,0 +1,40 @@
+{
+  "file": "./CanonicalSeek.test-utils.ts",
+  "tests": [
+    {
+      "export": "runCanonicalDriverSeekParity",
+      "conditions": [],
+      "operation": "DEEP_EQUALS",
+      "expectation": {
+        "memory": {
+          "exact": true,
+          "total": 40,
+          "positionsOnly": true,
+          "terminal": true
+        },
+        "files": {
+          "exact": true,
+          "total": 40,
+          "positionsOnly": true,
+          "terminal": true
+        },
+        "dynamo": {
+          "exact": true,
+          "total": 40,
+          "positionsOnly": true,
+          "terminal": true
+        },
+        "s3": {
+          "exact": true,
+          "total": 40,
+          "positionsOnly": true,
+          "terminal": true
+        },
+        "dynamoBound": "INDEX_QUERY_UNSUPPORTED_ORDER",
+        "s3Bound": "INDEX_QUERY_UNSUPPORTED_ORDER",
+        "boundedS3Page": true,
+        "emptyPageBudget": "S3_FILE_ENUMERATION_BUDGET_EXCEEDED"
+      }
+    }
+  ]
+}

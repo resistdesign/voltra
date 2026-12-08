@@ -2,8 +2,8 @@ import { createIndexMembership } from "./candidateMembership";
 import {
   decodeIndexSearchCursor,
   encodeIndexSearchCursor,
+  fingerprintIndexQuery,
   INDEX_SEARCH_CURSOR_VERSION,
-  queryDigest,
   stableStringify,
   type IndexSearchCursorEnvelope,
 } from "./Cursor";
@@ -24,6 +24,7 @@ import {
   IndexQueryError,
   IndexQueryErrorCode,
   type IndexBackend,
+  type IndexCandidate,
   type IndexCandidatePage,
   type IndexExpression,
   type IndexSearchOptions,
@@ -33,7 +34,7 @@ import {
 /**
  * Incrementally execute a typed set plan. All probes, sources, canonical
  * membership and refill share one request budget. Only bounded exact domains
- * are sorted; other plans resume native streams with protected positional state.
+ * are sorted; other plans resume native streams by a logical tuple/identity position.
  * Unchanged data resumes without skips/duplicates. Concurrent inserts/updates
  * are live, not snapshot isolated; entries moved behind consumed progress may
  * be missed, and changed physical/canonical sort evidence fails explicitly.
@@ -65,6 +66,11 @@ export const searchIndex = async (
     throw new IndexQueryError(
       IndexQueryErrorCode.UNSUPPORTED_ORDER,
       "Ordering must be a complete tuple array.",
+    );
+  if ((options.orderBy?.length ?? 0) > limits.maxLeafCount)
+    throw new IndexQueryError(
+      IndexQueryErrorCode.UNSUPPORTED_ORDER,
+      "Order tuple exceeds the configured field bound.",
     );
   for (const field of options.orderBy ?? [])
     if (
@@ -103,31 +109,48 @@ export const searchIndex = async (
     budget.read();
     generation = await backend.values.occupancy.getActiveGeneration();
   }
-  const queryFingerprint = await queryDigest(expression);
-  const planFingerprint = await queryDigest({
-    typeName: options.typeName,
-    order: options.orderBy ?? [],
-    generation,
-    tokenizer: options.tokenizer,
-    fields: options.occupancyFields,
-    parts: options.planFingerprintParts,
-    version: INDEX_SEARCH_CURSOR_VERSION,
-    sortBound: limits.maxSortCandidates,
-    sourcePageSize: limits.sourcePageSize,
+  // Public request identity only. No role, physical key, generation or plan metadata.
+  const logical = options.logicalQuery;
+  const query = fingerprintIndexQuery({
+    expression: logical
+      ? logical.criteria
+        ? normalizeQueryExpression({
+            type: "canonical",
+            criteria: logical.criteria,
+          })
+        : { type: "all" }
+      : expression,
+    type: options.typeName,
+    order: logical
+      ? (logical.sortFields ?? []).map((field) => ({
+          field: field.field,
+          reverse: !!field.reverse,
+        }))
+      : (options.orderBy ?? []),
   });
-  const incoming = await decodeIndexSearchCursor(
+  const incoming = decodeIndexSearchCursor(
     options.cursor,
     limits,
-    options.cursorCodec,
+    query,
+    options.orderBy?.length ?? 0,
   );
+  for (let index = 0; index < (incoming?.after.order.length ?? 0); index++) {
+    const value = incoming!.after.order[index],
+      expected = options.orderBy?.[index].valueType;
+    if (value !== null && expected && typeof value !== expected)
+      throw new IndexQueryError(
+        IndexQueryErrorCode.INVALID_CURSOR,
+        "Position scalar violates the requested order type.",
+      );
+  }
   if (
     incoming &&
-    (incoming.queryFingerprint !== queryFingerprint ||
-      incoming.planFingerprint !== planFingerprint)
+    options.validateBoundary &&
+    !(await options.validateBoundary(incoming.after, budget))
   )
     throw new IndexQueryError(
-      IndexQueryErrorCode.STALE_CURSOR,
-      "Continuation does not match query, type, order, schema/generation or authorization scope.",
+      IndexQueryErrorCode.INVALID_CURSOR,
+      "Position is not currently disclosable.",
     );
   const plan = await planSetExecution(
     backend,
@@ -135,7 +158,6 @@ export const searchIndex = async (
     options,
     budget,
     generation,
-    incoming,
   );
   const membership =
     options.verifyCandidates ??
@@ -179,14 +201,13 @@ export const searchIndex = async (
   const emitted: VerifiedIndexCandidate[] = [];
   let next: IndexSearchCursorEnvelope | undefined;
   let bufferedCandidates = 0;
-  const base = {
-    version: INDEX_SEARCH_CURSOR_VERSION as typeof INDEX_SEARCH_CURSOR_VERSION,
-    queryFingerprint,
-    planFingerprint,
-    sourceKey: plan.source.key,
-    strategy: plan.strategy,
-    selection: plan.selection,
-  };
+  const position = (
+    after: VerifiedIndexCandidate,
+  ): IndexSearchCursorEnvelope => ({
+    version: INDEX_SEARCH_CURSOR_VERSION,
+    query,
+    after,
+  });
   if (plan.strategy === "exact") {
     let domain = plan.probe;
     if (!domain) {
@@ -248,17 +269,25 @@ export const searchIndex = async (
     emitted.push(...available.slice(0, limit));
     // Exact-domain response shaping happens after all verification batches. ORM
     // keeps only this bounded domain, never a persistent result collection.
-    if (available.length > limit)
-      next = { ...base, after: emitted[emitted.length - 1] };
+    if (available.length > limit) next = position(emitted[emitted.length - 1]);
   } else {
-    const progress = incoming?.progress ?? { done: false, ready: [] };
+    // Batches and source continuations are request-local and discarded on response.
+    const progress: {
+      cursor?: string;
+      done: boolean;
+      ready: IndexCandidate[];
+    } = { done: false, ready: [] };
     const seen = new Set<string>();
     let after = incoming?.after;
     while (true) {
       if (!progress.ready.length) {
         if (progress.done) break;
         const page = await plan.source.read(
-          { limit: limits.sourcePageSize, cursor: progress.cursor },
+          {
+            limit: limits.sourcePageSize,
+            cursor: progress.cursor,
+            after: incoming?.after,
+          },
           budget,
         );
         if (
@@ -325,15 +354,13 @@ export const searchIndex = async (
         after = candidate;
       }
       if (hasLookahead) {
-        next = { ...base, progress, after };
+        next = position(emitted[emitted.length - 1]);
         break;
       }
     }
   }
   const kinds = collectKinds(expression);
-  const cursor = next
-    ? await encodeIndexSearchCursor(next, limits, options.cursorCodec)
-    : undefined;
+  const cursor = next ? encodeIndexSearchCursor(next, limits) : undefined;
   for (const candidate of emitted) options.onEmit?.(candidate);
   return {
     candidateIds: emitted.map((candidate) => candidate.id),

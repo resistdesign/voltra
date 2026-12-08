@@ -117,7 +117,6 @@ const runTypeInfoORMStructuredScenario = async () => {
     tokenizer: structuredBackend.tokenizer,
   };
   const orm = new TypeInfoORMService({
-    cursorSecret: "voltra-native-spec-cursor-secret-000000000000",
     typeInfoMap,
     getDriver: () => driver as any,
     getRelationshipDriver: () => relationshipDriver,
@@ -356,7 +355,6 @@ const runTypeInfoORMStructuredScenario = async () => {
   });
   const noteStructuredBackend = new StructuredInMemoryBackend();
   const noteOrm = new TypeInfoORMService({
-    cursorSecret: "voltra-native-spec-cursor-secret-000000000000",
     typeInfoMap: noteTypeInfoMap,
     getDriver: () => noteDriver as any,
     getRelationshipDriver: () => relationshipDriver,

@@ -5,13 +5,22 @@
       "export": "runDbxCrudCreatedAuthorIdsScenario",
       "conditions": [],
       "operation": "ARRAY_EQUALS",
-      "expectation": ["author-1", "author-2"]
+      "expectation": [
+        "author-1",
+        "author-2"
+      ]
     },
     {
       "export": "runDbxCrudCreatedPostIdsScenario",
       "conditions": [],
       "operation": "ARRAY_EQUALS",
-      "expectation": ["post-1", "post-2", "post-3", "post-4", "post-5"]
+      "expectation": [
+        "post-1",
+        "post-2",
+        "post-3",
+        "post-4",
+        "post-5"
+      ]
     },
     {
       "export": "runDbxCrudReadPostScenario",
@@ -24,7 +33,10 @@
         "status": "draft",
         "score": 10,
         "createdAt": "2024-01-01T00:00:00.000Z",
-        "tags": ["alpha", "one"],
+        "tags": [
+          "alpha",
+          "one"
+        ],
         "authorId": "author-1"
       }
     },
@@ -45,7 +57,9 @@
         "status": "published",
         "score": 22,
         "createdAt": "2024-01-02T00:00:00.000Z",
-        "tags": ["bravo"],
+        "tags": [
+          "bravo"
+        ],
         "authorId": "author-1"
       }
     },
@@ -59,13 +73,34 @@
       "export": "runDbxCrudListPageIdsScenario",
       "conditions": [],
       "operation": "ARRAY_EQUALS",
-      "expectation": [["post-1", "post-2"], ["post-4", "post-5"]]
+      "expectation": [
+        [
+          "post-1",
+          "post-2"
+        ],
+        [
+          "post-4",
+          "post-5"
+        ]
+      ]
     },
     {
       "export": "runDbxCrudListCursorsScenario",
       "conditions": [],
       "operation": "ARRAY_EQUALS",
-      "expectation": ["protected", null]
+      "expectation": [
+        {
+          "version": 3,
+          "query": "18bpfg9",
+          "after": {
+            "id": "post-2",
+            "order": [
+              "Bravo Updated"
+            ]
+          }
+        },
+        null
+      ]
     },
     {
       "export": "runDbxCrudPagingScenario",
@@ -80,9 +115,35 @@
         "pageSizeViolations": [],
         "transcript": {
           "pageCount": 2,
-          "cursors": ["protected", null],
-          "idsByPage": [["post-1", "post-2"], ["post-4", "post-5"]],
-          "flattenedIds": ["post-1", "post-2", "post-4", "post-5"]
+          "cursors": [
+            {
+              "version": 3,
+              "query": "18bpfg9",
+              "after": {
+                "id": "post-2",
+                "order": [
+                  "Bravo Updated"
+                ]
+              }
+            },
+            null
+          ],
+          "idsByPage": [
+            [
+              "post-1",
+              "post-2"
+            ],
+            [
+              "post-4",
+              "post-5"
+            ]
+          ],
+          "flattenedIds": [
+            "post-1",
+            "post-2",
+            "post-4",
+            "post-5"
+          ]
         }
       }
     },
@@ -92,8 +153,18 @@
       "operation": "DEEP_EQUALS",
       "expectation": {
         "ok": true,
-        "actualIds": ["post-1", "post-2", "post-4", "post-5"],
-        "expectedIds": ["post-1", "post-2", "post-4", "post-5"]
+        "actualIds": [
+          "post-1",
+          "post-2",
+          "post-4",
+          "post-5"
+        ],
+        "expectedIds": [
+          "post-1",
+          "post-2",
+          "post-4",
+          "post-5"
+        ]
       }
     }
   ]

@@ -39,7 +39,6 @@ const DIR_NAME = Path.dirname(OUTPUT_PATH);
 const IDS = {
   PARAMETERS: {
     HOSTED_ZONE_ID: "HostedZoneId",
-    QUERY_CURSOR_SECRET: "QueryCursorSecret",
   },
   COMMON: {
     SSL_CERTIFICATE: "SSLCertificate",
@@ -64,19 +63,6 @@ const IaC = new SimpleCFT({
         Label: "Hosted Zone ID",
         Type: "String",
         Description: "The Hosted Zone ID for the domain",
-      },
-    },
-  })
-  .addParameterGroup({
-    Label: "Query cursor protection",
-    Parameters: {
-      [IDS.PARAMETERS.QUERY_CURSOR_SECRET]: {
-        Label: "Query cursor secret",
-        Type: "String",
-        NoEcho: true,
-        MinLength: 32,
-        Description:
-          "Stable server-only random secret for authenticated encrypted ORM continuations; rotate to invalidate cursors.",
       },
     },
   })
@@ -146,9 +132,6 @@ const IaC = new SimpleCFT({
       environment: {
         Variables: {
           NODE_OPTIONS: "--enable-source-maps",
-          VOLTRA_QUERY_CURSOR_SECRET: {
-            Ref: IDS.PARAMETERS.QUERY_CURSOR_SECRET,
-          },
           CLIENT_ORIGIN: `https://${DOMAINS.APP}`,
           DEV_CLIENT_ORIGIN: `https://${DOMAINS.APP_LOCAL}:4321`,
           S3_API_BUCKET_NAME: {

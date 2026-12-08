@@ -146,116 +146,126 @@ The ORM continues consuming indexed pages after:
 It stops when the requested page is full, the plan is exhausted, or a declared
 budget is exceeded.
 
-## Ordered set planning and continuations
+## Ordered set planning and position-only pagination
 
-The engine uses one incremental `CandidateSource` contract for field, text,
-all-item and Boolean enumeration. Each source declares complete ordering when
-known, conservative estimates, bounded reads, verified membership and resumable
-progress. AND chooses a selective candidate domain and batch-checks the full
-predicate. Competing unknown selective domains receive bounded first-page probes;
-only the chosen child numbers are persisted, so later pages do not repeat those
-probes. Compatible OR streams merge by typed identity with duplicate removal;
-there is no exponential DNF or corpus-sized child-set intersection. Difference
-and NOT use canonical eligibility checks, never a complement of approximate
-postings. Existing occupancy hints can prune a native ordered traversal within
-one criterion chunk; multi-chunk hints cannot claim global sort order.
+The unified engine reconstructs a request-local `CandidateSource` plan on every
+request. Sources advertise complete order and logical seek capabilities, bounded
+reads, conservative estimates and batched canonical membership. AND chooses a
+selective domain and verifies the complete predicate; compatible OR sources seek
+to the same boundary and merge with typed-identity deduplication. NOT checks the
+exact authorized universe, never the complement of approximate postings. No DNF
+expansion, huge generated ID criteria or separate query session is needed.
 
-Dense queries use native range/missing streams when their capability matches the
-requested order. Sparse domains may use exact sorting within `maxSortCandidates`
-(default 512). This independent-index strategy deliberately rereads that bounded
-domain on each page and resumes by its complete tuple keyset. Without a suitable
-native source, a compound or independent sort exceeding this bound fails with an
-actionable unsupported/budget error. Sorting a returned page is never presented
-as global ordering. No application-specific composite index is required or added.
+Dense queries use native field/tie/missing seeks when a source proves the complete
+order. Ordinary field, term, occupancy and text indexes remain the only physical
+structures used. Single-chunk occupancy starts at the boundary cell inclusively,
+then seeks strictly after its typed identity within that cell. It never replays
+all earlier cells. Multi-chunk occupancy cannot claim a global sort order.
 
-`sortFields` is the complete tuple in significance order. Numbers compare
-numerically (finite values only; -0 becomes 0); strings retain their exact UTF-8
-byte order without text-search case/diacritic normalization. Bounded mixed scalar
-sorts distinguish booleans, numbers and strings. Null and missing share a final
-bucket in either direction. The last tie-break is collision-safe typed item
-identity, using the first sort field's direction. Collection/relationship/object
-sort values are rejected. Unsorted canonical lists retain their driver's stable
-traversal capability; index-domain identity streams use typed identity order.
-Existing `fullPaging` presentation tags remain unchanged; they do not imply
-snapshot totals or a random-access query session.
+Independent sparse/compound domains may be enumerated and exactly sorted within
+`maxSortCandidates` (default 512). Each request rereads that bounded domain and
+selects strictly after its complete keyset. Its cost is explicitly proportional
+to the bounded independent domain, not to page depth. Above the bound, a query
+without an adequate source fails; it never returns a page-local sort or truncated
+set. Bounded selection probes are recomputed; source choices are not in tokens.
 
-Native order is accepted only with scalar schema/range proof, physical sort
-values and matching tie order. After access checks, canonical sort values must
-match that physical evidence. A mismatch raises `INDEX_QUERY_STALE_ORDER` for
-repair/restart instead of returning a misleading order. Missing/deleted canonical
-records and denied/approximate matches are skipped before visible page boundaries.
+### Complete order and default listing
 
-### Authorization before value-dependent planning
+`sortFields` defines the complete tuple in significance order. Finite numbers
+compare numerically (-0 normalizes to 0); strings use exact UTF-8 byte order.
+Bounded mixed scalar sorts distinguish booleans, numbers and strings. Null and
+missing share the final bucket in either direction. Collision-safe typed primary
+identity breaks all ties, in the first field's direction. Without sort fields,
+the logical order is ascending typed identity. Collections/objects/relationships
+cannot supply scalar ordering. Canonical sort evidence must agree with native
+physical order after access checks; stale evidence fails for repair/restart.
 
-Predicate-index pruning requires a static proof of universal read access under
-an allow-only policy. If item/field/value permissions can deny or leave values
-unknown, the canonical source authenticates each row before predicate-based
-planning. Hidden values therefore cannot select source probes or make a sort
-budget/error reveal a guessed predicate value. Native predicate/order index
-pruning is conservatively disabled for such policies; canonical authorized
-matches can still use bounded exact tuple sorting. A query needing more than
-that exact bound fails explicitly rather than weakening access. Fully readable
-scopes retain selective and dense native plans. Role inheritance is resolved
-fresh and consistently within every request; policy changes can invalidate a
-previous optimization and require restarting its continuation.
+The memory item/file drivers maintain an ordinary canonical identity index and
+binary-seek it. DynamoDB canonical scans and S3 file enumeration do not promise
+this logical order. Their non-indexed/default lists use explicit bounded exact
+identity sorting; no physical scan progress crosses requests. A corpus above the
+exact bound needs an adequate ordinary order source or narrower criteria and
+otherwise fails. Memory, DynamoDB and S3 indexed field/posting/missing sources
+implement native seeks. Existing `fullPaging` presentation tags are unchanged;
+they do not create totals, snapshots or random-access query sessions.
 
-### Server cursor protection
+### Untrusted, disclosure-safe positions
 
-Configure a stable server-managed random secret of at least 32 UTF-8 bytes:
+The sole public continuation is small, plain, inspectable JSON:
 
-```ts
-const orm = new TypeInfoORMService({
-  ...serverConfig,
-  cursorSecret: process.env.VOLTRA_QUERY_CURSOR_SECRET,
-  useDAC: true,
-  dacConfig,
-});
+```json
+{"version":3,"query":"1k4v8a","after":{"id":"item-17","order":[42,"Alpha"]}}
 ```
 
-Keep this secret out of browser code, repository files and responses; share it
-across server instances and cold starts. There is no process-random or development
-fallback. A query needing a successor without protection fails with
-`INDEX_QUERY_CURSOR_PROTECTION_REQUIRED`. Direct `searchIndex` callers supply
-`cursorCodec: createQueryCursorCodec(serverSecret)` (or an equivalent server-bound
-codec that provides authenticated encryption).
+`query` is an unsigned deterministic identifier of the normalized expression,
+root type and complete ordering, used only to detect accidental mismatches. It
+contains no role, internal plan/key, index-generation or authorization metadata.
+It is not security or authority. Every field is attacker-controlled. The decoder
+checks UTF-8 length, exact keys/version, query/type/order identity, finite scalar
+and typed-ID values, tuple arity/types and reasonable string lengths. Old cursor
+formats and unknown/nested fields are rejected with no compatibility adapter.
+A structurally valid fabricated direct-engine boundary can choose another
+position; it cannot add members or bypass canonical authorization.
 
-Version-2 cursors are bounded AES-256-GCM envelopes. They contain SHA-256 identities
-for normalized expression, root type, complete order, schema/capabilities,
-occupancy generation, plan and authorization scope; plus bounded source progress,
-small overflow/child choices, or an exact tuple boundary. Backend positions,
-hidden identifiers and sort values are never exposed in plaintext. Offset and
-unprotected/obsolete cursor formats are rejected. Tampering/key rotation fails
-authentication; a different query/type/order/scope/schema/generation requires a
-restart. Callers must treat all cursors as opaque strings.
+The position is derived only from the last **authorized emitted** result.
+There are no candidate lists, pending rows, merge heads, occupancy-cell lists,
+prefetch, plan selections, physical scan keys or offsets in public tokens.
+Private source read receipts and bounded buffers exist only within one request,
+are never public continuations and are discarded on response. There are no
+persisted cursors, query sessions, temporary result collections or process caches
+of execution. Pagination requires no codec, secret, encryption, signing or
+infrastructure provisioning.
 
-These are live continuations with no snapshot-isolation promise. Every request
-resolves current authorization again. Unchanged data resumes without skips or
-duplicates. Inserts/updates moved behind consumed physical/keyset progress may
-not appear; records changing indexed sort values can require repair/restart.
-There are no stored query sessions, temporary tables, or persistent result sets.
+ORM queries require current TypeInfo READ permission for the implicit primary
+identity and every predicate/order field. Each candidate must also have item and
+field/value DAC permission for all those fields **before** Boolean evaluation,
+comparison or pagination, including under OR/NOT. Unknown/denied boundary values
+exclude the item; a statically denied required field rejects the query. Projection
+omission is not a denial and never substitutes for these checks. Ordinary ORM
+projection cleanup still includes the primary field as before.
+
+On resume, the ORM reads the boundary's current canonical record and checks its
+eligibility, field disclosure and tuple. Revoked/deleted/moved boundaries fail
+with the same invalid-position error and require restart. Cross-role replay is
+rechecked against current access; the cursor grants no authority. Changed query,
+type or order fails mismatch validation. An index generation/plan change simply
+reconstructs and seeks using the same logical boundary. There is no snapshot
+promise: newly inserted or moved rows behind consumed progress can be missed,
+and a row moved ahead may reappear. Unchanged data has no skips or duplicates.
+
+### Authorization and sound optimization
+
+Predicate-index pruning needs a universal item/read-value proof for the actual
+query resources. Unrelated type/field denials do not disable it. Otherwise the
+engine uses canonical eligibility checks before predicate-dependent work. A
+prefix item grant in a restricted/owner scope can still use an independent native
+order when boundary fields cannot be denied: the source enumerates by the order,
+without predicate probes, and verifies every candidate and current owner access
+before accepting it. This supports large owner-scoped/field-restricted ordered
+sets without guessing hidden predicate values through selective index work.
+
+Unknown grants, field-only grants, or possible boundary-field/value denials do
+not provide that order proof and use canonical authorized enumeration with an
+explicit exact-sort bound. Large independent sorts in such scopes can fail;
+there is no claim of universally scalable authorized order. Role inheritance is
+resolved fresh per request and shared only within that request. Diagnostics are
+server-only counts and strategies, not a disclosure of hidden records.
 
 ## Budgets and diagnostics
 
-Limits cover expression depth, leaf count, `OR` fan-out, text tokens, backend
-logical source/lookup reads, candidates, cursor bytes, exact-sort domain size,
-source batch size and caller page size. One request scope covers selection probes,
-all nested streams, canonical batch hydration, role/owner resolution and refill.
-The source batch defaults to 32 (hard fan-out cap 128), caller pages to at most
-1,000, and cursor payloads to 16,384 bytes. Drivers own physical batching and
-bounded retries. Memory is bounded by caller page, exact domain and bounded
-Boolean source heads/cursor state. Exceeding a budget raises
-`INDEX_QUERY_BUDGET_EXCEEDED`; partial logical results are never returned.
+A single request budget covers planning probes, nested streams, canonical
+hydration, current role/owner resolution, rejected candidates and visible
+lookahead. Defaults: 10,000 examined candidates, 256 logical reads, source batch
+32 (hard cap 128), caller page at most 1,000, exact domain 512, public cursor
+4,096 bytes. Drivers own bounded physical batching/retries. Memory consists of
+the caller page, bounded exact domain and request-local bounded merge heads;
+ordinary storage indexes are maintained with data mutations, not query caches.
+Errors return no partial page or partially delivered `onEmit` results.
 
-Routing observability reports only:
-
-- `indexed`
-- `fullScanCompare`
-- `canonicalDriverList`
-
-Indexed diagnostics separately describe expression kinds, driver kind,
-intersection/union shape, actual execution strategy, verification, logical reads,
-candidates examined and top-level buffer size. These are server observability
-metadata; list responses expose only authorized items and protected continuation.
+Route observability retains `indexed`, `fullScanCompare` and `canonicalDriverList`.
+Index diagnostics describe expression shape, execution strategy, verification,
+logical reads, candidates examined and maximum top-level buffer. Responses expose
+only authorized items and a disclosable logical position.
 
 ## Recursive expressions and access
 
@@ -323,7 +333,7 @@ match. It never complements approximate text postings or a partial candidate set
 persistent state or physical indexes. Unsupported positive indexed leaves still
 require `allowFullScanFallback`; a service without indexing uses canonical
 comparison. Authorized canonical lists and fallbacks paginate the visible result
-set with query/type/role-bound self-contained cursors.
+set with query/type/order-validated logical positions.
 
 Drivers share the common evaluator. The DynamoDB scan adapter retrieves full
 records for criteria and evaluates them canonically; its explicitly configured

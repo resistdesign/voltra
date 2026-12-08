@@ -50,21 +50,19 @@
       }
     },
     {
-      "export": "runCursorProtection",
+      "export": "runPositionValidation",
       "conditions": [],
       "operation": "DEEP_EQUALS",
       "expectation": {
         "next": ["id0002", "id0003"],
-        "opaque": true,
-        "noOffset": true,
+        "exactPosition": true,
         "bounded": true,
-        "tamper": "INDEX_QUERY_INVALID_CURSOR",
-        "wrongKey": "INDEX_QUERY_INVALID_CURSOR",
-        "wrongScope": "INDEX_QUERY_STALE_CURSOR",
+        "malformed": true,
         "wrongType": "INDEX_QUERY_STALE_CURSOR",
         "wrongOrder": "INDEX_QUERY_STALE_CURSOR",
         "oldCursor": "INDEX_QUERY_INVALID_CURSOR",
-        "missingSecret": "INDEX_QUERY_CURSOR_PROTECTION_REQUIRED"
+        "fabricated": ["id0901", "id0902"],
+        "deepBounded": true
       }
     },
     {
@@ -141,8 +139,8 @@
       "operation": "DEEP_EQUALS",
       "expectation": {
         "ids": ["id0017", "id0371", "id0891"],
-        "denseProbedOnce": true,
-        "sparseResumed": true,
+        "denseProbePerRequest": true,
+        "sparseSeekBounded": true,
         "bounded": true
       }
     },
@@ -153,7 +151,7 @@
       "expectation": {
         "first": ["id0000", "id0001"],
         "next": ["id0002", "id0003"],
-        "staleGeneration": "INDEX_QUERY_STALE_CURSOR"
+        "generationReconstructed": true
       }
     },
     {
@@ -164,6 +162,56 @@
         "unicode": ["upper", "lower", "accent", "private", "emoji"],
         "error": "INDEX_QUERY_BUDGET_EXCEEDED",
         "emissions": 0
+      }
+    },
+    {
+      "export": "runDeepSeekDriverParity",
+      "conditions": [],
+      "operation": "DEEP_EQUALS",
+      "expectation": {
+        "memory": {
+          "deep": ["id0142"],
+          "missing": ["id0156"],
+          "costBounded": true,
+          "forward": true,
+          "reverse": true,
+          "positionOnly": true
+        },
+        "dynamoEqual": true,
+        "s3Equal": true
+      }
+    },
+    {
+      "export": "runWideUnionPositions",
+      "conditions": [],
+      "operation": "DEEP_EQUALS",
+      "expectation": {
+        "ids": ["id0901", "id0902"],
+        "total": 1000,
+        "unique": 1000,
+        "terminal": true,
+        "bounded": true,
+        "tokens": true
+      }
+    },
+    {
+      "export": "runLivePositionSeek",
+      "conditions": [],
+      "operation": "DEEP_EQUALS",
+      "expectation": {
+        "first": ["id0000", "id0001"],
+        "remaining": [
+          "id0003",
+          "id0004",
+          "id0005",
+          "id0006",
+          "id0007",
+          "id0008",
+          "id0009",
+          "id0002"
+        ],
+        "terminal": true,
+        "unique": true
       }
     }
   ]

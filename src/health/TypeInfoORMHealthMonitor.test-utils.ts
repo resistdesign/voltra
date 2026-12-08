@@ -145,7 +145,6 @@ const createOrm = (
   onOperation?: (event: any) => void,
 ): TypeInfoORMService =>
   new TypeInfoORMService({
-    cursorSecret: "voltra-native-spec-cursor-secret-000000000000",
     typeInfoMap,
     getDriver: (typeName) => drivers[typeName],
     getRelationshipDriver: () =>

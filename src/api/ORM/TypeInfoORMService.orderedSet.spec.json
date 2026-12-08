@@ -6,12 +6,8 @@
       "conditions": [],
       "operation": "DEEP_EQUALS",
       "expectation": {
-        "first": [
-          "001"
-        ],
-        "second": [
-          "003"
-        ],
+        "first": ["001"],
+        "second": ["003"],
         "rolesRefreshed": true,
         "loadsBounded": true
       }
@@ -37,16 +33,8 @@
         ],
         "pages": 4,
         "terminal": true,
-        "phrase": [
-          "002",
-          "004",
-          "006"
-        ],
-        "punctuation": [
-          "001",
-          "002",
-          "003"
-        ]
+        "phrase": ["002", "004", "006"],
+        "punctuation": ["001", "002", "003"]
       }
     },
     {
@@ -59,11 +47,7 @@
         "first": "001",
         "last": "024",
         "terminal": true,
-        "tuple": [
-          "024",
-          "023",
-          "022"
-        ]
+        "tuple": ["024", "023", "022"]
       }
     },
     {
@@ -76,6 +60,57 @@
         "terminal": true,
         "sameCanonicalWork": true,
         "indexReads": 0
+      }
+    },
+    {
+      "export": "runBoundaryDisclosure",
+      "conditions": [],
+      "operation": "DEEP_EQUALS",
+      "expectation": {
+        "omittedAllowed": true,
+        "revoked": "INDEX_QUERY_INVALID_CURSOR",
+        "excludesDeniedId": true,
+        "sortRevoked": "INDEX_QUERY_INVALID_CURSOR",
+        "excludesDeniedSort": true,
+        "allDenied": "QUERY_ACCESS_DENIED",
+        "fabricated": "INDEX_QUERY_INVALID_CURSOR",
+        "replay": "INDEX_QUERY_INVALID_CURSOR",
+        "deleted": "INDEX_QUERY_INVALID_CURSOR",
+        "staticDenied": "QUERY_FIELD_ACCESS_DENIED"
+      }
+    },
+    {
+      "export": "runLargeRestrictedOrders",
+      "conditions": [],
+      "operation": "DEEP_EQUALS",
+      "expectation": {
+        "restricted": {
+          "exact": true,
+          "total": 640,
+          "unique": 640,
+          "terminal": true
+        },
+        "owner": {
+          "exact": true,
+          "total": 320,
+          "unique": 320,
+          "terminal": true
+        }
+      }
+    },
+    {
+      "export": "runAmbiguousOwnerOrderProof",
+      "conditions": [],
+      "operation": "===",
+      "expectation": "INDEX_QUERY_UNSUPPORTED_ORDER"
+    },
+    {
+      "export": "runSparseCanonicalCompound",
+      "conditions": [],
+      "operation": "DEEP_EQUALS",
+      "expectation": {
+        "ids": ["640", "639", "638", "637"],
+        "terminal": true
       }
     }
   ]

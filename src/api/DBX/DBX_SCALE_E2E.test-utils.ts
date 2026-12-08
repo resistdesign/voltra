@@ -225,7 +225,9 @@ const runDbxScaleScenarioWithSize = async (datasetSize: number) => {
       emptyPageIndexes: paging.emptyPageIndexes,
       pageSizeViolations: paging.pageSizeViolations,
       pageCount: pagingTranscript.pageCount,
-      cursors: pagingTranscript.cursors.map((cursor) => cursor ? "protected" : null),
+      cursors: pagingTranscript.cursors.map((cursor) =>
+        cursor ? JSON.parse(cursor) : null,
+      ),
       firstIdsByPage,
       lastIdsByPage,
     },

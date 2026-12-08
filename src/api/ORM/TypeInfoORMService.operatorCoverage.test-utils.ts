@@ -118,7 +118,6 @@ const buildOrm = (
   });
 
   return new TypeInfoORMService({
-    cursorSecret: "voltra-native-spec-cursor-secret-000000000000",
     typeInfoMap,
     getDriver: () => driver as DataItemDBDriver<any, any>,
     getRelationshipDriver: () => {

@@ -1,11 +1,10 @@
 import {
   conjunctiveLeaves,
-  documentUniverseSource,
   leafSource,
   orderedFieldSource,
   unionSource,
 } from "./candidateSources";
-import { queryDigest, stableStringify } from "./Cursor";
+import { stableStringify } from "./Cursor";
 import {
   IndexQueryError,
   IndexQueryErrorCode,
@@ -23,7 +22,6 @@ export type SetExecutionPlan = {
   strategy: "stream" | "exact";
   native: boolean;
   probe?: IndexCandidate[];
-  selection: Record<string, number>;
   executionStrategy:
     | "membershipFirst"
     | "orderedIndexFirst"
@@ -37,92 +35,53 @@ const priority = (source: CandidateSource): number =>
       : 3
     : { term: 0, text: 1, range: 2, all: 4 }[source.kind];
 
-/**
- * Choose a candidate domain using bounded probes when several unknown selective
- * leaves compete. Store only the chosen child numbers in continuation state;
- * resumed pages never repeat these selection probes.
- */
+/** Reconstruct a source using bounded request-local probes; never trust client plan state. */
 export const buildCandidateDomain = async (
   backend: IndexBackend,
   expression: IndexExpression,
   options: IndexSearchOptions,
   budget: CandidateExecutionBudget,
-  selection: Record<string, number> = {},
-  resuming = false,
-  path = "root",
+  insideUnion = false,
 ): Promise<CandidateSource> => {
   if ("or" in expression) {
-    const children: CandidateSource[] = [];
-    for (let index = 0; index < expression.or.length; index++)
-      children.push(
-        await buildCandidateDomain(
-          backend,
-          expression.or[index],
-          options,
-          budget,
-          selection,
-          resuming,
-          `${path}.o${index}`,
-        ),
+    const sources: CandidateSource[] = [];
+    for (const child of expression.or)
+      sources.push(
+        await buildCandidateDomain(backend, child, options, budget, true),
       );
-    return unionSource(children);
+    return unionSource(sources);
   }
   if ("and" in expression) {
-    if (resuming && selection[path] !== undefined) {
-      const child = expression.and[selection[path]];
-      if (!child)
-        throw new IndexQueryError(
-          IndexQueryErrorCode.STALE_CURSOR,
-          "Invalid chosen conjunction source.",
-        );
-      return buildCandidateDomain(
-        backend,
-        child,
-        options,
-        budget,
-        selection,
-        true,
-        `${path}.a${selection[path]}`,
-      );
-    }
-    const choices: Array<{ source: CandidateSource; index: number }> = [];
-    for (let index = 0; index < expression.and.length; index++)
-      choices.push({
-        source: await buildCandidateDomain(
+    const sources: CandidateSource[] = [];
+    for (const child of expression.and)
+      sources.push(
+        await buildCandidateDomain(
           backend,
-          expression.and[index],
+          child,
           options,
           budget,
-          selection,
-          resuming,
-          `${path}.a${index}`,
+          insideUnion,
         ),
-        index,
-      });
-    choices.sort(
+      );
+    sources.sort(
       (a, b) =>
-        priority(a.source) - priority(b.source) ||
-        (a.source.estimate?.expected ?? Infinity) -
-          (b.source.estimate?.expected ?? Infinity) ||
-        (a.source.key < b.source.key
-          ? -1
-          : a.source.key > b.source.key
-            ? 1
-            : 0),
+        priority(a) - priority(b) ||
+        (a.estimate?.expected ?? Infinity) -
+          (b.estimate?.expected ?? Infinity) ||
+        (a.key < b.key ? -1 : 1),
     );
-    let chosen = choices[0];
-    let chosenPage: Awaited<ReturnType<CandidateSource["read"]>> | undefined;
+    let source = sources[0];
+    let pending: Awaited<ReturnType<CandidateSource["read"]>> | undefined;
+    let best = Infinity;
     if (
-      !resuming &&
-      choices.length > 1 &&
-      priority(chosen.source) <= 1 &&
-      priority(choices[1].source) === priority(chosen.source)
+      sources.length > 1 &&
+      priority(source) <= 1 &&
+      priority(sources[1]) === priority(source)
     ) {
-      let best = Infinity;
-      for (const choice of choices.filter(
-        (choice) => priority(choice.source) === priority(choices[0].source),
+      for (const candidate of sources.filter(
+        (child) => priority(child) === priority(sources[0]),
       )) {
-        const page = await choice.source.read(
+        const page = await candidate.read(
           {
             limit: Math.min(
               budget.limits.sourcePageSize,
@@ -131,33 +90,26 @@ export const buildCandidateDomain = async (
           },
           budget,
         );
-        const estimate =
+        const size =
           page.cursor === undefined ? page.candidates.length : Infinity;
-        if (!chosenPage || estimate < best) {
-          chosen = choice;
-          chosenPage = page;
-          best = estimate;
+        if (!pending || size < best) {
+          source = candidate;
+          pending = page;
+          best = size;
         }
-        if (best === 0) break;
+        if (!best) break;
       }
     }
-    selection[path] = chosen.index;
-    if (!chosenPage || path.includes(".o")) return chosen.source;
-    let pending: Awaited<ReturnType<CandidateSource["read"]>> | undefined =
-      chosenPage;
+    if (!pending || insideUnion) return source;
     return {
-      ...chosen.source,
-      estimate:
-        pending.cursor === undefined
-          ? { upperBound: pending.candidates.length }
-          : chosen.source.estimate,
+      ...source,
       read: async (paging, scope) => {
-        if (paging.cursor === undefined && pending) {
+        if (!paging.cursor && !paging.after && pending) {
           const page = pending;
           pending = undefined;
           return page;
         }
-        return chosen.source.read(paging, scope);
+        return source.read(paging, scope);
       },
     };
   }
@@ -171,22 +123,13 @@ export const planSetExecution = async (
   options: IndexSearchOptions,
   budget: CandidateExecutionBudget,
   generation: string | undefined,
-  resume?: {
-    sourceKey: string;
-    strategy: "stream" | "exact";
-    selection?: Record<string, number>;
-  },
 ): Promise<SetExecutionPlan> => {
-  const selection = { ...resume?.selection };
-  const rawDomain = await buildCandidateDomain(
+  const domain = await buildCandidateDomain(
     backend,
     expression,
     options,
     budget,
-    selection,
-    !!resume,
   );
-  const domain = { ...rawDomain, key: await queryDigest(rawDomain.key) };
   const order = options.orderBy ?? [];
   const orderLeaf =
     order.length === 1
@@ -208,6 +151,7 @@ export const planSetExecution = async (
     order[0]?.valueType ??
     (inferred === "string" || inferred === "number" ? inferred : undefined);
   const canNative =
+    backend.values.supportsSeek === true &&
     (nativeType === "string" || nativeType === "number") &&
     order.length === 1 &&
     (options.nativeOrderFields === undefined ||
@@ -222,9 +166,7 @@ export const planSetExecution = async (
         generation,
       )
     : undefined;
-  const ordered = rawOrdered
-    ? { ...rawOrdered, key: await queryDigest(rawOrdered.key) }
-    : undefined;
+  const ordered = rawOrdered;
   const sameOrder =
     domain.ordering !== undefined &&
     stableStringify(domain.ordering) === stableStringify(order);
@@ -236,66 +178,21 @@ export const planSetExecution = async (
       leaf.field !== order[0]?.field &&
       options.occupancyFields?.[leaf.field],
   );
-  if (resume) {
-    if (resume.strategy === "exact" && resume.sourceKey === domain.key)
-      return {
-        selection,
-        source: domain,
-        strategy: "exact",
-        native: false,
-        executionStrategy: "boundedExact",
-      };
-    if (resume.sourceKey === ordered?.key)
-      return {
-        selection,
-        source: ordered,
-        strategy: "stream",
-        native: true,
-        executionStrategy: "orderedIndexFirst",
-      };
-    if (resume.sourceKey === domain.key)
-      return {
-        selection,
-        source: domain,
-        strategy: "stream",
-        native: order.length > 0,
-        executionStrategy:
-          domain.kind === "all" ? "driverStream" : "membershipFirst",
-      };
-    const universe =
-      options.allItems ?? documentUniverseSource(backend, options);
-    if (universe && resume.sourceKey === (await queryDigest(universe.key)))
-      return {
-        selection,
-        source: { ...universe, key: resume.sourceKey },
-        strategy: "stream",
-        native: false,
-        executionStrategy: "driverStream",
-      };
-    throw new IndexQueryError(
-      IndexQueryErrorCode.STALE_CURSOR,
-      "Query source plan changed; restart pagination.",
-    );
-  }
   if (
     ordered &&
-    ((domain.kind === "all" &&
-      "type" in expression &&
-      expression.type === "all") ||
+    (domain.kind === "all" ||
       (domain.kind === "range" &&
         domain.ordering?.[0]?.field === order[0].field) ||
       occupancy)
   )
     return {
-      selection,
       source: ordered,
       strategy: "stream",
       native: true,
       executionStrategy: "orderedIndexFirst",
     };
-  if (sameOrder || (!order.length && domain.kind === "all"))
+  if (sameOrder)
     return {
-      selection,
       source: domain,
       strategy: "stream",
       native: order.length > 0,
@@ -331,7 +228,6 @@ export const planSetExecution = async (
   } while (cursor);
   if (!cursor && probe.length <= budget.limits.maxSortCandidates)
     return {
-      selection,
       source: domain,
       strategy: "exact",
       native: false,
@@ -340,20 +236,10 @@ export const planSetExecution = async (
     };
   if (ordered)
     return {
-      selection,
       source: ordered,
       strategy: "stream",
       native: true,
       executionStrategy: "orderedIndexFirst",
-    };
-  const universe = options.allItems ?? documentUniverseSource(backend, options);
-  if (!order.length && universe)
-    return {
-      selection,
-      source: { ...universe, key: await queryDigest(universe.key) },
-      strategy: "stream",
-      native: false,
-      executionStrategy: "driverStream",
     };
   throw new IndexQueryError(
     IndexQueryErrorCode.UNSUPPORTED_ORDER,

@@ -126,6 +126,8 @@ type StructuredMissingIndex = {
 
 /** Dependencies required to run structured searches. */
 export type StructuredSearchDependencies = {
+  /** All field/term/missing readers implement logical seek, not offset replay. */
+  supportsSeek?: true;
   /** Term query dependency for equality/contains lookups. */
   terms: StructuredTermIndex;
   /** Range and globally ordered field traversal dependency. */

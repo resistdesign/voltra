@@ -15,10 +15,10 @@ import {
 } from "../../../common/TypeParsing/TypeInfo";
 import { qualifyIndexField } from "../../Indexing/fieldQualification";
 import {
-  createQueryCursorCodec,
   DEFAULT_INDEX_SEARCH_LIMITS,
   normalizeOrderValue,
   QueryExecutionBudget,
+  sameOrderTuple,
   searchIndex,
   type CandidateExecutionBudget,
   type IndexExpression,
@@ -36,7 +36,11 @@ import { getDriverInternal } from "./driverUtils";
 import { buildIndexWriteContext } from "./indexFields";
 import { getCleanItem, getCleanSelectedFields } from "./itemUtils";
 import { emitListRoutingDecision } from "./observability";
-import { hasUniversalQueryRead, validateQueryAccess } from "./queryAccess";
+import {
+  hasSafeQueryOrder,
+  hasUniversalQueryRead,
+  validateQueryAccess,
+} from "./queryAccess";
 import type { ORMServiceContext } from "./ServiceContext";
 import {
   getIndexedFieldCapabilities,
@@ -117,6 +121,19 @@ export const list = async (
     service,
     typeName,
     context,
+    [
+      ...new Set([
+        primary,
+        ...leaves.map((leaf) => leaf.fieldName),
+        ...(config.sortFields ?? []).map((sort) => sort.field!),
+      ]),
+    ],
+  );
+  const orderSafe = await hasSafeQueryOrder(
+    service,
+    typeName,
+    [primary, ...(config.sortFields ?? []).map((sort) => sort.field!)],
+    context,
   );
   let indexed = !!indexing?.backend && unrestrictedRead;
   if (config.criteria) {
@@ -145,6 +162,7 @@ export const list = async (
   const output: Partial<TypeInfoDataItem>[] = [];
   const sort = config.sortFields ?? [];
   const requiredFields = new Set([
+    primary,
     ...leaves.map((leaf) => leaf.fieldName),
     ...sort.map((field) => field.field!),
   ]);
@@ -232,48 +250,52 @@ export const list = async (
     });
   };
   const rawSource = createCanonicalSource(driver, typeName, primary, rawCache);
-  const allItems = unrestrictedRead
-    ? rawSource
-    : {
-        ...rawSource,
-        read: async (
-          paging: Parameters<typeof rawSource.read>[0],
-          scope: CandidateExecutionBudget,
-        ) => {
-          const page = await rawSource.read(paging, scope);
-          const visible = await verifyCandidates(
-            page.candidates.map((candidate) => candidate.id),
-            scope,
-          );
-          return {
-            candidates: visible.map((candidate) => ({
-              id: candidate.id,
-              order: candidate.order,
-            })),
-            cursor: page.cursor,
-          };
-        },
+  // Canonical domains count eligible matches, not an eager raw corpus. Raw
+  // traversal still consumes the shared budget, even for sparse scan matches.
+  const allItems = {
+    ...rawSource,
+    read: async (
+      paging: Parameters<typeof rawSource.read>[0],
+      scope: CandidateExecutionBudget,
+    ) => {
+      const page = await rawSource.read(paging, scope);
+      const visible = await verifyCandidates(
+        page.candidates.map((candidate) => candidate.id),
+        scope,
+      );
+      return {
+        candidates: visible.map((candidate) => ({
+          id: candidate.id,
+          order: candidate.order,
+        })),
+        cursor: page.cursor,
       };
+    },
+  };
   const result = await searchIndex(
-    indexed ? indexing!.backend : canonicalQueryBackend(),
+    indexing?.backend && (indexed || orderSafe)
+      ? indexing.backend
+      : canonicalQueryBackend(),
     expression,
     {
       typeName,
+      logicalQuery: {
+        criteria: config.criteria,
+        sortFields: config.sortFields,
+      },
       limit: config.itemsPerPage,
       cursor: config.cursor,
       budget,
       orderBy: resolveIndexOrderBy(service, typeName, sort),
-      nativeOrderFields: indexed
-        ? Object.entries(getIndexedFieldCapabilities(service, typeName))
-            .filter(([, capability]) => capability.range)
-            .map(([field, capability]) =>
-              qualifyIndexField(typeName, capability.field ?? field),
-            )
-        : [],
+      nativeOrderFields:
+        indexed || orderSafe
+          ? Object.entries(getIndexedFieldCapabilities(service, typeName))
+              .filter(([, capability]) => capability.range)
+              .map(([field, capability]) =>
+                qualifyIndexField(typeName, capability.field ?? field),
+              )
+          : [],
       allItems,
-      cursorCodec: service.config.cursorSecret
-        ? createQueryCursorCodec(service.config.cursorSecret)
-        : undefined,
       verifyCandidates,
       onEmit: ({ id }) => {
         const item = cleanCache.get(id);
@@ -289,18 +311,15 @@ export const list = async (
         : undefined,
       tokenizer: indexing?.tokenizer,
       limits: indexing?.limits,
-      planFingerprintParts: {
-        schema: info,
-        capabilities: indexing?.fieldsByType?.[typeName],
-        role: context?.accessingRoleId,
-        dac: service.config.useDAC
-          ? {
-              prefix: service.config.dacConfig.itemResourcePathPrefix,
-              owner: !!service.config.dacConfig.getOwnerPrefix,
-            }
-          : false,
-        projection: cleanSelectedFields?.slice().sort(),
-        indexed,
+      // Boundary metadata contains only public request context; authorization is
+      // checked against current canonical records, never asserted client scope.
+      validateBoundary: async (boundary, scope) => {
+        const candidates = await verifyCanonical([boundary.id], scope);
+        return candidates.some(
+          (candidate) =>
+            candidate.id === boundary.id &&
+            sameOrderTuple(candidate.order, boundary.order),
+        );
       },
     },
   );

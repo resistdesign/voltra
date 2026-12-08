@@ -1,26 +1,17 @@
-import type { DocId } from "../Types";
 import {
   IndexQueryError,
   IndexQueryErrorCode,
-  type IndexCandidate,
-  type IndexOrderTuple,
   type IndexSearchLimits,
-  type QueryCursorCodec,
+  type VerifiedIndexCandidate,
 } from "./Types";
 
-/** The sole stateless set-query continuation format. Old offsets are rejected. */
-export const INDEX_SEARCH_CURSOR_VERSION = 2;
-
-/** Bounded per-source progress and exact keyset boundary; never a result set. */
+/** Alpha cutover: only a disclosable logical position, never suspended execution. */
+export const INDEX_SEARCH_CURSOR_VERSION = 3;
+/** Untrusted public boundary. Query identity detects mistakes, never grants access. */
 export type IndexSearchCursorEnvelope = {
-  version: typeof INDEX_SEARCH_CURSOR_VERSION;
-  queryFingerprint: string;
-  planFingerprint: string;
-  sourceKey: string;
-  strategy: "stream" | "exact";
-  selection?: Record<string, number>;
-  progress?: { cursor?: string; done: boolean; ready: IndexCandidate[] };
-  after?: { id: DocId; order: IndexOrderTuple };
+  version: 3;
+  query: string;
+  after: VerifiedIndexCandidate;
 };
 
 /** Deterministic JSON serialization used for expression and plan identity. */
@@ -43,7 +34,7 @@ export const stableStringify = (value: unknown): string => {
   return JSON.stringify(value);
 };
 
-/** Small deterministic fingerprint; identity protection, not cryptography. */
+/** Small unsigned mismatch identifier; never a security or authority check. */
 export const fingerprintIndexQuery = (value: unknown): string => {
   const input = stableStringify(value);
   let hash = 0x811c9dc5;
@@ -54,145 +45,92 @@ export const fingerprintIndexQuery = (value: unknown): string => {
   return (hash >>> 0).toString(36);
 };
 
-const bytesToBase64 = (bytes: Uint8Array): string =>
-  btoa(Array.from(bytes, (byte) => String.fromCharCode(byte)).join(""))
-    .replace(/\+/g, "-")
-    .replace(/\//g, "_")
-    .replace(/=+$/g, "");
-const base64ToBytes = (value: string): Uint8Array =>
-  Uint8Array.from(atob(value.replace(/-/g, "+").replace(/_/g, "/")), (char) =>
-    char.charCodeAt(0),
+const invalid = (): never => {
+  throw new IndexQueryError(
+    IndexQueryErrorCode.INVALID_CURSOR,
+    "Invalid query position.",
   );
-
-/**
- * Create a portable AES-256-GCM cursor codec from a stable server secret (at
- * least 32 UTF-8 bytes). Share the secret across instances; rotate to invalidate
- * continuations. No key or plaintext identifier is included in the token.
- */
-export const createQueryCursorCodec = (secret: string): QueryCursorCodec => {
-  if (new TextEncoder().encode(secret).length < 32)
-    throw new Error(
-      "Query cursor secret must contain at least 32 UTF-8 bytes.",
-    );
-  const key = crypto.subtle
-    .digest("SHA-256", new TextEncoder().encode(secret))
-    .then((bytes) =>
-      crypto.subtle.importKey("raw", bytes, "AES-GCM", false, [
-        "encrypt",
-        "decrypt",
-      ]),
-    );
-  return {
-    seal: async (plaintext) => {
-      const iv = crypto.getRandomValues(new Uint8Array(12));
-      const encrypted = new Uint8Array(
-        await crypto.subtle.encrypt(
-          {
-            name: "AES-GCM",
-            iv,
-            additionalData: new TextEncoder().encode("voltra-query-v2"),
-          },
-          await key,
-          new TextEncoder().encode(plaintext),
-        ),
-      );
-      const token = new Uint8Array(iv.length + encrypted.length);
-      token.set(iv);
-      token.set(encrypted, iv.length);
-      return bytesToBase64(token);
-    },
-    open: async (ciphertext) => {
-      const bytes = base64ToBytes(ciphertext);
-      if (bytes.length < 29) throw new Error("Invalid protected continuation.");
-      return new TextDecoder().decode(
-        await crypto.subtle.decrypt(
-          {
-            name: "AES-GCM",
-            iv: bytes.slice(0, 12),
-            additionalData: new TextEncoder().encode("voltra-query-v2"),
-          },
-          await key,
-          bytes.slice(12),
-        ),
-      );
-    },
-  };
 };
+const exactKeys = (
+  value: unknown,
+  keys: string[],
+): value is Record<string, unknown> =>
+  !!value &&
+  typeof value === "object" &&
+  !Array.isArray(value) &&
+  Object.keys(value).length === keys.length &&
+  keys.every((key) => Object.hasOwn(value, key));
+const scalar = (value: unknown): boolean =>
+  value === null ||
+  typeof value === "boolean" ||
+  (typeof value === "string" && value.length <= 1024) ||
+  (typeof value === "number" &&
+    Number.isFinite(value) &&
+    !Object.is(value, -0));
 
-/** Cryptographic identity for normalized queries, plans, types and authorization scope. */
-export const queryDigest = async (value: unknown): Promise<string> =>
-  bytesToBase64(
-    new Uint8Array(
-      await crypto.subtle.digest(
-        "SHA-256",
-        new TextEncoder().encode(stableStringify(value)),
-      ),
-    ),
-  );
-
-/** Encrypt and authenticate bounded continuation state. */
-export const encodeIndexSearchCursor = async (
+/** Encode only the last emitted authorized tuple and typed identity. */
+export const encodeIndexSearchCursor = (
   cursor: IndexSearchCursorEnvelope,
   limits: IndexSearchLimits,
-  codec?: QueryCursorCodec,
-): Promise<string> => {
-  if (!codec)
-    throw new IndexQueryError(
-      IndexQueryErrorCode.CURSOR_PROTECTION_REQUIRED,
-      "Configure a stable server cursor secret/codec to paginate queries.",
-    );
-  const plaintext = stableStringify(cursor);
-  if (new TextEncoder().encode(plaintext).length > limits.maxCursorBytes)
+): string => {
+  const token = JSON.stringify(cursor);
+  if (new TextEncoder().encode(token).length > limits.maxCursorBytes)
     throw new IndexQueryError(
       IndexQueryErrorCode.BUDGET_EXCEEDED,
-      "Query continuation exceeds maxCursorBytes; reduce sourcePageSize or increase the bounded cursor budget.",
+      "Query position exceeds maxCursorBytes.",
     );
-  const token = await codec.seal(plaintext);
-  if (token.length > limits.maxCursorBytes)
-    throw new IndexQueryError(
-      IndexQueryErrorCode.BUDGET_EXCEEDED,
-      "Protected query continuation exceeds maxCursorBytes.",
-    );
+  decodeIndexSearchCursor(
+    token,
+    limits,
+    cursor.query,
+    cursor.after.order.length,
+  );
   return token;
 };
-
-/** Authenticate before parsing; reject unprotected, malformed and obsolete cursors. */
-export const decodeIndexSearchCursor = async (
+/** Strictly validate every public field before it can influence traversal. */
+export const decodeIndexSearchCursor = (
   token: string | undefined,
   limits: IndexSearchLimits,
-  codec?: QueryCursorCodec,
-): Promise<IndexSearchCursorEnvelope | undefined> => {
-  if (!token) return undefined;
-  if (!codec || token.length > limits.maxCursorBytes)
-    throw new IndexQueryError(
-      IndexQueryErrorCode.INVALID_CURSOR,
-      "Invalid or unprotected query continuation.",
-    );
+  query: string,
+  arity: number,
+): IndexSearchCursorEnvelope | undefined => {
+  if (token === undefined) return undefined;
+  if (
+    typeof token !== "string" ||
+    !token ||
+    token.length > limits.maxCursorBytes ||
+    new TextEncoder().encode(token).length > limits.maxCursorBytes
+  )
+    return invalid();
+  let value: unknown;
   try {
-    const cursor = JSON.parse(
-      await codec.open(token),
-    ) as IndexSearchCursorEnvelope;
-    if (
-      cursor.version !== INDEX_SEARCH_CURSOR_VERSION ||
-      typeof cursor.queryFingerprint !== "string" ||
-      typeof cursor.planFingerprint !== "string" ||
-      typeof cursor.sourceKey !== "string" ||
-      !["stream", "exact"].includes(cursor.strategy)
-    )
-      throw new Error();
-    if (
-      cursor.progress &&
-      (!Array.isArray(cursor.progress.ready) ||
-        typeof cursor.progress.done !== "boolean" ||
-        cursor.progress.ready.length >
-          limits.maxSortCandidates + limits.sourcePageSize)
-    )
-      throw new Error();
-    return cursor;
+    value = JSON.parse(token);
   } catch {
-    throw new IndexQueryError(
-      IndexQueryErrorCode.INVALID_CURSOR,
-      "Invalid or unauthenticated query continuation.",
-    );
+    return invalid();
   }
+  if (
+    !exactKeys(value, ["version", "query", "after"]) ||
+    value.version !== 3 ||
+    typeof value.query !== "string" ||
+    !/^[a-z0-9]{1,16}$/.test(value.query) ||
+    !exactKeys(value.after, ["id", "order"])
+  )
+    return invalid();
+  const { id, order } = value.after;
+  if (
+    !(
+      (typeof id === "string" && id.length > 0 && id.length <= 1024) ||
+      (typeof id === "number" && Number.isFinite(id) && !Object.is(id, -0))
+    ) ||
+    !Array.isArray(order) ||
+    order.length !== arity ||
+    !order.every(scalar)
+  )
+    return invalid();
+  if (value.query !== query)
+    throw new IndexQueryError(
+      IndexQueryErrorCode.STALE_CURSOR,
+      "Position does not match query, type or ordering.",
+    );
+  return value as IndexSearchCursorEnvelope;
 };

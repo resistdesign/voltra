@@ -41,6 +41,7 @@ export const validateQueryAccess = async (
         })
       : [];
   const names = [
+    info.primaryField,
     ...leaves.map((leaf) => leaf.fieldName),
     ...(config.sortFields ?? []).map((sort) => sort.field),
     ...(selectedFields ?? []),
@@ -88,13 +89,118 @@ export const validateQueryAccess = async (
 };
 
 /**
- * Predicate-index pruning is safe only with a static proof that no item/value
- * can be hidden by this role. Otherwise raw index work could become a protected
- * value oracle through budgets or planning errors; enumerate/authenticate first.
+ * Prove universal item and referenced-value read access over this query scope.
+ * Unknown owner prefixes remain conservative; unrelated types/fields do not
+ * poison the proof. Runtime canonical access is still mandatory.
  */
 export const hasUniversalQueryRead = async (
   service: ORMServiceContext,
   typeName: string,
+  context?: TypeInfoORMContext,
+  fields: string[] = [],
+): Promise<boolean> => {
+  if (!service.config.useDAC) return true;
+  const role = await resolveAccessingRole(service, context),
+    config = service.config.dacConfig;
+  const constraints = await getFlattenedDACConstraints(
+    role!,
+    config.getDACRoleById,
+    service.dacRoleCache,
+  );
+  if (config.getOwnerPrefix) {
+    // A root prefix grant covers every owner; a deny within it needs a stronger proof.
+    const root = config.itemResourcePathPrefix;
+    const relevant = constraints.filter((c) =>
+      c.resourcePath.every(
+        (part, index) =>
+          index >= root.length ||
+          getValueIsWildcardSignifier(part) ||
+          part === root[index],
+      ),
+    );
+    return (
+      !relevant.some((c) => c.type === DACConstraintType.DENY) &&
+      relevant.some(
+        (c) =>
+          c.type === DACConstraintType.ALLOW &&
+          c.pathIsPrefix &&
+          c.resourcePath.length <= root.length,
+      )
+    );
+  }
+  const wildcard = { WILD_CARD: true }; // symbolic resource component; use predicate below, not DAC evaluation
+  const paths = [
+    TypeOperation.READ,
+    OperationGroup.ALL_ITEM_OPERATIONS,
+    OperationGroup.ALL_OPERATIONS,
+  ].flatMap((operation) => {
+    const base: unknown[] = [
+      ...config.itemResourcePathPrefix,
+      operation,
+      typeName,
+      wildcard,
+    ];
+    return [base, ...fields.map((field) => [...base, field, wildcard])];
+  });
+  const overlaps = (
+    parts: unknown[],
+    path: unknown[],
+    prefix: boolean,
+  ): boolean => {
+    if (
+      !prefix &&
+      parts.length !== path.length &&
+      !getValueIsWildcardSignifier(parts.at(-1))
+    )
+      return false;
+    if (
+      parts.length > path.length &&
+      !getValueIsWildcardSignifier(parts.at(-1))
+    )
+      return false;
+    return parts.every(
+      (part, index) =>
+        path[index] === wildcard ||
+        getValueIsWildcardSignifier(part) ||
+        part === path[index],
+    );
+  };
+  if (
+    constraints.some(
+      (c) =>
+        c.type === DACConstraintType.DENY &&
+        paths.some((path) => overlaps(c.resourcePath, path, !!c.pathIsPrefix)),
+    )
+  )
+    return false;
+  return [paths[0], ...fields.map((_, index) => paths[index + 1])].every(
+    (_path, slot) =>
+      paths
+        .filter((_, index) => index % (fields.length + 1) === slot)
+        .some((path) =>
+          constraints.some(
+            (c) =>
+              c.type === DACConstraintType.ALLOW &&
+              (c.pathIsPrefix ||
+                getValueIsWildcardSignifier(c.resourcePath.at(-1))) &&
+              c.resourcePath.length <= path.length &&
+              c.resourcePath.every(
+                (part, index) =>
+                  getValueIsWildcardSignifier(part) ||
+                  (path[index] !== wildcard && part === path[index]),
+              ),
+          ),
+        ),
+  );
+};
+
+/** Safe independent order traversal for item/owner restricted scopes. No predicate pruning.
+ * A prefix item grant includes boundary fields; any possible boundary-field deny
+ * or field-only grant requires canonical bounded sorting instead. */
+export const hasSafeQueryOrder = async (
+  service: ORMServiceContext,
+  typeName: string,
+  fields: string[],
   context?: TypeInfoORMContext,
 ): Promise<boolean> => {
   if (!service.config.useDAC) return true;
@@ -105,40 +211,57 @@ export const hasUniversalQueryRead = async (
     config.getDACRoleById,
     service.dacRoleCache,
   );
+  const prefix = config.itemResourcePathPrefix;
+  const relevant = constraints.filter((c) =>
+    c.resourcePath.every(
+      (part, index) =>
+        index >= prefix.length ||
+        getValueIsWildcardSignifier(part) ||
+        part === prefix[index],
+    ),
+  );
   if (
-    constraints.some((constraint) => constraint.type === DACConstraintType.DENY)
+    relevant.some(
+      (c) =>
+        c.type === DACConstraintType.DENY &&
+        fields.some((field) => {
+          const parts = c.resourcePath;
+          // Only item-scope denials can safely be filtered in an independent order.
+          const operations = [
+            TypeOperation.READ,
+            OperationGroup.ALL_ITEM_OPERATIONS,
+            OperationGroup.ALL_OPERATIONS,
+          ];
+          // Owner prefixes may contain type/operation-looking strings. Every
+          // possible read-type suffix must be safe; never assume the first
+          // matching type label identifies the resource's actual type slot.
+          const possibleTypes = parts.flatMap((part, index) =>
+            index > prefix.length &&
+            (part === typeName || getValueIsWildcardSignifier(part)) &&
+            (operations.includes(parts[index - 1] as TypeOperation) ||
+              getValueIsWildcardSignifier(parts[index - 1]))
+              ? [index]
+              : [],
+          );
+          if (!possibleTypes.length) return true;
+          return possibleTypes.some(
+            (typeIndex) =>
+              parts.length > typeIndex + 2 &&
+              (getValueIsWildcardSignifier(parts[typeIndex + 2]) ||
+                parts[typeIndex + 2] === field),
+          );
+        }),
+    )
   )
     return false;
-  const paths = config.getOwnerPrefix
-    ? [config.itemResourcePathPrefix]
-    : [
-        config.itemResourcePathPrefix,
-        ...[
-          TypeOperation.READ,
-          OperationGroup.ALL_ITEM_OPERATIONS,
-          OperationGroup.ALL_OPERATIONS,
-        ].map((operation) => [
-          ...config.itemResourcePathPrefix,
-          operation,
-          typeName,
-        ]),
-      ];
-  return constraints.some((constraint) => {
-    const parts = constraint.resourcePath;
-    if (!constraint.pathIsPrefix && !getValueIsWildcardSignifier(parts.at(-1)))
-      return false;
-    return paths.some((path) => {
-      const covers =
-        parts.length <= path.length ||
-        (parts.length === path.length + 1 &&
-          getValueIsWildcardSignifier(parts.at(-1)));
-      return (
-        covers &&
-        parts.every(
-          (part, index) =>
-            getValueIsWildcardSignifier(part) || part === path[index],
-        )
-      );
-    });
-  });
+  const allows = relevant.filter((c) => c.type === DACConstraintType.ALLOW);
+  return (
+    allows.length > 0 &&
+    allows.every(
+      (c) =>
+        c.pathIsPrefix &&
+        (c.resourcePath.at(-1) === typeName ||
+          c.resourcePath.length <= prefix.length),
+    )
+  );
 };

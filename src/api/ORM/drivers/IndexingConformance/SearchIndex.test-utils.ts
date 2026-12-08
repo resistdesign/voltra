@@ -1,7 +1,3 @@
-import { createQueryCursorCodec } from "../../../Indexing/query/Cursor";
-const cursorCodec = createQueryCursorCodec(
-  "voltra-index-conformance-cursor-secret-00000000",
-);
 import { indexDocument } from "../../../Indexing/API";
 import { qualifyIndexField } from "../../../Indexing/fieldQualification";
 import { FullTextMemoryBackend } from "../InMemoryDataItemDBDriver/Indexing/FullTextMemoryBackend";
@@ -147,7 +143,6 @@ const buildInstrumentedBackend = async () => {
 const runScenario = async () => {
   const backend = await buildBackend();
   const mixedAnd = await searchIndex(backend, publishedAndDistributed, {
-    cursorCodec,
     limit: 10,
   });
   const mixedOr = await searchIndex(
@@ -168,19 +163,16 @@ const runScenario = async () => {
         },
       ],
     },
-    { cursorCodec, limit: 10 },
+    { limit: 10 },
   );
   const firstPage = await searchIndex(backend, publishedAndDistributed, {
-    cursorCodec,
     limit: 1,
   });
   const secondPage = await searchIndex(backend, publishedAndDistributed, {
-    cursorCodec,
     limit: 1,
     cursor: firstPage.cursor,
   });
   const ordered = await searchIndex(backend, publishedAndDistributed, {
-    cursorCodec,
     limit: 10,
     orderBy: [{ field: field("score") }],
   });
@@ -194,7 +186,7 @@ const runScenario = async () => {
         mode: "eq",
         value: "draft",
       },
-      { cursorCodec, cursor: firstPage.cursor },
+      { cursor: firstPage.cursor },
     );
   } catch (error) {
     staleCursorCode =
@@ -242,7 +234,7 @@ export const runUnifiedIndexStructuredAndPlanningScenario = async () => {
   const result = await searchIndex(
     instrumented.backend,
     publishedWithMinimumScore,
-    { cursorCodec, limit: 10 },
+    { limit: 10 },
   );
   return {
     ids: result.candidateIds,
@@ -255,12 +247,10 @@ export const runUnifiedIndexStructuredAndOrderedPaginationScenario =
   async () => {
     const backend = await buildBackend();
     const first = await searchIndex(backend, publishedWithMinimumScore, {
-      cursorCodec,
       limit: 1,
       orderBy: [{ field: field("score") }],
     });
     const second = await searchIndex(backend, publishedWithMinimumScore, {
-      cursorCodec,
       limit: 1,
       cursor: first.cursor,
       orderBy: [{ field: field("score") }],
@@ -277,7 +267,7 @@ export const runUnifiedIndexStructuredAndOrderedPlanningScenario = async () => {
   const result = await searchIndex(
     instrumented.backend,
     publishedWithMinimumScore,
-    { cursorCodec, limit: 1, orderBy: [{ field: field("score") }] },
+    { limit: 1, orderBy: [{ field: field("score") }] },
   );
   return {
     ids: result.candidateIds,
@@ -308,6 +298,7 @@ export const runUnifiedIndexCompoundOccupancyPreservedScenario = async () => {
   const backend = createIndexBackend({
     valueWriter: values,
     values: {
+      supportsSeek: true,
       terms: values.terms,
       ranges: values.ranges,
       documents: values.documents,
@@ -322,7 +313,6 @@ export const runUnifiedIndexCompoundOccupancyPreservedScenario = async () => {
     },
   });
   const result = await searchIndex(backend, publishedWithMinimumScore, {
-    cursorCodec,
     limit: 10,
     orderBy: [{ field: field("score") }],
     occupancyFields,

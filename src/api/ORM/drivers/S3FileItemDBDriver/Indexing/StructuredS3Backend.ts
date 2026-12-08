@@ -4,6 +4,10 @@
  * Generic structured planning, record construction, mutation diffing,
  * occupancy semantics, and verification remain under Indexing.
  */
+import {
+  buildIndexDocumentSortKey,
+  encodeSortableIndexValue,
+} from "../../../../Indexing/IndexTable";
 import type { DocId } from "../../../../Indexing/Types";
 import type {
   StructuredDocumentListOptions,
@@ -18,6 +22,7 @@ import {
   buildStructuredDocFieldsItem,
   buildStructuredDocFieldsKey,
   buildStructuredRangePartitionKey,
+  buildStructuredRangeKey,
   buildStructuredTermKey,
   serializeStructuredValue,
   type StructuredDocFieldsItem,
@@ -74,6 +79,7 @@ const inBounds = (value: string, lower?: string, upper?: string): boolean =>
   (upper === undefined || value <= upper);
 
 class StructuredS3Reader implements StructuredSearchDependencies {
+  readonly supportsSeek = true as const;
   readonly tokenizer?: Partial<StructuredStringTokenizerConfig>;
 
   constructor(
@@ -100,6 +106,11 @@ class StructuredS3Reader implements StructuredSearchDependencies {
         limit: options.limit,
         cursor: options.cursor,
         reverse: options.reverse,
+        afterSortKey: options.after
+          ? buildStructuredRangeKey(options.after.value!, options.after.id)
+          : options.reverse
+            ? upper
+            : lower,
       },
     );
     const items = page.items.filter((item) => inBounds(item.sk, lower, upper));
@@ -133,6 +144,9 @@ class StructuredS3Reader implements StructuredSearchDependencies {
           limit: options.limit,
           cursor: options.cursor,
           reverse: options.reverse,
+          afterSortKey: options.after
+            ? buildIndexDocumentSortKey(options.after.id)
+            : undefined,
         },
       );
       return {
@@ -214,6 +228,11 @@ class StructuredS3Reader implements StructuredSearchDependencies {
       upperChunk,
       options = {},
     ) => {
+      const cellKey =
+        options.fromValue === undefined
+          ? undefined
+          : `${lowerChunk}#${encodeSortableIndexValue(options.fromValue)}`;
+
       const page = await this.records.listPartition<StructuredOccupancyItem>(
         COLLECTION_OCCUPANCY,
         buildStructuredOccupancyPartitionKey(
@@ -225,6 +244,17 @@ class StructuredS3Reader implements StructuredSearchDependencies {
           limit: options.limit,
           cursor: options.cursor,
           reverse: options.reverse,
+          afterSortKey: cellKey
+            ? options.reverse
+              ? `${cellKey}\uffff`
+              : cellKey.slice(0, -1) +
+                String.fromCharCode(
+                  cellKey.charCodeAt(cellKey.length - 1) - 1,
+                ) +
+                "\uffff"
+            : options.reverse
+              ? upperChunk
+              : lowerChunk,
         },
       );
       const cells = page.items
@@ -250,6 +280,9 @@ class StructuredS3Reader implements StructuredSearchDependencies {
           limit: options.limit,
           cursor: options.cursor,
           reverse: options.reverse,
+          afterSortKey: options.after
+            ? buildIndexDocumentSortKey(options.after.id)
+            : undefined,
         },
       );
       return {

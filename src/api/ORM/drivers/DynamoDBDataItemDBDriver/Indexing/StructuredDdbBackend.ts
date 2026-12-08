@@ -9,7 +9,11 @@ import type {
   WriteRequest,
 } from "./Types";
 import type { DocId } from "../../../../Indexing/Types";
-import { INDEX_ITEM_KINDS } from "../../../../Indexing/IndexTable";
+import {
+  buildIndexDocumentSortKey,
+  encodeSortableIndexValue,
+  INDEX_ITEM_KINDS,
+} from "../../../../Indexing/IndexTable";
 import {
   assertDynamoIndexSortKey,
   assertIndexTableConfig,
@@ -30,6 +34,7 @@ import {
   buildStructuredTermKey,
   buildStructuredDocFieldsKey,
   buildStructuredRangePartitionKey,
+  buildStructuredRangeKey,
   buildStructuredDocFieldsItem,
   serializeStructuredValue,
   type StructuredDocFieldsState,
@@ -120,6 +125,7 @@ const buildRangeUpperKey = (value: WhereValue): string =>
  * Read-only structured queries against DynamoDB term/range indexes.
  */
 export class StructuredDdbReader implements StructuredSearchDependencies {
+  readonly supportsSeek = true as const;
   private readonly client: DynamoQueryClient;
   private readonly termTableName: string;
   private readonly rangeTableName: string;
@@ -171,7 +177,14 @@ export class StructuredDdbReader implements StructuredSearchDependencies {
         ExpressionAttributeValues: {
           ":termKey": termKey,
         },
-        ExclusiveStartKey: decodeCursorKey(options.cursor),
+        ExclusiveStartKey:
+          decodeCursorKey(options.cursor) ??
+          (options.after
+            ? {
+                pk: buildStructuredTermKey(field, value, mode),
+                sk: buildIndexDocumentSortKey(options.after.id),
+              }
+            : undefined),
         Limit: options.limit,
         ScanIndexForward: !options.reverse,
       });
@@ -220,7 +233,17 @@ export class StructuredDdbReader implements StructuredSearchDependencies {
           ":lower": buildRangeLowerKey(lower),
           ":upper": buildRangeUpperKey(upper),
         },
-        ExclusiveStartKey: decodeCursorKey(options.cursor),
+        ExclusiveStartKey:
+          decodeCursorKey(options.cursor) ??
+          (options.after
+            ? {
+                pk: buildStructuredRangePartitionKey(field),
+                sk: buildStructuredRangeKey(
+                  options.after.value!,
+                  options.after.id,
+                ),
+              }
+            : undefined),
         Limit: options.limit,
         ScanIndexForward: !options.reverse,
       });
@@ -260,7 +283,17 @@ export class StructuredDdbReader implements StructuredSearchDependencies {
           ":field": buildStructuredRangePartitionKey(field),
           ":lower": buildRangeLowerKey(lower),
         },
-        ExclusiveStartKey: decodeCursorKey(options.cursor),
+        ExclusiveStartKey:
+          decodeCursorKey(options.cursor) ??
+          (options.after
+            ? {
+                pk: buildStructuredRangePartitionKey(field),
+                sk: buildStructuredRangeKey(
+                  options.after.value!,
+                  options.after.id,
+                ),
+              }
+            : undefined),
         Limit: options.limit,
         ScanIndexForward: !options.reverse,
       });
@@ -300,7 +333,17 @@ export class StructuredDdbReader implements StructuredSearchDependencies {
           ":field": buildStructuredRangePartitionKey(field),
           ":upper": buildRangeUpperKey(upper),
         },
-        ExclusiveStartKey: decodeCursorKey(options.cursor),
+        ExclusiveStartKey:
+          decodeCursorKey(options.cursor) ??
+          (options.after
+            ? {
+                pk: buildStructuredRangePartitionKey(field),
+                sk: buildStructuredRangeKey(
+                  options.after.value!,
+                  options.after.id,
+                ),
+              }
+            : undefined),
         Limit: options.limit,
         ScanIndexForward: !options.reverse,
       });
@@ -332,7 +375,17 @@ export class StructuredDdbReader implements StructuredSearchDependencies {
         ExpressionAttributeValues: {
           ":field": buildStructuredRangePartitionKey(field),
         },
-        ExclusiveStartKey: decodeCursorKey(options.cursor),
+        ExclusiveStartKey:
+          decodeCursorKey(options.cursor) ??
+          (options.after
+            ? {
+                pk: buildStructuredRangePartitionKey(field),
+                sk: buildStructuredRangeKey(
+                  options.after.value!,
+                  options.after.id,
+                ),
+              }
+            : undefined),
         Limit: options.limit,
         ScanIndexForward: !options.reverse,
       });
@@ -366,6 +419,18 @@ export class StructuredDdbReader implements StructuredSearchDependencies {
       upperChunk,
       options = {},
     ) => {
+      const cellKey =
+        options.fromValue === undefined
+          ? undefined
+          : `${lowerChunk}#${encodeSortableIndexValue(options.fromValue)}`;
+      const seekLower =
+        cellKey && !options.reverse && cellKey > lowerChunk
+          ? cellKey
+          : lowerChunk;
+      const seekUpper =
+        cellKey && options.reverse && cellKey < upperChunk
+          ? cellKey
+          : upperChunk;
       const response = await this.client.query({
         TableName: this.rangeTableName,
         KeyConditionExpression: "#pk = :pk AND #sk BETWEEN :lower AND :upper",
@@ -376,8 +441,8 @@ export class StructuredDdbReader implements StructuredSearchDependencies {
             criterionField,
             sortField,
           ),
-          ":lower": assertDynamoIndexSortKey(lowerChunk),
-          ":upper": assertDynamoIndexSortKey(upperChunk),
+          ":lower": assertDynamoIndexSortKey(seekLower),
+          ":upper": assertDynamoIndexSortKey(seekUpper),
         },
         ExclusiveStartKey: decodeCursorKey(options.cursor),
         Limit: options.limit,
@@ -404,7 +469,14 @@ export class StructuredDdbReader implements StructuredSearchDependencies {
         ExpressionAttributeValues: {
           ":pk": buildStructuredMissingPartitionKey(generation, sortField),
         },
-        ExclusiveStartKey: decodeCursorKey(options.cursor),
+        ExclusiveStartKey:
+          decodeCursorKey(options.cursor) ??
+          (options.after
+            ? {
+                pk: buildStructuredMissingPartitionKey(generation, sortField),
+                sk: buildIndexDocumentSortKey(options.after.id),
+              }
+            : undefined),
         Limit: options.limit,
         ScanIndexForward: !options.reverse,
       });

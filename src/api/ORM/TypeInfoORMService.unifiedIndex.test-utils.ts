@@ -67,7 +67,6 @@ const buildScenario = async () => {
   const text = new FullTextMemoryBackend();
   const routing: string[] = [];
   const orm = new TypeInfoORMService({
-    cursorSecret: "voltra-native-spec-cursor-secret-000000000000",
     typeInfoMap,
     getDriver: () => driver as DataItemDBDriver<any, any>,
     getRelationshipDriver: () => {

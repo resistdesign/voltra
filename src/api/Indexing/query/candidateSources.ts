@@ -1,6 +1,6 @@
 import { compareDocId } from "../docId";
 import type { BackendCandidatePage } from "../structured/SearchStructured";
-import { buildStructuredChunkBounds } from "../structured/StructuredOccupancy";
+import { encodeStructuredCriterionChunk } from "../structured/StructuredOccupancy";
 import { tokenizeLossyTrigrams } from "../tokenize";
 import type { DocId, LossyPagingReader } from "../Types";
 import { stableStringify } from "./Cursor";
@@ -21,8 +21,6 @@ type Leaf = Exclude<
   IndexExpression,
   { and: IndexExpression[] } | { or: IndexExpression[] }
 >;
-const stateOf = <T>(cursor: string | undefined, initial: T): T =>
-  cursor ? (JSON.parse(cursor) as T) : initial;
 const fail = (message: string): never => {
   throw new IndexQueryError(
     IndexQueryErrorCode.UNSUPPORTED_EXPRESSION,
@@ -116,7 +114,7 @@ export const leafSource = async (
       estimate: Number.isFinite(selected.estimate)
         ? { expected: selected.estimate }
         : undefined,
-      read: async ({ limit, cursor }, scope) => {
+      read: async ({ limit, cursor, after }, scope) => {
         scope.read();
         const page = await text.queryLossyPostingsPage!(
           selected.token,
@@ -125,7 +123,7 @@ export const leafSource = async (
             limit,
             exclusiveStartDocId: cursor
               ? (JSON.parse(cursor) as DocId)
-              : undefined,
+              : after?.id,
           },
         );
         scope.examine(page.docIds.length);
@@ -144,11 +142,17 @@ export const leafSource = async (
   return {
     key: `leaf:${stableStringify(leaf)}`,
     kind: leaf.type === "term" ? "term" : "range",
-    ordering,
-    read: async ({ limit, cursor }, scope) => {
+    ordering: backend.values.supportsSeek ? ordering : undefined,
+    read: async ({ limit, cursor, after }, scope) => {
       scope.read();
       let page: BackendCandidatePage;
-      const paging = { limit, cursor };
+      const paging = {
+        limit,
+        cursor,
+        after: after
+          ? { id: after.id, value: after.order[0] ?? null }
+          : undefined,
+      };
       if (leaf.type === "term")
         page = await backend.values.terms.query(
           leaf.field,
@@ -194,22 +198,32 @@ export const unionSource = (sources: CandidateSource[]): CandidateSource => {
       ready: IndexCandidate[];
     }>;
   };
+  let current: State | undefined;
+  let revision = 0;
   return {
     key: `union:${sources.map((source) => source.key).join("|")}`,
     kind: "boolean",
     ordering: ordered ? sources[0].ordering : undefined,
-    read: async ({ limit, cursor }, budget) => {
-      const state = stateOf<State>(cursor, {
-        index: 0,
-        children: sources.map(() => ({ done: false, ready: [] })),
-      });
+    read: async ({ limit, cursor, after }, budget) => {
+      if (!cursor)
+        current = {
+          index: 0,
+          children: sources.map(() => ({ done: false, ready: [] })),
+        };
+      if (!current || (cursor && cursor !== `union-read-${revision}`))
+        throw new Error("Invalid request-local union read receipt.");
+      const state = current;
       const candidates: IndexCandidate[] = [];
       const fill = async (index: number) => {
         const seen = new Set<string>();
         const child = state.children[index];
         while (!child.ready.length && !child.done) {
           const page = await sources[index].read(
-            { limit: ordered ? 1 : limit, cursor: child.cursor },
+            {
+              limit: ordered ? Math.min(limit, 8) : limit,
+              cursor: child.cursor,
+              after,
+            },
             budget,
           );
           if (
@@ -257,7 +271,10 @@ export const unionSource = (sources: CandidateSource[]): CandidateSource => {
       const done = state.children.every(
         (child) => child.done && !child.ready.length,
       );
-      return { candidates, cursor: done ? undefined : JSON.stringify(state) };
+      return {
+        candidates,
+        cursor: done ? undefined : `union-read-${++revision}`,
+      };
     },
   };
 };
@@ -312,14 +329,10 @@ export const orderedFieldSource = (
       lower = leaf.lower;
       upper = leaf.upper;
     } else return [];
-    const bounds = buildStructuredChunkBounds(
-      lower,
-      upper,
-      options.occupancyFields![leaf.field],
-    );
-    // Occupancy keys order criterion chunk before sort token. Only one chunk
-    // can advertise global sort order without a separately merged chunk source.
-    return bounds.upper === `${bounds.lower}\uffff` ? [{ leaf, bounds }] : [];
+    const config = options.occupancyFields![leaf.field];
+    const chunk = encodeStructuredCriterionChunk(lower, config);
+    if (chunk !== encodeStructuredCriterionChunk(upper, config)) return [];
+    return [{ leaf, bounds: { lower: chunk, upper: `${chunk}\uffff` } }];
   })[0];
   const occupancyLeaf = occupancyChoice?.leaf;
   const useOccupancy = !!(
@@ -336,16 +349,33 @@ export const orderedFieldSource = (
     ready: Array<{ sortValue: string | number; sortToken: string }>;
     cell?: { sortValue: string | number; sortToken: string };
   };
+  let current: State | undefined;
+  let revision = 0;
+  const physicalPositions = new Set<string>();
+  const advancing = (page: BackendCandidatePage, partition: string) => {
+    if (page.lastEvaluatedKey === undefined) return;
+    const key = JSON.stringify([partition, page.lastEvaluatedKey]);
+    if (physicalPositions.has(key))
+      throw new IndexQueryError(
+        IndexQueryErrorCode.NON_ADVANCING_SOURCE,
+        "Ordered physical source did not advance.",
+      );
+    physicalPositions.add(key);
+  };
   return {
     key: `ordered:${stableStringify(order)}:${useOccupancy ? stableStringify(occupancyLeaf) : stableStringify(direct)}`,
     kind: "range",
     ordering: [order],
-    read: async ({ limit, cursor }, budget) => {
-      const state = stateOf<State>(cursor, {
-        phase: "present",
-        cellsDone: false,
-        ready: [],
-      });
+    read: async ({ limit, cursor, after }, budget) => {
+      if (!cursor)
+        current = {
+          phase: after?.order[0] === null ? "missing" : "present",
+          cellsDone: false,
+          ready: [],
+        };
+      if (!current || (cursor && cursor !== `field-read-${revision}`))
+        throw new Error("Invalid request-local field read receipt.");
+      const state = current;
       let page: BackendCandidatePage = { candidateIds: [] };
       const candidates: IndexCandidate[] = [];
       const missingEligible = !direct && generation && backend.values.missing;
@@ -363,6 +393,7 @@ export const orderedFieldSource = (
                 limit: Math.min(limit, 16),
                 cursor: state.cells,
                 reverse: order.reverse,
+                fromValue: after?.order[0] ?? undefined,
               },
             );
             if (cells.cursor !== undefined && cells.cursor === state.cells)
@@ -381,8 +412,17 @@ export const orderedFieldSource = (
               order.field,
               state.cell.sortValue,
               state.cell.sortValue,
-              { limit, cursor: state.range, reverse: order.reverse },
+              {
+                limit,
+                cursor: state.range,
+                reverse: order.reverse,
+                after:
+                  after && state.cell.sortValue === after.order[0]
+                    ? { id: after.id, value: after.order[0]! }
+                    : undefined,
+              },
             );
+            advancing(page, state.cell.sortToken);
             if (page.lastEvaluatedKey === undefined) {
               state.cell = undefined;
               state.range = undefined;
@@ -390,7 +430,12 @@ export const orderedFieldSource = (
           }
         } else {
           budget.read();
-          const paging = { limit, cursor: state.range, reverse: order.reverse };
+          const paging = {
+            limit,
+            cursor: state.range,
+            reverse: order.reverse,
+            after: after ? { id: after.id, value: after.order[0]! } : undefined,
+          };
           if (direct?.type === "term")
             page = await backend.values.ranges.between(
               order.field,
@@ -418,6 +463,7 @@ export const orderedFieldSource = (
               paging,
             );
           else page = await backend.values.ranges.all(order.field, paging);
+          advancing(page, "present");
           state.range = page.lastEvaluatedKey;
         }
         budget.examine(page.candidateIds.length);
@@ -442,14 +488,16 @@ export const orderedFieldSource = (
           state.phase = "missing";
           state.range = undefined;
         }
-        return { candidates, cursor: JSON.stringify(state) };
+        return { candidates, cursor: `field-read-${++revision}` };
       }
       budget.read();
       page = await backend.values.missing!.all(generation!, order.field, {
         limit,
         cursor: state.range,
         reverse: order.reverse,
+        after: after?.order[0] === null ? { id: after.id } : undefined,
       });
+      advancing(page, "missing");
       budget.examine(page.candidateIds.length);
       candidates.push(
         ...page.candidateIds.map((id) => ({ id, order: [null] })),
@@ -460,7 +508,7 @@ export const orderedFieldSource = (
         cursor:
           page.lastEvaluatedKey === undefined
             ? undefined
-            : JSON.stringify(state),
+            : `field-read-${++revision}`,
       };
     },
   };
