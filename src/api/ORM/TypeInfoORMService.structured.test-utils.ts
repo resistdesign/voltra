@@ -1,14 +1,14 @@
-import { TypeInfoORMService } from "./TypeInfoORMService";
-import { InMemoryDataItemDBDriver } from "./drivers/InMemoryDataItemDBDriver";
-import { InMemoryItemRelationshipDBDriver } from "./drivers/InMemoryItemRelationshipDBDriver";
-import { StructuredInMemoryBackend } from "./drivers/InMemoryDataItemDBDriver/Indexing/StructuredInMemoryBackend";
+import { ItemRelationshipInfoIdentifyingKeys } from "../../common/ItemRelationshipInfoTypes";
 import { ComparisonOperators } from "../../common/SearchTypes";
 import type {
-  TypeInfoMap,
   TypeInfoDataItem,
+  TypeInfoMap,
 } from "../../common/TypeParsing/TypeInfo";
-import { ItemRelationshipInfoIdentifyingKeys } from "../../common/ItemRelationshipInfoTypes";
 import { createIndexBackend } from "../Indexing/query";
+import { TypeInfoORMService } from "./TypeInfoORMService";
+import { InMemoryDataItemDBDriver } from "./drivers/InMemoryDataItemDBDriver";
+import { StructuredInMemoryBackend } from "./drivers/InMemoryDataItemDBDriver/Indexing/StructuredInMemoryBackend";
+import { InMemoryItemRelationshipDBDriver } from "./drivers/InMemoryItemRelationshipDBDriver";
 
 type Post = {
   id: string;
@@ -146,7 +146,6 @@ const runTypeInfoORMStructuredScenario = async () => {
         },
       },
     },
-    useDAC: false,
   });
 
   const id1 = await orm.create("Post", {
@@ -370,7 +369,6 @@ const runTypeInfoORMStructuredScenario = async () => {
         },
       },
     },
-    useDAC: false,
   });
   const noteId = await noteOrm.create("Note", {
     title: "Roadmap",
@@ -405,8 +403,8 @@ const runTypeInfoORMStructuredScenario = async () => {
     invalidCursorPropagated,
     afterUpdateIds: afterUpdate.items.map((item) => item.id),
     configuredQueryUsedStructured: structuredCallCountAfterConfiguredQuery > 0,
-    unconfiguredQueryFellBackWithoutStructuredCall:
-      structuredCallCountAfterUnindexedQuery ===
+    unconfiguredQueryUsesIdentityUniverse:
+      structuredCallCountAfterUnindexedQuery >
       structuredCallCountAfterConfiguredQuery,
     unindexedTitleIds: unindexedTitleQuery.items.map((item) => item.id),
     nonIdPrimaryFieldIds: noteByTitle.items.map((item) => item.noteKey),
@@ -461,10 +459,10 @@ export const runTypeInfoORMStructuredConfiguredQueryUsedStructuredScenario =
   async () =>
     (await runTypeInfoORMStructuredScenario()).configuredQueryUsedStructured;
 
-export const runTypeInfoORMStructuredUnconfiguredQueryFallbackScenario =
+export const runTypeInfoORMStructuredUnconfiguredIdentityUniverseScenario =
   async () =>
     (await runTypeInfoORMStructuredScenario())
-      .unconfiguredQueryFellBackWithoutStructuredCall;
+      .unconfiguredQueryUsesIdentityUniverse;
 
 export const runTypeInfoORMStructuredUnindexedTitleIdsScenario = async () =>
   (await runTypeInfoORMStructuredScenario()).unindexedTitleIds;

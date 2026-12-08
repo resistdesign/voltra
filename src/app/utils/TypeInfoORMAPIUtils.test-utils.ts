@@ -1,4 +1,4 @@
-import type { TypeInfoORMClientAPI } from "../../common/TypeInfoORM";
+import type { TypeInfoORMAPI } from "../../common/TypeInfoORM";
 import type { TypeInfoORMServiceAPI } from "./TypeInfoORMAPIUtils";
 import { handleRequest, requestHandlerFactory } from "./TypeInfoORMAPIUtils";
 
@@ -10,7 +10,7 @@ type RequestStateSummary = {
   error: any;
 };
 
-const buildApi = (): TypeInfoORMClientAPI =>
+const buildApi = (): TypeInfoORMAPI =>
   ({
     createRelationship: async () => true,
     deleteRelationship: async () => ({
@@ -26,13 +26,16 @@ const buildApi = (): TypeInfoORMClientAPI =>
     },
     delete: async () => true,
     list: async () => ({ items: [], cursor: undefined }),
-  }) as TypeInfoORMClientAPI;
+  }) as TypeInfoORMAPI;
 
-const assertWrappedAPIRejectsContext = (api: TypeInfoORMServiceAPI) => {
-  // @ts-expect-error Wrapped client API must not accept server context args.
-  api.read("book-type", "book-1", undefined, { accessingRoleId: "role-1" });
-  // @ts-expect-error Wrapped client API must not accept server context args.
-  api.listRelationships({ relationshipItemOrigin: {} as any }, { accessingRoleId: "role-1" });
+const assertWrappedAPIRejectsExtraArguments = (api: TypeInfoORMServiceAPI) => {
+  // @ts-expect-error Wrapped client API must not accept extra args.
+  api.read("book-type", "book-1", undefined, { unexpected: true });
+  api.listRelationships(
+    { relationshipItemOrigin: {} as any },
+    // @ts-expect-error API has no trailing caller policy argument.
+    { unexpected: true },
+  );
 };
 
 const runTypeInfoORMAPIUtilsScenario = async () => {

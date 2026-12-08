@@ -211,11 +211,18 @@ export class S3FileDriver implements CloudFileServiceDriver {
     let allContents: ListObjectsCommandOutput["Contents"] = [],
       continuationToken: string | undefined = cursor,
       listAttempted = false;
+    let listAttempts = 0;
+    const seenTokens = new Set<string>();
 
     while (
       (!listAttempted || continuationToken) &&
-      files.length < maxNumberOfFiles
+      allContents.length < maxNumberOfFiles
     ) {
+      if (
+        Number.isFinite(maxNumberOfFiles) &&
+        ++listAttempts > maxNumberOfFiles + 1
+      )
+        throw new Error("S3_FILE_ENUMERATION_BUDGET_EXCEEDED");
       listAttempted = true;
 
       const listObjectsV2CommandOutput: ListObjectsV2CommandOutput =
@@ -236,6 +243,13 @@ export class S3FileDriver implements CloudFileServiceDriver {
       }: ListObjectsV2CommandOutput = listObjectsV2CommandOutput;
 
       allContents = [...allContents, ...Contents];
+      if (
+        NextContinuationToken !== undefined &&
+        (NextContinuationToken === continuationToken ||
+          seenTokens.has(NextContinuationToken))
+      )
+        throw new Error("S3 file enumeration did not advance.");
+      if (NextContinuationToken) seenTokens.add(NextContinuationToken);
       continuationToken = NextContinuationToken;
     }
 

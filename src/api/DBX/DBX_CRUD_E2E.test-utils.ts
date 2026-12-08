@@ -1,5 +1,8 @@
 import type { ListItemsResults } from "../../common/SearchTypes";
-import { assertDbxPagingInvariants, assertDbxStableOrdering } from "./DBXAsserts";
+import {
+  assertDbxPagingInvariants,
+  assertDbxStableOrdering,
+} from "./DBXAsserts";
 import { runDbxRequest } from "./DBXRequest";
 import { createDbxRuntime } from "./DBXRuntime";
 import { DBX_TYPE_INFO_MAP } from "./DBXScenarioConfig";
@@ -214,10 +217,22 @@ export const runDbxCrudListPageIdsScenario = async () =>
   (await runDbxCrudScenario()).listPageIds;
 
 export const runDbxCrudListCursorsScenario = async () =>
-  (await runDbxCrudScenario()).listCursors;
+  (await runDbxCrudScenario()).listCursors.map((cursor) =>
+    cursor ? JSON.parse(cursor) : undefined,
+  );
 
-export const runDbxCrudPagingScenario = async () =>
-  (await runDbxCrudScenario()).paging;
+export const runDbxCrudPagingScenario = async () => {
+  const paging = (await runDbxCrudScenario()).paging;
+  return {
+    ...paging,
+    transcript: {
+      ...paging.transcript,
+      cursors: paging.transcript.cursors.map((cursor) =>
+        cursor ? JSON.parse(cursor) : undefined,
+      ),
+    },
+  };
+};
 
 export const runDbxCrudOrderingScenario = async () =>
   (await runDbxCrudScenario()).ordering;

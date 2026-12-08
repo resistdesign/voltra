@@ -3,67 +3,73 @@
  *
  * DynamoDB-backed structured indexing reader/writer implementations.
  */
-import type {
-  DynamoQueryClient,
-  KeysAndAttributes,
-  WriteRequest,
-} from "./Types";
-import type { DocId } from "../../../../Indexing/Types";
-import { INDEX_ITEM_KINDS } from "../../../../Indexing/IndexTable";
 import {
-  assertDynamoIndexSortKey,
-  assertIndexTableConfig,
-  type IndexTableConfig,
-} from "./IndexTable";
+  buildIndexDocumentSortKey,
+  encodeSortableIndexValue,
+  INDEX_ITEM_KINDS,
+} from "../../../../Indexing/IndexTable";
 import type {
   StructuredDocumentListOptions,
   StructuredDocumentPage,
   StructuredSearchDependencies,
 } from "../../../../Indexing/structured/SearchStructured";
-import type {
-  StructuredQueryOptions,
-  WhereValue,
-} from "../../../../Indexing/structured/Types";
-import { IndexMutationCoordinator } from "./IndexMutationCoordinator";
-import type { StructuredStringTokenizerConfig } from "../../../../Indexing/structured/StructuredStringLike";
 import {
-  buildStructuredTermKey,
-  buildStructuredDocFieldsKey,
-  buildStructuredRangePartitionKey,
   buildStructuredDocFieldsItem,
+  buildStructuredDocFieldsKey,
+  buildStructuredRangeKey,
+  buildStructuredRangePartitionKey,
+  buildStructuredTermItem,
+  buildStructuredTermKey,
   serializeStructuredValue,
-  type StructuredDocFieldsState,
   type StructuredDocFieldsItem,
   type StructuredDocFieldsRecord,
+  type StructuredDocFieldsState,
   type StructuredRangeIndexItem,
   type StructuredRangeIndexKey,
   type StructuredTermIndexItem,
   type StructuredTermIndexKey,
 } from "../../../../Indexing/structured/StructuredIndexRecords";
 import {
-  structuredDocFieldsSchema,
-  structuredRangeIndexSchema,
-  structuredTermIndexSchema,
-} from "./StructuredSchema";
-import {
-  StructuredIndexWriter,
-  type StructuredWriterOptions,
-  type StructuredWriterDependencies,
-} from "../../../../Indexing/structured/StructuredWriter";
-import {
-  INITIAL_STRUCTURED_OCCUPANCY_GENERATION,
   buildStructuredGenerationStateItem,
   buildStructuredGenerationStateKey,
-  buildStructuredMissingPartitionKey,
   buildStructuredMissingItems,
+  buildStructuredMissingPartitionKey,
   buildStructuredOccupancyItems,
   buildStructuredOccupancyPartitionKey,
+  INITIAL_STRUCTURED_OCCUPANCY_GENERATION,
   type StructuredOccupancyBackfillDocument,
   type StructuredOccupancyGenerationState,
   type StructuredOccupancyItem,
 } from "../../../../Indexing/structured/StructuredOccupancy";
+import type { StructuredStringTokenizerConfig } from "../../../../Indexing/structured/StructuredStringLike";
 import type { StructuredDerivedMutation } from "../../../../Indexing/structured/StructuredWriter";
+import {
+  StructuredIndexWriter,
+  type StructuredWriterDependencies,
+  type StructuredWriterOptions,
+} from "../../../../Indexing/structured/StructuredWriter";
+import type {
+  StructuredQueryOptions,
+  WhereValue,
+} from "../../../../Indexing/structured/Types";
+import type { DocId } from "../../../../Indexing/Types";
+import { IndexMutationCoordinator } from "./IndexMutationCoordinator";
+import {
+  assertDynamoIndexSortKey,
+  assertIndexTableConfig,
+  type IndexTableConfig,
+} from "./IndexTable";
 import { listDynamoIndexItemsByKind } from "./MaintenanceEnumeration";
+import {
+  structuredDocFieldsSchema,
+  structuredRangeIndexSchema,
+  structuredTermIndexSchema,
+} from "./StructuredSchema";
+import type {
+  DynamoQueryClient,
+  KeysAndAttributes,
+  WriteRequest,
+} from "./Types";
 
 type DynamoKey = Record<string, unknown>;
 
@@ -120,6 +126,7 @@ const buildRangeUpperKey = (value: WhereValue): string =>
  * Read-only structured queries against DynamoDB term/range indexes.
  */
 export class StructuredDdbReader implements StructuredSearchDependencies {
+  readonly supportsSeek = true as const;
   private readonly client: DynamoQueryClient;
   private readonly termTableName: string;
   private readonly rangeTableName: string;
@@ -144,6 +151,37 @@ export class StructuredDdbReader implements StructuredSearchDependencies {
    * Term query implementation for structured search.
    */
   terms = {
+    list: async (options: StructuredDocumentListOptions = {}) => {
+      const page = await listDynamoIndexItemsByKind({
+        client: this.client,
+        table: this.table,
+        kind: INDEX_ITEM_KINDS.structuredTerm,
+        cursor: decodeCursorKey(options.cursor),
+        limit: options.limit ?? 100,
+        hydrateBaseItems: true,
+      });
+      const items = page.items as StructuredTermIndexItem[];
+      return {
+        items,
+        cursor: encodeCursorKey(page.cursor),
+        evaluatedCount: items.length,
+      };
+    },
+    has: async (
+      field: string,
+      mode: "eq" | "contains",
+      value: WhereValue,
+      id: DocId,
+    ) =>
+      !!(
+        await this.client.getItem({
+          TableName: this.termTableName,
+          Key: {
+            pk: buildStructuredTermKey(field, value, mode),
+            sk: buildStructuredTermItem(field, value, mode, id).sk,
+          },
+        })
+      ).Item,
     /**
      * @param field Field name to query.
      * @param mode Term match mode.
@@ -156,7 +194,11 @@ export class StructuredDdbReader implements StructuredSearchDependencies {
       mode: "eq" | "contains",
       value: WhereValue,
       options: StructuredQueryOptions = {},
-    ): Promise<{ candidateIds: DocId[]; lastEvaluatedKey?: string }> => {
+    ): Promise<{
+      candidateIds: DocId[];
+      lastEvaluatedKey?: string;
+      orderValues?: WhereValue[];
+    }> => {
       const termKey = buildStructuredTermKey(field, value, mode);
       const response = await this.client.query({
         TableName: this.termTableName,
@@ -167,7 +209,14 @@ export class StructuredDdbReader implements StructuredSearchDependencies {
         ExpressionAttributeValues: {
           ":termKey": termKey,
         },
-        ExclusiveStartKey: decodeCursorKey(options.cursor),
+        ExclusiveStartKey:
+          decodeCursorKey(options.cursor) ??
+          (options.after
+            ? {
+                pk: buildStructuredTermKey(field, value, mode),
+                sk: buildIndexDocumentSortKey(options.after.id),
+              }
+            : undefined),
         Limit: options.limit,
         ScanIndexForward: !options.reverse,
       });
@@ -198,7 +247,11 @@ export class StructuredDdbReader implements StructuredSearchDependencies {
       lower: WhereValue,
       upper: WhereValue,
       options: StructuredQueryOptions = {},
-    ): Promise<{ candidateIds: DocId[]; lastEvaluatedKey?: string }> => {
+    ): Promise<{
+      candidateIds: DocId[];
+      lastEvaluatedKey?: string;
+      orderValues?: WhereValue[];
+    }> => {
       const response = await this.client.query({
         TableName: this.rangeTableName,
         KeyConditionExpression:
@@ -212,7 +265,17 @@ export class StructuredDdbReader implements StructuredSearchDependencies {
           ":lower": buildRangeLowerKey(lower),
           ":upper": buildRangeUpperKey(upper),
         },
-        ExclusiveStartKey: decodeCursorKey(options.cursor),
+        ExclusiveStartKey:
+          decodeCursorKey(options.cursor) ??
+          (options.after
+            ? {
+                pk: buildStructuredRangePartitionKey(field),
+                sk: buildStructuredRangeKey(
+                  options.after.value!,
+                  options.after.id,
+                ),
+              }
+            : undefined),
         Limit: options.limit,
         ScanIndexForward: !options.reverse,
       });
@@ -222,6 +285,7 @@ export class StructuredDdbReader implements StructuredSearchDependencies {
 
       return {
         candidateIds,
+        orderValues: items.map((item) => item.value),
         lastEvaluatedKey: encodeCursorKey(response.LastEvaluatedKey),
       };
     },
@@ -235,7 +299,11 @@ export class StructuredDdbReader implements StructuredSearchDependencies {
       field: string,
       lower: WhereValue,
       options: StructuredQueryOptions = {},
-    ): Promise<{ candidateIds: DocId[]; lastEvaluatedKey?: string }> => {
+    ): Promise<{
+      candidateIds: DocId[];
+      lastEvaluatedKey?: string;
+      orderValues?: WhereValue[];
+    }> => {
       const response = await this.client.query({
         TableName: this.rangeTableName,
         KeyConditionExpression: "#field = :field AND #rangeKey >= :lower",
@@ -247,7 +315,17 @@ export class StructuredDdbReader implements StructuredSearchDependencies {
           ":field": buildStructuredRangePartitionKey(field),
           ":lower": buildRangeLowerKey(lower),
         },
-        ExclusiveStartKey: decodeCursorKey(options.cursor),
+        ExclusiveStartKey:
+          decodeCursorKey(options.cursor) ??
+          (options.after
+            ? {
+                pk: buildStructuredRangePartitionKey(field),
+                sk: buildStructuredRangeKey(
+                  options.after.value!,
+                  options.after.id,
+                ),
+              }
+            : undefined),
         Limit: options.limit,
         ScanIndexForward: !options.reverse,
       });
@@ -257,6 +335,7 @@ export class StructuredDdbReader implements StructuredSearchDependencies {
 
       return {
         candidateIds,
+        orderValues: items.map((item) => item.value),
         lastEvaluatedKey: encodeCursorKey(response.LastEvaluatedKey),
       };
     },
@@ -270,7 +349,11 @@ export class StructuredDdbReader implements StructuredSearchDependencies {
       field: string,
       upper: WhereValue,
       options: StructuredQueryOptions = {},
-    ): Promise<{ candidateIds: DocId[]; lastEvaluatedKey?: string }> => {
+    ): Promise<{
+      candidateIds: DocId[];
+      lastEvaluatedKey?: string;
+      orderValues?: WhereValue[];
+    }> => {
       const response = await this.client.query({
         TableName: this.rangeTableName,
         KeyConditionExpression: "#field = :field AND #rangeKey <= :upper",
@@ -282,7 +365,17 @@ export class StructuredDdbReader implements StructuredSearchDependencies {
           ":field": buildStructuredRangePartitionKey(field),
           ":upper": buildRangeUpperKey(upper),
         },
-        ExclusiveStartKey: decodeCursorKey(options.cursor),
+        ExclusiveStartKey:
+          decodeCursorKey(options.cursor) ??
+          (options.after
+            ? {
+                pk: buildStructuredRangePartitionKey(field),
+                sk: buildStructuredRangeKey(
+                  options.after.value!,
+                  options.after.id,
+                ),
+              }
+            : undefined),
         Limit: options.limit,
         ScanIndexForward: !options.reverse,
       });
@@ -292,6 +385,7 @@ export class StructuredDdbReader implements StructuredSearchDependencies {
 
       return {
         candidateIds,
+        orderValues: items.map((item) => item.value),
         lastEvaluatedKey: encodeCursorKey(response.LastEvaluatedKey),
       };
     },
@@ -299,7 +393,11 @@ export class StructuredDdbReader implements StructuredSearchDependencies {
     all: async (
       field: string,
       options: StructuredQueryOptions = {},
-    ): Promise<{ candidateIds: DocId[]; lastEvaluatedKey?: string }> => {
+    ): Promise<{
+      candidateIds: DocId[];
+      lastEvaluatedKey?: string;
+      orderValues?: WhereValue[];
+    }> => {
       const response = await this.client.query({
         TableName: this.rangeTableName,
         KeyConditionExpression: "#field = :field",
@@ -309,13 +407,24 @@ export class StructuredDdbReader implements StructuredSearchDependencies {
         ExpressionAttributeValues: {
           ":field": buildStructuredRangePartitionKey(field),
         },
-        ExclusiveStartKey: decodeCursorKey(options.cursor),
+        ExclusiveStartKey:
+          decodeCursorKey(options.cursor) ??
+          (options.after
+            ? {
+                pk: buildStructuredRangePartitionKey(field),
+                sk: buildStructuredRangeKey(
+                  options.after.value!,
+                  options.after.id,
+                ),
+              }
+            : undefined),
         Limit: options.limit,
         ScanIndexForward: !options.reverse,
       });
       const items = (response.Items ?? []) as StructuredRangeIndexItem[];
       return {
         candidateIds: items.map((item) => item.docId),
+        orderValues: items.map((item) => item.value),
         lastEvaluatedKey: encodeCursorKey(response.LastEvaluatedKey),
       };
     },
@@ -342,6 +451,18 @@ export class StructuredDdbReader implements StructuredSearchDependencies {
       upperChunk,
       options = {},
     ) => {
+      const cellKey =
+        options.fromValue === undefined
+          ? undefined
+          : `${lowerChunk}#${encodeSortableIndexValue(options.fromValue)}`;
+      const seekLower =
+        cellKey && !options.reverse && cellKey > lowerChunk
+          ? cellKey
+          : lowerChunk;
+      const seekUpper =
+        cellKey && options.reverse && cellKey < upperChunk
+          ? cellKey
+          : upperChunk;
       const response = await this.client.query({
         TableName: this.rangeTableName,
         KeyConditionExpression: "#pk = :pk AND #sk BETWEEN :lower AND :upper",
@@ -352,8 +473,8 @@ export class StructuredDdbReader implements StructuredSearchDependencies {
             criterionField,
             sortField,
           ),
-          ":lower": assertDynamoIndexSortKey(lowerChunk),
-          ":upper": assertDynamoIndexSortKey(upperChunk),
+          ":lower": assertDynamoIndexSortKey(seekLower),
+          ":upper": assertDynamoIndexSortKey(seekUpper),
         },
         ExclusiveStartKey: decodeCursorKey(options.cursor),
         Limit: options.limit,
@@ -380,8 +501,16 @@ export class StructuredDdbReader implements StructuredSearchDependencies {
         ExpressionAttributeValues: {
           ":pk": buildStructuredMissingPartitionKey(generation, sortField),
         },
-        ExclusiveStartKey: decodeCursorKey(options.cursor),
+        ExclusiveStartKey:
+          decodeCursorKey(options.cursor) ??
+          (options.after
+            ? {
+                pk: buildStructuredMissingPartitionKey(generation, sortField),
+                sk: buildIndexDocumentSortKey(options.after.id),
+              }
+            : undefined),
         Limit: options.limit,
+        ScanIndexForward: !options.reverse,
       });
       const items = (response.Items ?? []) as Array<{ docId: DocId }>;
       return {

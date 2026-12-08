@@ -1,4 +1,3 @@
-import type { DACRole } from "../../DataAccessControl";
 import type { IndexingRelationshipDriver } from "../drivers";
 import type { TypeInfoORMService } from "../TypeInfoORMService";
 import type {
@@ -20,7 +19,6 @@ export type ORMServiceContext = {
     | "indexItemIndexes"
     | "removeItemIndexes"
   >;
-  dacRoleCache: Record<string, DACRole>;
   indexingRelationshipDriver?: IndexingRelationshipDriver;
   operationObservers: Set<TypeInfoORMOperationObserver>;
 };

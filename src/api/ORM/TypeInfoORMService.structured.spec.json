@@ -68,7 +68,7 @@
       "expectation": true
     },
     {
-      "export": "runTypeInfoORMStructuredUnconfiguredQueryFallbackScenario",
+      "export": "runTypeInfoORMStructuredUnconfiguredIdentityUniverseScenario",
       "conditions": [],
       "operation": "===",
       "expectation": true

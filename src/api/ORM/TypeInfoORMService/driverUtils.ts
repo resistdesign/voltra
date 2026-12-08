@@ -89,6 +89,12 @@ export const getWrappedDriverWithExtendedErrorData = <
     );
   }
 
+  if (driver.listItemsByIdentity)
+    driverWrapper.listItemsByIdentity = driver.listItemsByIdentity.bind(driver);
+  if (driver.readItemStronglyConsistent)
+    driverWrapper.readItemStronglyConsistent =
+      driver.readItemStronglyConsistent.bind(driver);
+  if (driver.readItems) driverWrapper.readItems = driver.readItems.bind(driver);
   return driverWrapper;
 };
 

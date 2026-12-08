@@ -1,11 +1,11 @@
 import { useCallback, useState } from "react";
-import { TypeInfoORMAPIRoutePaths } from "../../../../../../src/common/TypeInfoORM";
-import type { TypeInfoORMClientAPI } from "../../../../../../src/common/TypeInfoORM";
 import { getSimpleId } from "../../../../../../src/common/IdGeneration";
+import type { TypeInfoORMAPI } from "../../../../../../src/common/TypeInfoORM";
+import { TypeInfoORMAPIRoutePaths } from "../../../../../../src/common/TypeInfoORM";
 
 export type RequestLogEntry = {
   id: string;
-  methodName: keyof TypeInfoORMClientAPI;
+  methodName: keyof TypeInfoORMAPI;
   path: TypeInfoORMAPIRoutePaths;
   args: any[];
   status: "pending" | "success" | "error";
@@ -14,10 +14,7 @@ export type RequestLogEntry = {
   timestamp: string;
 };
 
-const ORM_METHOD_PATHS: Record<
-  keyof TypeInfoORMClientAPI,
-  TypeInfoORMAPIRoutePaths
-> =
+const ORM_METHOD_PATHS: Record<keyof TypeInfoORMAPI, TypeInfoORMAPIRoutePaths> =
   {
     create: TypeInfoORMAPIRoutePaths.CREATE,
     read: TypeInfoORMAPIRoutePaths.READ,
@@ -34,8 +31,8 @@ export const useDemoLogger = () => {
   const [requestLog, setRequestLog] = useState<RequestLogEntry[]>([]);
 
   const logRequest = useCallback(
-    async <T,>(
-      methodName: keyof TypeInfoORMClientAPI,
+    async <T>(
+      methodName: keyof TypeInfoORMAPI,
       args: any[],
       request: () => Promise<T>,
     ): Promise<T> => {

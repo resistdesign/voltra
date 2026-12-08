@@ -1,28 +1,33 @@
-import { TypeInfoORMClient } from "./TypeInfoORMClient";
-import type { ServiceConfig } from "./Service";
-import type { TypeInfoDataItem } from "../../common/TypeParsing/TypeInfo";
-import type { ListItemsConfig } from "../../common/SearchTypes";
 import type { BaseItemRelationshipInfo } from "../../common/ItemRelationshipInfoTypes";
+import type { ListItemsConfig } from "../../common/SearchTypes";
 import {
   TypeInfoORMUpdateOperators,
-  type TypeInfoORMClientAPI,
+  type TypeInfoORMAPI,
 } from "../../common/TypeInfoORM";
+import type { TypeInfoDataItem } from "../../common/TypeParsing/TypeInfo";
+import type { ServiceConfig } from "./Service";
+import { TypeInfoORMClient } from "./TypeInfoORMClient";
 
-const assertTypeInfoORMClientAPIRejectsContext = (
-  clientAPI: TypeInfoORMClientAPI,
+const assertTypeInfoORMAPIRejectsExtraArguments = (
+  clientAPI: TypeInfoORMAPI,
 ) => {
-  // @ts-expect-error Client API must not accept server context arguments.
-  clientAPI.read("Book", "book-1", undefined, { accessingRoleId: "role-1" });
-  clientAPI.update("Book", { id: "book-1", title: "Beta" }, {
-    fieldOperators: {
-      title: TypeInfoORMUpdateOperators.NUMBER.INCREMENT,
+  // @ts-expect-error Client API must not accept extra arguments.
+  clientAPI.read("Book", "book-1", undefined, { unexpected: true });
+  clientAPI.update(
+    "Book",
+    { id: "book-1", title: "Beta" },
+    {
+      fieldOperators: {
+        title: TypeInfoORMUpdateOperators.NUMBER.INCREMENT,
+      },
     },
-  // @ts-expect-error Client API must not accept server context arguments.
-  }, {
-    accessingRoleId: "role-1",
+    // @ts-expect-error API has no trailing caller policy argument.
+    { unexpected: true },
+  );
+  // @ts-expect-error Client API must not accept extra arguments.
+  clientAPI.createRelationship({} as BaseItemRelationshipInfo, {
+    unexpected: true,
   });
-  // @ts-expect-error Client API must not accept server context arguments.
-  clientAPI.createRelationship({} as BaseItemRelationshipInfo, { accessingRoleId: "role-1" });
 };
 
 const runTypeInfoORMClientScenario = async () => {

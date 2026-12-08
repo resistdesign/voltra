@@ -108,12 +108,19 @@ export type WhereOr = {
  * Structured query expression.
  */
 export type Where =
-  WhereAnd | WhereOr | StructuredTermWhere | StructuredRangeWhere;
+  | WhereAnd
+  | WhereOr
+  | StructuredTermWhere
+  | StructuredRangeWhere;
 
 /**
  * Paging options for structured queries.
  */
 export type StructuredQueryOptions = {
+  /** Strict logical seek in this stream's direction, including typed identity ties. */
+  after?: { id: DocId; value?: WhereValue };
+  /** Inclusive occupancy cell seek; only valid for one criterion chunk. */
+  fromValue?: WhereValue;
   /**
    * Optional maximum number of candidates to return.
    */

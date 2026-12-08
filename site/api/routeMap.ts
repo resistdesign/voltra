@@ -1,17 +1,19 @@
 import {
-  DACConstraintType,
   DynamoDBDataItemDBDriver,
   addRouteMapToRouteMap,
   addRoutesToRouteMap,
-  getTypeInfoORMRouteMap,
   getTypeInfoORMIndexingConfigFromTypeInfoMap,
+  getTypeInfoORMRouteMap,
   type RouteMap,
-  type DACRole,
-  type BaseTypeInfoORMServiceConfig,
+  type TypeInfoORMServiceConfig,
 } from "../../src/api";
 import type { TypeInfo } from "../../src/common";
 import { DEMO_ORM_ROUTE_PATH } from "../common/Constants";
-import { DemoTypeInfoMap } from "../common/DemoTypeInfoMap";
+import { DemoCollectionTypeInfoMap } from "../common/DemoCollections";
+import {
+  addDemoHealthMCPToRouteMap,
+  demoHealthOperationRecorder,
+} from "./health";
 import {
   indexBackend,
   indexMutationCoordinator,
@@ -19,10 +21,6 @@ import {
   structuredStringTokenizer,
 } from "./indexing";
 import { addDemoMCPToRouteMap } from "./mcp";
-import {
-  addDemoHealthMCPToRouteMap,
-  demoHealthOperationRecorder,
-} from "./health";
 
 /**
  * Base route map containing lightweight demo routes that do not rely on DynamoDB.
@@ -46,12 +44,13 @@ export const ROUTE_MAP: RouteMap = addRoutesToRouteMap({}, [
  * Shared demo ORM configuration used by both RPC routes and MCP tools.
  */
 export const DEMO_ORM_CONFIG = {
-  typeInfoMap: DemoTypeInfoMap,
+  typeInfoMap: DemoCollectionTypeInfoMap,
   /**
    * Supplies a DynamoDB driver keyed by the demo type's primary field.
    */
   getDriver: (typeName: string) => {
-    const { primaryField }: Partial<TypeInfo> = DemoTypeInfoMap[typeName] || {};
+    const { primaryField }: Partial<TypeInfo> =
+      DemoCollectionTypeInfoMap[typeName] || {};
 
     if (primaryField) {
       const tableName =
@@ -68,51 +67,30 @@ export const DEMO_ORM_CONFIG = {
   observability: {
     onOperation: demoHealthOperationRecorder.observe,
   },
-  indexing: getTypeInfoORMIndexingConfigFromTypeInfoMap(DemoTypeInfoMap, {
-    mutationCoordinator: indexMutationCoordinator,
-    backend: indexBackend,
-    tokenizer: structuredStringTokenizer,
-    allowFullScanFallback: true,
-    relations: {
-      backend: relationalBackend,
-      /**
-       * Generates a stable relation name for an origin type and field pair.
-       */
-      relationNameFor: (fromTypeName, fromTypeFieldName) =>
-        `${fromTypeName}.${fromTypeFieldName}`,
+  indexing: getTypeInfoORMIndexingConfigFromTypeInfoMap(
+    DemoCollectionTypeInfoMap,
+    {
+      mutationCoordinator: indexMutationCoordinator,
+      backend: indexBackend,
+      tokenizer: structuredStringTokenizer,
+      allowFullScanFallback: true,
+      relations: {
+        backend: relationalBackend,
+        /**
+         * Generates a stable relation name for an origin type and field pair.
+         */
+        relationNameFor: (fromTypeName, fromTypeFieldName) =>
+          `${fromTypeName}.${fromTypeFieldName}`,
+      },
     },
-  }),
-} satisfies BaseTypeInfoORMServiceConfig;
+  ),
+} satisfies TypeInfoORMServiceConfig;
 
 const ROUTE_MAP_WITH_ORM: RouteMap = addRouteMapToRouteMap(
   ROUTE_MAP,
-  getTypeInfoORMRouteMap(
-    DEMO_ORM_CONFIG,
-    {
-      itemResourcePathPrefix: ["ORM"],
-      relationshipResourcePathPrefix: ["REL"],
-      getDACRoleById: async (id: string): Promise<DACRole> => ({
-        id,
-        constraints: [
-          {
-            type: DACConstraintType.ALLOW,
-            pathIsPrefix: true,
-            resourcePath: ["ORM"],
-          },
-          {
-            type: DACConstraintType.ALLOW,
-            pathIsPrefix: true,
-            resourcePath: ["REL"],
-          },
-        ],
-      }),
-      getOwnerPrefix: async () => ["owner", "demo"],
-    },
-    (authInfo) => authInfo?.userId ?? "demo-role",
-    {
-      public: true,
-    },
-  ),
+  getTypeInfoORMRouteMap(DEMO_ORM_CONFIG, {
+    public: true,
+  }),
   DEMO_ORM_ROUTE_PATH,
 );
 

@@ -56,3 +56,14 @@ How to add a new entity type screen
 2. Create a screen in `EndToEndDemo/screens/` using the existing layout helpers.
 3. Add hooks or extend existing hooks under `EndToEndDemo/hooks/` as needed.
 4. Wire the screen into `EndToEndDemo.tsx` and update transitions.
+
+Query positions and index maintenance
+
+- ORM continuations are small plain logical keysets containing only the last
+  authorized emitted tuple and typed identity, version and public query identity.
+  The API validates every field and rechecks current access; tokens grant no
+  authority and require no server secret or deployment parameter.
+- Clients pass positions back with the same type/query/order. Deleted or moved boundary records remain valid logical positions. Live paging is not a snapshot.
+- Optional S3 field ordering over existing data affected by missing initial
+  occupancy writes requires the existing generation rebuild described in the
+  indexing README. This change does not deploy or repair live resources.

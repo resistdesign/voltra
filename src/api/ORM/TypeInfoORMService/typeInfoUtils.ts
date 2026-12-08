@@ -57,34 +57,27 @@ export const resolveIndexFields = (
     ),
   ).sort();
 
-/** Resolve one globally ordered value capability. */
+/** Resolve the complete logical tuple and its physical field mappings. */
 export const resolveIndexOrderBy = (
   service: ORMServiceContext,
   typeName: string,
   sortFields: ListItemsConfig["sortFields"],
-): { field: string; reverse?: boolean; optional?: boolean } | undefined => {
-  if (!sortFields?.length) {
-    return undefined;
-  }
-  if (sortFields.length !== 1 || !sortFields[0].field) {
-    throw {
-      message: TypeInfoORMServiceError.INDEXING_UNSUPPORTED_COMBINATION,
-      typeName,
+): import("../../Indexing/query").IndexOrderBy[] =>
+  (sortFields ?? []).map(({ field, reverse }) => {
+    if (!field) throw new Error("QUERY_FIELD_ACCESS_DENIED");
+    const info = getTypeInfo(service, typeName).fields?.[field];
+    if (!info || info.array || info.typeReference)
+      throw new Error("QUERY_ORDER_REQUIRES_SCALAR_FIELD");
+    const capability = getIndexedFieldCapabilities(service, typeName)[field];
+    return {
+      field: qualifyIndexField(typeName, capability?.field ?? field),
+      reverse,
+      optional: info.optional,
+      valueType:
+        info.type === "string" ||
+        info.type === "number" ||
+        info.type === "boolean"
+          ? info.type
+          : undefined,
     };
-  }
-
-  const { field, reverse } = sortFields[0];
-  const capability = getIndexedFieldCapabilities(service, typeName)[field];
-  if (!capability?.range) {
-    throw {
-      message: TypeInfoORMServiceError.INDEXING_UNSUPPORTED_COMBINATION,
-      typeName,
-      fieldName: field,
-    };
-  }
-  return {
-    field: qualifyIndexField(typeName, capability.field ?? field),
-    reverse,
-    optional: capability.optional,
-  };
-};
+  });

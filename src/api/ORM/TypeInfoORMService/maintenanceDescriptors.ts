@@ -1,3 +1,7 @@
+import {
+  typeFromIdentityField,
+  typeIdentityField,
+} from "../../Indexing/typeIdentity";
 /** Internal maintenance descriptors for TypeInfoORMService. */
 
 import { TypeInfoORMServiceError } from "../../../common/TypeInfoORM";
@@ -31,7 +35,10 @@ export const getIndexMaintenanceTypeDescriptors = (
   for (const typeName of Object.keys(service.config.typeInfoMap).sort()) {
     const typeInfo = getTypeInfo(service, typeName);
     const capabilities = getIndexedFieldCapabilities(service, typeName);
-    const structuredFields: string[] = [];
+    const structuredFields: string[] = service.config.indexing?.backend
+      .valueWriter
+      ? [typeIdentityField(typeName)]
+      : [];
     const textFields: string[] = [];
 
     for (const [fieldName, capability] of Object.entries(capabilities)) {
@@ -101,6 +108,9 @@ export const getIndexMaintenanceTypeDescriptors = (
       primaryField: String(typeInfo.primaryField),
       qualifiedFieldPrefix: qualifyIndexField(typeName, ""),
       indexFingerprint: JSON.stringify({
+        identityVersion: service.config.indexing?.backend.valueWriter
+          ? 1
+          : undefined,
         primaryField: String(typeInfo.primaryField),
         typeFields: sortedTypeFields,
         indexCapabilities: sortedCapabilities,
@@ -121,8 +131,55 @@ export const getIndexMaintenanceTypeDescriptors = (
 export const listStructuredIndexDocuments = async (
   service: ORMServiceContext,
   options: StructuredDocumentListOptions = {},
-): Promise<StructuredDocumentPage | undefined> =>
-  service.config.indexing?.backend.values.documents?.list?.(options);
+): Promise<StructuredDocumentPage | undefined> => {
+  const backend = service.config.indexing?.backend.values;
+  if (!backend?.documents?.list) return undefined;
+  const position = options.cursor
+    ? JSON.parse(options.cursor)
+    : { phase: "documents" };
+  if (position.phase === "documents") {
+    const page = await backend.documents.list({
+      ...options,
+      cursor: position.cursor,
+    });
+    if (page.cursor || page.documents.length > 0 || !backend.terms.list)
+      return {
+        ...page,
+        cursor: page.cursor
+          ? JSON.stringify({ phase: "documents", cursor: page.cursor })
+          : backend.terms.list
+            ? JSON.stringify({ phase: "terms" })
+            : undefined,
+      };
+    position.phase = "terms";
+    position.cursor = undefined;
+  }
+  if (position.phase !== "terms" || !backend.terms.list)
+    throw new Error("Invalid structured maintenance position.");
+  const page = await backend.terms.list({
+    ...options,
+    cursor: position.cursor,
+  });
+  const documents: StructuredDocumentPage["documents"] = [];
+  for (const row of page.items) {
+    const typeName = typeFromIdentityField(row.field);
+    if (typeName === undefined) continue;
+    const mirror = await backend.documents.get(row.docId, typeName);
+    if (!mirror?.[row.field])
+      documents.push({
+        typeName,
+        docId: row.docId,
+        fields: { [row.field]: true },
+      });
+  }
+  return {
+    documents,
+    evaluatedCount: page.evaluatedCount ?? page.items.length,
+    cursor: page.cursor
+      ? JSON.stringify({ phase: "terms", cursor: page.cursor })
+      : undefined,
+  };
+};
 
 /**
  * Enumerate bounded full-text document mirrors when supported.

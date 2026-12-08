@@ -89,6 +89,19 @@ export type DataItemDBDriver<
     uniqueIdentifier: ItemType[UniquelyIdentifyingFieldName],
     selectedFields?: (keyof ItemType)[],
   ): Promise<Partial<ItemType>>;
+  /** Native deterministic typed-identity seek; absent means bounded exact enumeration is required. */
+  listItemsByIdentity?(options: {
+    limit: number;
+    after?: string | number;
+  }): Promise<{ items: Partial<ItemType>[]; hasMore: boolean }>;
+  /** Bounded bulk hydration; omit missing records and preserve typed identifiers.
+   * Invoke onRead for each physical batch/request, including bounded retries. */
+  readItems?(
+    identifiers: ItemType[UniquelyIdentifyingFieldName][],
+    options?: { onRead?: () => void },
+  ): Promise<
+    ReadonlyMap<ItemType[UniquelyIdentifyingFieldName], Partial<ItemType>>
+  >;
   /**
    * Optional strongly consistent read used by destructive maintenance safety checks.
    *

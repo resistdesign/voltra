@@ -14,6 +14,10 @@ import { TypeInfoORMServiceError } from "../../../common/TypeInfoORM";
 import { qualifyIndexField } from "../../Indexing/fieldQualification";
 import {
   stableStringify,
+  DEFAULT_INDEX_SEARCH_LIMITS,
+  IndexQueryError,
+  IndexQueryErrorCode,
+  type IndexSearchLimits,
   type IndexedFieldCapabilities,
   type IndexExpression,
   type IndexQueryValue,
@@ -67,6 +71,7 @@ const compileCriterion = (
   typeName: string,
   criterion: FieldCriterion,
   capabilities: Record<string, IndexedFieldCapabilities>,
+  limits: Pick<IndexSearchLimits, "maxOrBranches" | "maxLeafCount">,
 ): IndexExpression => {
   const capability = capabilities[criterion.fieldName];
   if (!capability) {
@@ -115,6 +120,14 @@ const compileCriterion = (
       ) {
         return unsupported(criterion);
       }
+      if (
+        criterion.valueOptions.length >
+        Math.min(limits.maxOrBranches, limits.maxLeafCount)
+      )
+        throw new IndexQueryError(
+          IndexQueryErrorCode.BUDGET_EXCEEDED,
+          "IN options exceed the configured bounded branch/leaf limit.",
+        );
       const values = criterion.valueOptions.map((value) =>
         scalar(value, criterion),
       );
@@ -170,6 +183,7 @@ export const criteriaToIndexExpression = (
   typeName: string,
   criteria: SearchCriteria | undefined,
   capabilities: Record<string, IndexedFieldCapabilities> | undefined,
+  limits: Partial<IndexSearchLimits> = {},
 ): IndexExpression | undefined => {
   if (criteria === undefined) return undefined;
   validateSearchCriteria(criteria);
@@ -184,7 +198,10 @@ export const criteriaToIndexExpression = (
       if (children.length === 1) return children[0];
       return "and" in node ? { and: children } : { or: children };
     }
-    return compileCriterion(typeName, node, capabilities ?? {});
+    return compileCriterion(typeName, node, capabilities ?? {}, {
+      ...DEFAULT_INDEX_SEARCH_LIMITS,
+      ...limits,
+    });
   };
   return compile(criteria);
 };

@@ -1,29 +1,20 @@
+import { ItemRelationshipInfoIdentifyingKeys } from "../../common/ItemRelationshipInfoTypes";
 import {
   ComparisonOperators as Op,
   type SearchCriteria,
 } from "../../common/SearchTypes";
-import {
-  type TypeInfoMap,
-  type TypeInfoDataItem,
-} from "../../common/TypeParsing/TypeInfo";
-import { validateSearchCriteria } from "../../common/SearchValidation";
 import { doesTypeInfoDataItemMatchSearchCriteria as matches } from "../../common/SearchUtils";
+import { validateSearchCriteria } from "../../common/SearchValidation";
 import {
-  DACConstraintType as Rule,
-  type DACRole,
-  WILDCARD_SIGNIFIER_PROTOTYPE as wildcard,
-} from "../DataAccessControl";
-import { OperationGroup } from "../../common/TypeInfoORM";
+  type TypeInfoDataItem,
+  type TypeInfoMap,
+} from "../../common/TypeParsing/TypeInfo";
+import { searchIndex } from "../Indexing/query";
 import { TypeInfoORMService } from "./TypeInfoORMService";
 import { InMemoryDataItemDBDriver } from "./drivers/InMemoryDataItemDBDriver";
-import { ItemRelationshipInfoIdentifyingKeys } from "../../common/ItemRelationshipInfoTypes";
-import { InMemoryItemRelationshipDBDriver } from "./drivers/InMemoryItemRelationshipDBDriver";
 import { StructuredInMemoryBackend } from "./drivers/InMemoryDataItemDBDriver/Indexing/StructuredInMemoryBackend";
-import { FullTextMemoryBackend } from "./drivers/InMemoryDataItemDBDriver/Indexing/FullTextMemoryBackend";
-import { qualifyIndexField } from "../Indexing/fieldQualification";
+import { InMemoryItemRelationshipDBDriver } from "./drivers/InMemoryItemRelationshipDBDriver";
 import { criteriaToIndexExpression } from "./indexing/criteriaToIndexExpression";
-import { searchIndex } from "../Indexing/query";
-import { getTypeInfoORMIndexingConfigFromTypeInfoMap } from "./getTypeInfoORMIndexingConfigFromTypeInfoMap";
 
 const field = (type: "string" | "number", array = false) => ({
   type,
@@ -36,7 +27,6 @@ const equal = (fieldName: string, value: string | number): SearchCriteria => ({
   operator: Op.EQUALS,
   value,
 });
-const context = { accessingRoleId: "reader" };
 const errorOf = async (fn: () => unknown) => {
   try {
     await fn();
@@ -116,306 +106,6 @@ export const runRecursiveCommonSemantics = () => {
     ),
   };
 };
-
-export const runRecursiveORMAccess = async (
-  indexed: boolean,
-  owned = false,
-) => {
-  const map: TypeInfoMap = {
-    Record: {
-      primaryField: "id",
-      fields: {
-        id: field("string"),
-        secret: { ...field("string"), tags: { indexed: { exact: true } } },
-        title: { ...field("string"), tags: { indexed: { text: true } } },
-        tags: field("string", true),
-        score: {
-          ...field("number"),
-          tags: { indexed: { exact: true, range: true } },
-        },
-        relation: { ...field("string"), typeReference: "Record" },
-      },
-    },
-  };
-  let next = 0;
-  const driver = new InMemoryDataItemDBDriver<TypeInfoDataItem, "id">({
-    tableName: "records",
-    uniquelyIdentifyingFieldName: "id",
-    generateUniqueIdentifier: () => String(++next),
-  });
-  const values = new StructuredInMemoryBackend();
-  const relationships = new InMemoryItemRelationshipDBDriver({
-    tableName: "relationships",
-    uniquelyIdentifyingFieldName: ItemRelationshipInfoIdentifyingKeys.id,
-  });
-  const prefix = owned ? ["orm", "owner"] : ["orm"];
-  const child: DACRole = {
-    id: "child",
-    constraints: [
-      {
-        type: Rule.ALLOW,
-        pathIsPrefix: true,
-        resourcePath: [...prefix, OperationGroup.ALL_ITEM_OPERATIONS, "Record"],
-      },
-      {
-        type: Rule.DENY,
-        pathIsPrefix: true,
-        resourcePath: [...prefix, "READ", "Record", "2", "secret"],
-      },
-      {
-        type: Rule.DENY,
-        pathIsPrefix: true,
-        resourcePath: [...prefix, "READ", "Record", "3"],
-      },
-      {
-        type: Rule.DENY,
-        resourcePath: [...prefix, "READ", "Record", wildcard, "tags", "hidden"],
-      },
-    ],
-  };
-  const roles: Record<string, DACRole> = {
-    reader: { id: "reader", constraints: [], childRoleIds: ["child"] },
-    child,
-  };
-  const indexing = indexed
-    ? getTypeInfoORMIndexingConfigFromTypeInfoMap(map, {
-        backend: {
-          values,
-          valueWriter: values,
-          text: new FullTextMemoryBackend(),
-        },
-      })
-    : undefined;
-  const writer = new TypeInfoORMService({
-    typeInfoMap: map,
-    getDriver: () => driver,
-    getRelationshipDriver: () => relationships,
-    useDAC: false,
-    indexing,
-  });
-  for (const item of [
-    { title: "distributed runtime", secret: "no", score: 1, tags: ["safe"] },
-    {
-      title: "distributed x runtime",
-      secret: "yes",
-      score: 2,
-      tags: ["hidden"],
-    },
-    { title: "hidden runtime", secret: "yes", score: 3, tags: ["safe"] },
-    { title: "queue guide", secret: "no", score: 4, tags: ["safe"] },
-  ])
-    await writer.create("Record", item);
-  const orm = new TypeInfoORMService({
-    typeInfoMap: map,
-    getDriver: () => driver,
-    getRelationshipDriver: () => relationships,
-    useDAC: true,
-    indexing,
-    dacConfig: {
-      itemResourcePathPrefix: ["orm"],
-      relationshipResourcePathPrefix: ["relationships"],
-      getDACRoleById: async (id) => roles[id],
-      ...(owned ? { getOwnerPrefix: async () => ["owner"] } : {}),
-    },
-  });
-  const ids = async (criteria: SearchCriteria, sort = false) =>
-    (
-      await orm.list(
-        "Record",
-        {
-          criteria,
-          itemsPerPage: 10,
-          ...(sort ? { sortFields: [{ field: "score" }] } : {}),
-        },
-        ["id"],
-        context,
-      )
-    ).items.map((item) => item.id);
-  if (indexed)
-    await values.write(
-      "1",
-      {
-        [qualifyIndexField("Record", "score")]: 99,
-        [qualifyIndexField("Record", "secret")]: "no",
-      },
-      { typeName: "Record" },
-    );
-  const sortedNot = await ids({ not: equal("secret", "yes") }, true);
-  const ordinary = await ids(equal("secret", "yes"));
-  const missingRoleRejected = await errorOf(() =>
-    orm.list("Record", {}, ["id"]),
-  );
-  const not = await ids({ not: equal("secret", "yes") });
-  const doubleNot = await ids({ not: { not: equal("secret", "no") } });
-  const or = await ids({
-    or: [equal("score", 2), { not: equal("secret", "yes") }],
-  });
-  const array = await ids({
-    not: { fieldName: "tags", operator: Op.CONTAINS, value: "safe" },
-  });
-  const first = await orm.list(
-    "Record",
-    { criteria: { not: equal("secret", "yes") }, itemsPerPage: 1 },
-    ["id"],
-    context,
-  );
-  const second = await orm.list(
-    "Record",
-    {
-      criteria: { not: equal("secret", "yes") },
-      itemsPerPage: 1,
-      cursor: first.cursor,
-    },
-    ["id"],
-    context,
-  );
-  const textNot = await ids({
-    not: {
-      fieldName: "title",
-      operator: Op.TEXT_PHRASE,
-      value: "distributed runtime",
-    },
-  });
-  const malformedRejected = await errorOf(() =>
-    orm.list(
-      "Record",
-      {
-        criteria: {
-          not: { fieldName: "relation", operator: Op.EQUALS, value: "x" },
-        },
-      },
-      ["id"],
-      context,
-    ),
-  );
-  const unknownProjectionRejected = await errorOf(() =>
-    orm.list("Record", {}, ["unknown"], context),
-  );
-  roles.reader = {
-    id: "reader",
-    constraints: [
-      { type: Rule.ALLOW, resourcePath: [...prefix, "READ", "Record", "1"] },
-      {
-        type: Rule.ALLOW,
-        resourcePath: [...prefix, "READ", "Record", "1", "tags", "safe"],
-      },
-      {
-        type: Rule.ALLOW,
-        resourcePath: [
-          ...prefix,
-          OperationGroup.ALL_ITEM_OPERATIONS,
-          "Record",
-          "1",
-          "tags",
-          "extra",
-        ],
-      },
-    ],
-  };
-  await driver.updateItem("1", { tags: ["safe", "extra"] });
-  const mixedGroupArrayGrants =
-    (
-      await orm.list(
-        "Record",
-        {
-          criteria: {
-            not: { fieldName: "tags", operator: Op.CONTAINS, value: "hidden" },
-          },
-        },
-        ["id"],
-        context,
-      )
-    ).items.length === 1;
-  const malformedFalsyRejected = await errorOf(() =>
-    orm.list(
-      "Record",
-      { criteria: null as unknown as SearchCriteria },
-      ["id"],
-      context,
-    ),
-  );
-  roles.reader = {
-    id: "reader",
-    constraints: [
-      { type: Rule.ALLOW, resourcePath: [...prefix, "READ", "Record", "1"] },
-    ],
-  };
-  const unknownFieldExcluded =
-    (await ids({ not: equal("secret", "yes") })).length === 0;
-  const staticRole: DACRole = {
-    id: "static",
-    constraints: [
-      ...child.constraints,
-      {
-        type: Rule.DENY,
-        pathIsPrefix: true,
-        resourcePath: [...prefix, "READ", "Record", wildcard, "secret"],
-      },
-    ],
-  };
-  roles.reader = staticRole;
-  const staticFieldRejected = await errorOf(() =>
-    orm.list(
-      "Record",
-      { criteria: { not: equal("secret", "no") } },
-      ["id"],
-      context,
-    ),
-  );
-  const staticProjectionRejected = await errorOf(() =>
-    orm.list("Record", {}, ["id", "secret"], context),
-  );
-  const staticSortRejected = await errorOf(() =>
-    orm.list("Record", { sortFields: [{ field: "secret" }] }, ["id"], context),
-  );
-  map.Record.fields!.score.tags = {
-    ...map.Record.fields!.score.tags,
-    deniedOperations: { READ: true },
-  };
-  const typeInfoPredicateRejected = await errorOf(() =>
-    orm.list(
-      "Record",
-      { criteria: { or: [equal("score", 1), equal("secret", "no")] } },
-      ["id"],
-      context,
-    ),
-  );
-  const typeInfoSortRejected = await errorOf(() =>
-    orm.list("Record", { sortFields: [{ field: "score" }] }, ["id"], context),
-  );
-  const typeInfoProjectionRejected = await errorOf(() =>
-    orm.list("Record", {}, ["score"], context),
-  );
-  map.Record.tags = { deniedOperations: { READ: true } };
-  const typeDenied = await errorOf(() =>
-    orm.list("Record", {}, ["id"], context),
-  );
-  return {
-    not,
-    sortedNot,
-    ordinary,
-    missingRoleRejected,
-    doubleNot,
-    or,
-    array,
-    pages: [first.items[0]?.id, second.items[0]?.id],
-    terminal: !second.cursor,
-    textNot,
-    malformedRejected,
-    unknownProjectionRejected,
-    staticFieldRejected,
-    unknownFieldExcluded,
-    mixedGroupArrayGrants,
-    malformedFalsyRejected,
-    staticProjectionRejected,
-    staticSortRejected,
-    typeInfoPredicateRejected,
-    typeInfoSortRejected,
-    typeInfoProjectionRejected,
-    typeDenied,
-  };
-};
-
 export const runRecursiveBudgets = async (indexed: boolean) => {
   const typeInfoMap: TypeInfoMap = {
     NumberRecord: {
@@ -441,7 +131,6 @@ export const runRecursiveBudgets = async (indexed: boolean) => {
     typeInfoMap,
     getDriver: () => driver,
     getRelationshipDriver: () => relationships,
-    useDAC: false,
     indexing,
   });
   for (const score of [1, 2]) await orm.create("NumberRecord", { score });
@@ -457,13 +146,18 @@ export const runRecursiveBudgets = async (indexed: boolean) => {
         typeInfoMap,
         getDriver: () => driver,
         getRelationshipDriver: () => relationships,
-        useDAC: false,
-        indexing: { backend: { values }, allowFullScanFallback: true, limits: { maxCandidates: 2 } },
+        indexing: {
+          backend: { values },
+          allowFullScanFallback: true,
+          limits: { maxCandidates: 2 },
+        },
       });
   let overflow = "none";
   try {
     await budgetOrm.list("NumberRecord", {
-      criteria: indexed ? { not: equal("score", 2) } : { and: [{ not: equal("score", 2) }, equal("score", 1)] },
+      criteria: indexed
+        ? { not: equal("score", 2) }
+        : { and: [{ not: equal("score", 2) }, equal("score", 1)] },
     });
   } catch (error: any) {
     overflow = error.code;

@@ -35,33 +35,7 @@
           "public": true
         },
         "handlerIsFunction": true,
-        "handlerStableWithoutDac": true,
-        "missingGetterError": "MISSING_ACCESSING_ROLE_GETTER",
-        "missingRoleError": "MISSING_ACCESSING_ROLE",
-        "missingRoleErrorExpected": "MISSING_ACCESSING_ROLE",
-        "missingGetterErrorExpected": "MISSING_ACCESSING_ROLE_GETTER",
-        "handlerWithRoleIsFunction": true
-      }
-    },
-    {
-      "export": "runORMRouteMapDacSelectedFieldsPaddingScenario",
-      "conditions": [],
-      "operation": "DEEP_EQUALS",
-      "expectation": {
-        "setupError": null,
-        "listOmittedSelectedFieldsError": null,
-        "listWithSelectedFieldsError": null,
-        "readOmittedSelectedFieldsError": null,
-        "readWithSelectedFieldsError": null,
-        "listRelatedItemsOmittedSelectedFieldsError": null,
-        "listRelatedItemsWithSelectedFieldsError": null,
-        "listCount": 2,
-        "readMatchesPersonAId": true,
-        "listRelatedItemsCount": 0,
-        "listRelatedItemsId": null,
-        "listRelationshipsCount": 0,
-        "hasPersonAId": true,
-        "hasPersonBId": true
+        "handlerStable": true
       }
     },
     {
@@ -69,23 +43,7 @@
       "conditions": [],
       "operation": "DEEP_EQUALS",
       "expectation": {
-        "withoutDAC": {
-          "hasPersonAId": true,
-          "hasPersonBId": true,
-          "updateResult": true,
-          "updatedName": "Alice Updated",
-          "updatedScore": 7,
-          "scoreMatchesExpectation": true,
-          "createRelationshipResult": true,
-          "listRelationshipsBeforeDeleteCount": 1,
-          "deleteRelationshipResult": {
-            "success": true,
-            "remainingItemsExist": false
-          },
-          "listRelationshipsAfterDeleteCount": 0,
-          "deletePersonResult": true
-        },
-        "withDAC": {
+        "standard": {
           "hasPersonAId": true,
           "hasPersonBId": true,
           "updateResult": true,
@@ -116,8 +74,7 @@
           },
           "listRelationshipsAfterDeleteCount": 0,
           "deletePersonResult": true
-        },
-        "parity": true
+        }
       }
     }
   ]

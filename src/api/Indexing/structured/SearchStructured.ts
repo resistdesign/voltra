@@ -1,12 +1,6 @@
 import type { DocId } from "../Types";
 import type { StructuredDocFieldsRecord } from "./StructuredIndexRecords";
 import {
-  decodeStructuredSearchCursor,
-  encodeStructuredSearchCursor,
-  type StructuredOccupancyCursorState,
-  type StructuredSearchCursorState,
-} from "./StructuredSearchCursor";
-import {
   STRUCTURED_OCCUPANCY_CELL_BUDGET,
   STRUCTURED_OCCUPANCY_PAGE_BUDGET,
   STRUCTURED_OCCUPANCY_PAGE_SIZE,
@@ -15,10 +9,15 @@ import {
   type StructuredOccupancyPage,
 } from "./StructuredOccupancy";
 import {
+  decodeStructuredSearchCursor,
+  encodeStructuredSearchCursor,
+  type StructuredOccupancyCursorState,
+  type StructuredSearchCursorState,
+} from "./StructuredSearchCursor";
+import {
   buildStructuredStringContainsTokens,
   type StructuredStringTokenizerConfig,
 } from "./StructuredStringLike";
-import { STRUCTURED_OPTIONAL_ORDER_REQUIRES_OCCUPANCY } from "./Types";
 import type {
   CandidatePage,
   StructuredQueryOptions,
@@ -28,10 +27,13 @@ import type {
   Where,
   WhereValue,
 } from "./Types";
+import { STRUCTURED_OPTIONAL_ORDER_REQUIRES_OCCUPANCY } from "./Types";
 
-type BackendCandidatePage = {
+export type BackendCandidatePage = {
   candidateIds: DocId[];
   lastEvaluatedKey?: string;
+  /** Physical range values aligned with candidateIds, used as ordering evidence. */
+  orderValues?: WhereValue[];
 };
 
 /** One structured document mirror exposed to maintenance tooling. */
@@ -43,11 +45,13 @@ export type StructuredDocumentSnapshot = {
   /** Current structured fields mirror. */
   fields: StructuredDocFieldsRecord;
   /** Monotonic structured mirror version. */
-  version: number;
+  version?: number;
 };
 
 /** Bounded page of structured document mirrors. */
 export type StructuredDocumentPage = {
+  /** Raw maintenance rows examined, including filtered ordinary term rows. */
+  evaluatedCount?: number;
   /** Structured document snapshots in this page. */
   documents: StructuredDocumentSnapshot[];
   /** Opaque continuation token when more physical records remain. */
@@ -71,6 +75,19 @@ export type StructuredDocumentListOptions = {
 };
 
 type StructuredTermIndex = {
+  /** Bounded ordinary-term maintenance enumeration for orphan membership audits. */
+  list?(options?: StructuredDocumentListOptions): Promise<{
+    items: Array<{ field: string; docId: DocId }>;
+    cursor?: string;
+    evaluatedCount?: number;
+  }>;
+  /** Point-check ordinary term membership for integrity validation. */
+  has?(
+    field: string,
+    mode: StructuredTermWhere["mode"],
+    value: WhereValue,
+    id: DocId,
+  ): Promise<boolean>;
   query(
     field: string,
     mode: StructuredTermWhere["mode"],
@@ -124,6 +141,8 @@ type StructuredMissingIndex = {
 
 /** Dependencies required to run structured searches. */
 export type StructuredSearchDependencies = {
+  /** All field/term/missing readers implement logical seek, not offset replay. */
+  supportsSeek?: true;
   /** Term query dependency for equality/contains lookups. */
   terms: StructuredTermIndex;
   /** Range and globally ordered field traversal dependency. */
@@ -176,9 +195,7 @@ const firstLeaf = (
   return firstLeaf(children[0]);
 };
 
-const findExactTermLeaf = (
-  where: Where,
-): StructuredTermWhere | undefined => {
+const findExactTermLeaf = (where: Where): StructuredTermWhere | undefined => {
   if (isLeaf(where)) {
     return where.type === "term" && where.mode === "eq" ? where : undefined;
   }

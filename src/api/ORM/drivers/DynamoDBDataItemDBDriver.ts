@@ -12,6 +12,8 @@ import {
   SupportedDataItemDBDriverEntry,
 } from "./common/Types";
 import {
+  BatchGetItemCommand,
+  type BatchGetItemCommandInput,
   DeleteItemCommand,
   DynamoDBClient,
   DynamoDBClientConfig,
@@ -277,6 +279,53 @@ export class DynamoDBDataItemDBDriver<
 
       return cleanItem;
     }
+  };
+
+  /** BatchGet canonical records in bounded chunks with bounded unprocessed-key retries. */
+  public readItems = async (
+    ids: ItemType[UniquelyIdentifyingFieldName][],
+    options?: { onRead?: () => void },
+  ): Promise<
+    ReadonlyMap<ItemType[UniquelyIdentifyingFieldName], Partial<ItemType>>
+  > => {
+    const { tableName, uniquelyIdentifyingFieldName } = this.config;
+    const result = new Map<
+      ItemType[UniquelyIdentifyingFieldName],
+      Partial<ItemType>
+    >();
+    const unique = Array.from(new Set(ids));
+    for (let start = 0; start < unique.length; start += 100) {
+      let pending: NonNullable<BatchGetItemCommandInput["RequestItems"]> = {
+        [tableName]: {
+          Keys: unique
+            .slice(start, start + 100)
+            .map((id) =>
+              marshall(
+                { [uniquelyIdentifyingFieldName]: id },
+                DYNAMODB_MARSHALL_OPTIONS,
+              ),
+            ),
+        },
+      };
+      for (let attempt = 0; Object.keys(pending).length; attempt++) {
+        if (attempt >= 5)
+          throw new Error("CANONICAL_BATCH_READ_RETRIES_EXHAUSTED");
+        options?.onRead?.();
+        const page = await this.dynamoDBClient.send(
+          new BatchGetItemCommand({ RequestItems: pending }),
+        );
+        for (const value of page.Responses?.[tableName] ?? []) {
+          const item = unmarshall(value) as ItemType;
+          result.set(item[uniquelyIdentifyingFieldName], item);
+        }
+        pending = Object.fromEntries(
+          Object.entries(page.UnprocessedKeys ?? {}).filter(
+            ([, value]) => value.Keys?.length,
+          ),
+        );
+      }
+    }
+    return result;
   };
 
   /**

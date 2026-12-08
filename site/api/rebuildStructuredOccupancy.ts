@@ -3,7 +3,7 @@ import {
   qualifyIndexField,
   rebuildStructuredOccupancy,
 } from "../../src/api";
-import { DemoTypeInfoMap } from "../common/DemoTypeInfoMap";
+import { DEMO_COLLECTION_TYPE_NAMES } from "../common/DemoCollections";
 import { structuredOccupancyMaintenance } from "./indexing";
 import { DEMO_ORM_CONFIG } from "./routeMap";
 
@@ -15,14 +15,13 @@ if (!generation) {
 
 const orm = new TypeInfoORMService({
   ...DEMO_ORM_CONFIG,
-  useDAC: false,
 });
 
 const result = await rebuildStructuredOccupancy({
   controller: structuredOccupancyMaintenance,
   orm,
   generation,
-  typeNames: Object.keys(DemoTypeInfoMap),
+  typeNames: DEMO_COLLECTION_TYPE_NAMES,
   itemsPerPage: 100,
 });
 

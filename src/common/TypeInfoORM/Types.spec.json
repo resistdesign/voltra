@@ -2,28 +2,6 @@
   "file": "./Types.test-utils.ts",
   "tests": [
     {
-      "export": "runTypeInfoORMTypesResourceNameScenario",
-      "conditions": [],
-      "operation": "===",
-      "expectation": "TYPE_INFO_ORM_ITEM_RELATIONSHIP"
-    },
-    {
-      "export": "runTypeInfoORMTypesRelationshipOperationsScenario",
-      "conditions": [],
-      "operation": "ARRAY_EQUALS",
-      "expectation": ["GET", "SET", "UNSET"]
-    },
-    {
-      "export": "runTypeInfoORMTypesOperationGroupsScenario",
-      "conditions": [],
-      "operation": "ARRAY_EQUALS",
-      "expectation": [
-        "ALL_OPERATIONS",
-        "ALL_ITEM_OPERATIONS",
-        "ALL_RELATIONSHIP_OPERATIONS"
-      ]
-    },
-    {
       "export": "runTypeInfoORMTypesApiRoutesScenario",
       "conditions": [],
       "operation": "ARRAY_EQUALS",
@@ -65,7 +43,6 @@
         "INVALID_RELATIONSHIP",
         "INVALID_OPERATION",
         "INVALID_UPDATE_OPERATOR",
-        "MISSING_ACCESSING_ROLE",
         "INDEXING_UNSUPPORTED_CRITERIA",
         "INDEXING_UNSUPPORTED_COMBINATION",
         "INDEXING_MISSING_BACKEND",

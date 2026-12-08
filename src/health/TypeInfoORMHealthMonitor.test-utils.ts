@@ -3,17 +3,20 @@ import {
   qualifyIndexField,
   searchLossy,
 } from "../api/Indexing";
-import { FullTextMemoryBackend, StructuredInMemoryBackend } from "../api/ORM/drivers/InMemoryDataItemDBDriver/Indexing";
 import { searchStructured } from "../api/Indexing/structured/SearchStructured";
+import {
+  TypeInfoORMService,
+  getTypeInfoORMIndexingConfigFromTypeInfoMap,
+} from "../api/ORM";
 import {
   InMemoryDataItemDBDriver,
   InMemoryItemRelationshipDBDriver,
   type DataItemDBDriver,
 } from "../api/ORM/drivers";
 import {
-  TypeInfoORMService,
-  getTypeInfoORMIndexingConfigFromTypeInfoMap,
-} from "../api/ORM";
+  FullTextMemoryBackend,
+  StructuredInMemoryBackend,
+} from "../api/ORM/drivers/InMemoryDataItemDBDriver/Indexing";
 import { ItemRelationshipInfoIdentifyingKeys } from "../common/ItemRelationshipInfoTypes";
 import {
   ComparisonOperators,
@@ -161,7 +164,6 @@ const createOrm = (
       allowFullScanFallback: true,
     }),
     ...(onOperation ? { observability: { onOperation } } : {}),
-    useDAC: false,
   });
 
 const createHealthStore = () => {
@@ -293,9 +295,13 @@ export const runHealthIndexRaceGuardScenario = async () => {
   const audited = page?.documents.find((document) => document.docId === id);
 
   await driver.deleteItem(id);
-  await structuredBackend.write(id, {
-    [qualifyIndexField("Book", "rating")]: 99,
-  }, { typeName: "Book" });
+  await structuredBackend.write(
+    id,
+    {
+      [qualifyIndexField("Book", "rating")]: 99,
+    },
+    { typeName: "Book" },
+  );
 
   const cleanup = await orm.cleanupOrphanedIndexState("Book", id, {
     structuredVersion: audited?.version,
@@ -571,12 +577,7 @@ export const runHealthSchemaDriftScenario = async () => {
   const structuredBackend = new StructuredInMemoryBackend();
   const store = createHealthStore();
   const v1Map = mergeTypeInfoMaps(getBookTypeInfoV1(), getLegacyTypeInfo());
-  const ormV1 = createOrm(
-    v1Map,
-    drivers,
-    fullTextBackend,
-    structuredBackend,
-  );
+  const ormV1 = createOrm(v1Map, drivers, fullTextBackend, structuredBackend);
   const bookId = await ormV1.create("Book", {
     title: "Old Title",
     slug: "new-slug",
@@ -618,32 +619,12 @@ export const runHealthSchemaDriftScenario = async () => {
       reconciledCount: repair.schemaReconciledItemCount,
     },
     bookIndexes: {
-      oldTitle: await queryTextIds(
-        fullTextBackend,
-        "Book",
-        "title",
-        "Old",
-      ),
-      newSlug: await queryTextIds(
-        fullTextBackend,
-        "Book",
-        "slug",
-        "new",
-      ),
-      rating: await queryStructuredIds(
-        structuredBackend,
-        "Book",
-        "rating",
-        5,
-      ),
+      oldTitle: await queryTextIds(fullTextBackend, "Book", "title", "Old"),
+      newSlug: await queryTextIds(fullTextBackend, "Book", "slug", "new"),
+      rating: await queryStructuredIds(structuredBackend, "Book", "rating", 5),
     },
     removedTypeIndexes: {
-      text: await queryTextIds(
-        fullTextBackend,
-        "Legacy",
-        "label",
-        "Legacy",
-      ),
+      text: await queryTextIds(fullTextBackend, "Legacy", "label", "Legacy"),
       structured: await queryStructuredIds(
         structuredBackend,
         "Legacy",
@@ -695,7 +676,6 @@ export const runHealthOperationObservationScenario = async () => {
     observations,
   };
 };
-
 
 export const runHealthOperationFindingScenario = async () => {
   let counter = 0;
@@ -836,7 +816,6 @@ export const runHealthQueryFingerprintScenario = async () => {
   };
 };
 
-
 export const runHealthMissingIndexRepairScenario = async () => {
   let counter = 0;
   const driver = new InMemoryDataItemDBDriver<Book, "id">({
@@ -865,11 +844,15 @@ export const runHealthMissingIndexRepairScenario = async () => {
     (document) => document.docId === id,
   );
 
-  await structuredBackend.write(id, {}, {
-    typeName: "Book",
-    deleted: true,
-    expectedVersion: structuredSnapshot?.version,
-  });
+  await structuredBackend.write(
+    id,
+    {},
+    {
+      typeName: "Book",
+      deleted: true,
+      expectedVersion: structuredSnapshot?.version,
+    },
+  );
   await fullTextBackend.removeDocumentIndex(
     id,
     qualifyIndexField("Book", "title"),
@@ -886,12 +869,7 @@ export const runHealthMissingIndexRepairScenario = async () => {
 
   const preview = await monitor.preview();
   const afterPreview = {
-    text: await queryTextIds(
-      fullTextBackend,
-      "Book",
-      "title",
-      "Repair",
-    ),
+    text: await queryTextIds(fullTextBackend, "Book", "title", "Repair"),
     structured: await queryStructuredIds(
       structuredBackend,
       "Book",
@@ -902,12 +880,7 @@ export const runHealthMissingIndexRepairScenario = async () => {
 
   const repair = await monitor.repair();
   const afterRepair = {
-    text: await queryTextIds(
-      fullTextBackend,
-      "Book",
-      "title",
-      "Repair",
-    ),
+    text: await queryTextIds(fullTextBackend, "Book", "title", "Repair"),
     structured: await queryStructuredIds(
       structuredBackend,
       "Book",
@@ -934,7 +907,6 @@ export const runHealthMissingIndexRepairScenario = async () => {
     },
   };
 };
-
 
 export const runHealthMissingIndexRequiresStrongReadScenario = async () => {
   let counter = 0;
@@ -970,11 +942,15 @@ export const runHealthMissingIndexRequiresStrongReadScenario = async () => {
   const structuredSnapshot = structuredPage?.documents.find(
     (document) => document.docId === id,
   );
-  await structuredBackend.write(id, {}, {
-    typeName: "Book",
-    deleted: true,
-    expectedVersion: structuredSnapshot?.version,
-  });
+  await structuredBackend.write(
+    id,
+    {},
+    {
+      typeName: "Book",
+      deleted: true,
+      expectedVersion: structuredSnapshot?.version,
+    },
+  );
   await fullTextBackend.removeDocumentIndex(
     id,
     qualifyIndexField("Book", "title"),
@@ -992,12 +968,7 @@ export const runHealthMissingIndexRequiresStrongReadScenario = async () => {
     missingIndexFindingCount: result.missingIndexFindingCount,
     reindexedItemCount: result.reindexedItemCount,
     suspiciousCount: result.suspiciousCount,
-    text: await queryTextIds(
-      fullTextBackend,
-      "Book",
-      "title",
-      "Strong",
-    ),
+    text: await queryTextIds(fullTextBackend, "Book", "title", "Strong"),
     structured: await queryStructuredIds(
       structuredBackend,
       "Book",
@@ -1006,7 +977,6 @@ export const runHealthMissingIndexRequiresStrongReadScenario = async () => {
     ),
   };
 };
-
 
 export const runHealthIndexRelevantSchemaScopeScenario = async () => {
   const bookDriver = new InMemoryDataItemDBDriver<Book, "id">({
@@ -1044,9 +1014,8 @@ export const runHealthIndexRelevantSchemaScopeScenario = async () => {
       },
     },
   };
-  const changedUnindexedBook: TypeInfoMap = structuredClone(
-    getBookTypeInfoV1(),
-  );
+  const changedUnindexedBook: TypeInfoMap =
+    structuredClone(getBookTypeInfoV1());
   const changedBookFields = changedUnindexedBook.Book.fields;
   if (!changedBookFields) {
     throw new Error("Book TypeInfo fields are required for this scenario.");
@@ -1081,7 +1050,6 @@ export const runHealthIndexRelevantSchemaScopeScenario = async () => {
       descriptorsA[0]?.indexFingerprint === descriptorsB[0]?.indexFingerprint,
   };
 };
-
 
 export const runHealthStatusPagingScenario = async () => {
   const store = createHealthStore();
@@ -1235,7 +1203,6 @@ export const runHealthFailedRunPersistenceScenario = async () => {
   };
 };
 
-
 export const runHealthRandomProbeScenario = async () => {
   let counter = 0;
   const driver = new InMemoryDataItemDBDriver<Book, "id">({
@@ -1284,8 +1251,7 @@ export const runHealthRandomProbeScenario = async () => {
 
   return {
     continuation: result.continuation,
-    structuredDocumentsProcessedCount:
-      result.structuredDocumentsProcessedCount,
+    structuredDocumentsProcessedCount: result.structuredDocumentsProcessedCount,
     textDocumentsProcessedCount: result.textDocumentsProcessedCount,
     examinedCount: result.examinedCount,
     orphanFindingCount: result.orphanFindingCount,
@@ -1300,13 +1266,25 @@ export const runHealthLegacyStructuredIdentityScenario = async () => {
     generateUniqueIdentifier: () => "legacy-shared-id",
   });
   const values = new StructuredInMemoryBackend();
-  const orm = createOrm(getBookTypeInfoV1(), { Book: driver }, new FullTextMemoryBackend(), values);
-  const id = await orm.create("Book", { title: "Current", slug: "current", rating: 7 } as TypeInfoDataItem);
+  const orm = createOrm(
+    getBookTypeInfoV1(),
+    { Book: driver },
+    new FullTextMemoryBackend(),
+    values,
+  );
+  const id = await orm.create("Book", {
+    title: "Current",
+    slug: "current",
+    rating: 7,
+  } as TypeInfoDataItem);
   const field = qualifyIndexField("Book", "rating");
   // Simulate an old untyped mirror with the same raw ID and version.
   await values.write(id, { [field]: 99 });
   const monitor = new TypeInfoORMHealthMonitor({
-    orm, store: createHealthStore(), maxIndexDocumentsPerRun: 20, maxRepairsPerRun: 10,
+    orm,
+    store: createHealthStore(),
+    maxIndexDocumentsPerRun: 20,
+    maxRepairsPerRun: 10,
   });
   const result = await monitor.repair();
   return {

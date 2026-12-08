@@ -236,12 +236,19 @@ export class InMemoryDynamoQueryClient implements DynamoQueryClient {
       input.ExpressionAttributeValues[":field"] ??
       input.ExpressionAttributeValues[":edgeKey"];
     const sortName =
-      input.ExpressionAttributeNames?.["#rangeKey"] ??
-      (kindName ? "pk" : "sk");
+      input.ExpressionAttributeNames?.["#rangeKey"] ?? (kindName ? "pk" : "sk");
     let items = Array.from(this.table(input.TableName).values())
       .filter((item) => item[partitionName] === partitionValue)
       .sort((left, right) =>
-        String(left[sortName]) < String(right[sortName]) ? -1 : 1,
+        String(left[sortName]) < String(right[sortName])
+          ? -1
+          : String(left[sortName]) > String(right[sortName])
+            ? 1
+            : String(left.sk) < String(right.sk)
+              ? -1
+              : String(left.sk) > String(right.sk)
+                ? 1
+                : 0,
       );
 
     if (input.KeyConditionExpression.includes("BETWEEN")) {
@@ -266,11 +273,24 @@ export class InMemoryDynamoQueryClient implements DynamoQueryClient {
       const cursorSortKey = String(
         input.ExclusiveStartKey[sortName] ?? input.ExclusiveStartKey.sk,
       );
-      items = items.filter((item) =>
-        input.ScanIndexForward === false
-          ? String(item[sortName]) < cursorSortKey
-          : String(item[sortName]) > cursorSortKey,
-      );
+      items = items.filter((item) => {
+        const key = String(item[sortName]);
+        const comparison =
+          key < cursorSortKey
+            ? -1
+            : key > cursorSortKey
+              ? 1
+              : kindName
+                ? String(item.sk) < String(input.ExclusiveStartKey!.sk)
+                  ? -1
+                  : String(item.sk) > String(input.ExclusiveStartKey!.sk)
+                    ? 1
+                    : 0
+                : 0;
+        return input.ScanIndexForward === false
+          ? comparison < 0
+          : comparison > 0;
+      });
     }
 
     const limit = input.Limit ?? items.length;

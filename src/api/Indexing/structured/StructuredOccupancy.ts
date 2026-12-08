@@ -4,7 +4,6 @@
  * Versioned chunk, occupancy, missing-value, and generation contracts used by
  * Link & Lock structured pagination.
  */
-import type { DocId } from "../Types";
 import {
   INDEX_ITEM_KINDS,
   INDEX_KEY_PARTS,
@@ -17,6 +16,7 @@ import {
   encodeSortableIndexValue,
   type IndexTableKey,
 } from "../IndexTable";
+import type { DocId } from "../Types";
 import type { StructuredDocFieldsRecord } from "./StructuredIndexRecords";
 import type { WhereValue } from "./Types";
 
@@ -96,6 +96,8 @@ export type StructuredOccupancyBackfillDocument = {
 
 /** One sparse occupancy query response page. */
 export type StructuredOccupancyPage = {
+  /** Raw cells evaluated, including filtered physical rows. */
+  examinedCount?: number;
   cells: Array<Pick<StructuredOccupancyItem, "sortToken" | "sortValue">>;
   cursor?: string;
 };

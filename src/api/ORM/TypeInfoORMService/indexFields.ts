@@ -1,3 +1,4 @@
+import { typeIdentityField } from "../../Indexing/typeIdentity";
 /** Internal index fields for TypeInfoORMService. */
 
 import { TypeInfoDataItem } from "../../../common/TypeParsing/TypeInfo";
@@ -40,7 +41,9 @@ export const buildIndexValueFields = (
   const typeInfo = getTypeInfo(service, typeName);
   const capabilities = getIndexedFieldCapabilities(service, typeName);
   const withoutRefs = removeTypeReferenceFieldsFromDataItem(typeInfo, item);
-  const fields: StructuredDocFieldsRecord = {};
+  const fields: StructuredDocFieldsRecord = {
+    [typeIdentityField(typeName)]: true,
+  };
 
   for (const [fieldName, value] of Object.entries(withoutRefs)) {
     const capability = capabilities[fieldName];
@@ -57,6 +60,8 @@ export const buildIndexValueFields = (
 
     const mappedField = capability.field ?? fieldName;
     const qualifiedField = qualifyIndexField(typeName, mappedField);
+    if (qualifiedField === typeIdentityField(typeName))
+      throw new Error("Reserved type identity index field.");
 
     if (Array.isArray(value)) {
       const filtered = value.filter((entry) => isIndexValue(entry));
@@ -109,4 +114,4 @@ export const getIndexedItemSnapshot = (
    * Item snapshot to normalize.
    */
   item: Partial<TypeInfoDataItem>,
-): Partial<TypeInfoDataItem> => getCleanItem(service, typeName, item, {});
+): Partial<TypeInfoDataItem> => getCleanItem(service, typeName, item);

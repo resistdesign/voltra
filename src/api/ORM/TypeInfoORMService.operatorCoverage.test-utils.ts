@@ -4,12 +4,12 @@ import {
   type SearchCriteria,
 } from "../../common/SearchTypes";
 import type { TypeInfoMap } from "../../common/TypeParsing/TypeInfo";
+import { createIndexBackend } from "../Indexing/query";
 import { TypeInfoORMService } from "./TypeInfoORMService";
 import { InMemoryDataItemDBDriver } from "./drivers/InMemoryDataItemDBDriver";
-import type { DataItemDBDriver } from "./drivers/common/Types";
-import { StructuredInMemoryBackend } from "./drivers/InMemoryDataItemDBDriver/Indexing/StructuredInMemoryBackend";
 import { FullTextMemoryBackend } from "./drivers/InMemoryDataItemDBDriver/Indexing/FullTextMemoryBackend";
-import { createIndexBackend } from "../Indexing/query";
+import { StructuredInMemoryBackend } from "./drivers/InMemoryDataItemDBDriver/Indexing/StructuredInMemoryBackend";
+import type { DataItemDBDriver } from "./drivers/common/Types";
 import { getTypeInfoORMIndexingConfigFromTypeInfoMap } from "./getTypeInfoORMIndexingConfigFromTypeInfoMap";
 
 type RecordItem = {
@@ -123,7 +123,6 @@ const buildOrm = (
     getRelationshipDriver: () => {
       throw new Error("unused");
     },
-    useDAC: false,
     indexing,
   });
 };

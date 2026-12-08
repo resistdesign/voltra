@@ -1,17 +1,17 @@
 /**
  * @packageDocumentation
  *
- * Hook utilities that wrap a {@link TypeInfoORMClientAPI} with request state
+ * Hook utilities that wrap a {@link TypeInfoORMAPI} with request state
  * tracking.
  * Each method returns a request id and updates loading/data/error state per method.
  */
+import { useCallback, useMemo, useState } from "react";
+import type { ExpandComplexType } from "../../common/HelperTypes";
+import { getSimpleId } from "../../common/IdGeneration";
 import {
-  TypeInfoORMClientAPI,
+  TypeInfoORMAPI,
   TypeInfoORMServiceError,
 } from "../../common/TypeInfoORM";
-import type { ExpandComplexType } from "../../common/HelperTypes";
-import { useCallback, useMemo, useState } from "react";
-import { getSimpleId } from "../../common/IdGeneration";
 
 type RequestMethod = (...args: any[]) => Promise<any>;
 
@@ -29,11 +29,11 @@ export type SyncRequestHandler<ArgsType extends any[]> = (
  * Synchronous wrapper API that returns a request id for each method.
  * */
 export type TypeInfoORMServiceAPI = ExpandComplexType<{
-  [K in keyof TypeInfoORMClientAPI]: TypeInfoORMClientAPI[K] extends (
+  [K in keyof TypeInfoORMAPI]: TypeInfoORMAPI[K] extends (
     ...args: infer A
   ) => Promise<any>
     ? SyncRequestHandler<A>
-    : TypeInfoORMClientAPI[K];
+    : TypeInfoORMAPI[K];
 }>;
 
 /**
@@ -67,7 +67,7 @@ export type TypeInfoORMAPIRequestState = ExpandComplexType<
 >;
 
 type RequestStateChangeHandler = (
-  methodName: keyof TypeInfoORMClientAPI,
+  methodName: keyof TypeInfoORMAPI,
   requestId: string,
   requestState: BaseTypeInfoORMAPIRequestState,
 ) => void;
@@ -76,7 +76,7 @@ type RequestStateChangeHandler = (
  * Request state keyed by TypeInfoORM API method.
  */
 export type TypeInfoORMAPIState = Partial<
-  Record<keyof TypeInfoORMClientAPI, TypeInfoORMAPIRequestState>
+  Record<keyof TypeInfoORMAPI, TypeInfoORMAPIRequestState>
 >;
 
 /**
@@ -106,8 +106,8 @@ export type TypeInfoORMAPIController = {
 export const handleRequest = async (
   requestId: string,
   args: any[],
-  typeInfoORMAPI: TypeInfoORMClientAPI,
-  methodName: keyof TypeInfoORMClientAPI,
+  typeInfoORMAPI: TypeInfoORMAPI,
+  methodName: keyof TypeInfoORMAPI,
   onRequestStateChange: RequestStateChangeHandler,
 ): Promise<void> => {
   onRequestStateChange(methodName, requestId, { loading: true });
@@ -141,8 +141,8 @@ export const handleRequest = async (
  * */
 export const requestHandlerFactory =
   (
-    typeInfoORMAPI: TypeInfoORMClientAPI,
-    methodName: keyof TypeInfoORMClientAPI,
+    typeInfoORMAPI: TypeInfoORMAPI,
+    methodName: keyof TypeInfoORMAPI,
     onRequestStateChange: RequestStateChangeHandler,
   ): SyncRequestHandler<any> =>
   (...args: any[]): string => {
@@ -166,7 +166,7 @@ export const requestHandlerFactory =
  * @returns Controller with request state and wrapped API methods.
  * */
 export const useTypeInfoORMAPI = (
-  typeInfoORMAPI: TypeInfoORMClientAPI,
+  typeInfoORMAPI: TypeInfoORMAPI,
 ): TypeInfoORMAPIController => {
   const [state, setState] = useState<TypeInfoORMAPIState>({});
   const onRequestStateChange = useCallback<RequestStateChangeHandler>(
@@ -203,9 +203,8 @@ export const useTypeInfoORMAPI = (
     const apiBase: Partial<TypeInfoORMServiceAPI> = {};
 
     for (const methodName of Object.keys(typeInfoORMAPI) as Array<
-      keyof TypeInfoORMClientAPI
+      keyof TypeInfoORMAPI
     >) {
-
       apiBase[methodName] = requestHandlerFactory(
         typeInfoORMAPI,
         methodName,

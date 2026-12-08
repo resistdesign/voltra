@@ -141,54 +141,135 @@ The ORM continues consuming indexed pages after:
 - a stale index entry,
 - a deleted canonical record,
 - an approximate candidate mismatch, or
-- DAC rejection.
+- stale or missing canonical items.
 
 It stops when the requested page is full, the plan is exhausted, or a declared
 budget is exceeded.
 
-## Cursors
+## Ordered set planning and position-only pagination
 
-The public cursor is a versioned envelope for the complete logical query. It
-contains query and plan fingerprints plus a bounded continuation offset.
-Fingerprint identity includes:
+The unified engine reconstructs a request-local `CandidateSource` plan on every
+request. Sources advertise complete order and logical seek capabilities, bounded
+reads, conservative estimates and batched canonical membership. AND chooses a
+selective domain and verifies the complete predicate; compatible OR sources seek
+to the same boundary and merge with typed-identity deduplication. NOT checks the
+exact authorized universe, never the complement of approximate postings. No DNF
+expansion, huge generated ID criteria or separate query session is needed.
 
-- the expression,
-- requested ordering,
-- tokenizer configuration,
-- field capabilities,
-- occupancy generation,
-- trusted role identity in the ORM integration, and
-- planner version.
+Dense queries use native field/tie/missing seeks when a source proves the complete
+order. Ordinary field, term, occupancy and text indexes remain the only physical
+structures used. Single-chunk occupancy starts at the boundary cell inclusively,
+then seeks strictly after its typed identity within that cell. It never replays
+all earlier cells. Multi-chunk occupancy cannot claim a global sort order.
 
-Old value-only, exact-text, and lossy-text cursors are not accepted by the
-unified operation. A changed query or plan raises a stale-cursor error.
+Independent sparse/compound domains may be enumerated and exactly sorted within
+`maxSortCandidates` (default 512). Each request rereads that bounded domain and
+selects strictly after its complete keyset. Its cost is explicitly proportional
+to the bounded independent domain, not to page depth. Above the bound, a query
+without an adequate source fails; it never returns a page-local sort or truncated
+set. Bounded selection probes are recomputed; source choices are not in tokens.
 
-## Ordering and occupancy
+### Complete order and default listing
 
-Ordering is global. The engine either produces the complete ordered candidate
-set or throws `INDEX_QUERY_UNSUPPORTED_ORDER`; it never sorts only one returned
-page and presents that as global order.
+`sortFields` defines the complete tuple in significance order. Finite numbers
+compare numerically (-0 normalizes to 0); strings use exact UTF-8 byte order.
+Bounded mixed scalar sorts distinguish booleans, numbers and strings. Null and
+missing share the final bucket in either direction. Collision-safe typed primary
+identity breaks all ties, in the first field's direction. Without sort fields,
+the logical order is ascending typed identity. Collections/objects/relationships
+cannot supply scalar ordering. Canonical sort evidence must agree with native
+physical order after access checks; stale evidence fails for repair/restart.
 
-Link & Lock occupancy remains a generic value-index optimization. Drivers
-provide the persistence/query primitives used by that strategy. In mixed
-`AND` plans, an occupancy-aware ordered value stream can drive while text
-leaves filter its candidates. Without an explicit order, a selective text leaf may be
-the diagnostic driver while value leaves filter its candidates.
+Standard indexed ORM configurations maintain a per-type identity membership term
+for every item, even without indexed user fields or optional values. The generic
+structured writer owns this reserved metadata in its ordinary term/mirror records;
+applications add no fake property, primary-field annotation, duplicate ID or query
+configuration. Type-qualified partitions isolate identical raw IDs across types,
+and member keys distinguish string/number identities. Memory, DynamoDB and S3 use
+the same lifecycle and candidate-source planner. Ordinary default listing and
+identity-ordered complements seek this complete universe with bounded hydration
+and refill; a 1,000-item collection does not hit the independent-sort bound.
+
+Intentionally index-free memory drivers also support native canonical identity
+seeking. An index-free DynamoDB scan or S3 file enumeration has no deterministic
+identity seek guarantee and remains an explicitly bounded exact path. Use the
+normal indexing backend for scalable cloud listing; no scan progress crosses
+requests, and no runtime fallback pretends a scan is ordered. Independent compound
+sorts still require the exact bound or an adequate native order source. Existing
+`fullPaging` presentation tags do not create totals or snapshots.
+
+### Untrusted, disclosure-safe positions
+
+The sole public continuation is small, plain, inspectable JSON:
+
+```json
+{"version":3,"query":"1k4v8a","after":{"id":"item-17","order":[42,"Alpha"]}}
+```
+
+`query` is an unsigned deterministic identifier of the normalized expression,
+root type and complete ordering, used only to detect accidental mismatches. It
+contains no role, internal plan/key, index-generation or authorization metadata.
+It is not security or authority. Every field is attacker-controlled. The decoder
+checks UTF-8 length, exact keys/version, query/type/order identity, finite scalar
+and typed-ID values, tuple arity/types and reasonable string lengths. Old cursor
+formats and unknown/nested fields are rejected with no compatibility adapter.
+A structurally valid fabricated direct-engine boundary can choose another
+position; it cannot add members or bypass canonical authorization.
+
+The position is derived only from the last **TypeInfo-readable emitted** result.
+There are no candidate lists, pending rows, merge heads, occupancy-cell lists,
+prefetch, plan selections, physical scan keys or offsets in public tokens.
+Private source read receipts and bounded buffers exist only within one request,
+are never public continuations and are discarded on response. There are no
+persisted cursors, query sessions, temporary result collections or process caches
+of execution. Pagination requires no codec, secret, encryption, signing or
+infrastructure provisioning.
+
+ORM queries enforce static TypeInfo READ restrictions on the type, implicit
+primary identity, every predicate/order field and explicit projections. Denied
+fields cannot influence a filter/order/cursor even when omitted from projection.
+Every emitted row is verified against current canonical data before comparison
+and page boundaries; stale/deleted candidates and approximate text matches refill
+within the shared request budget.
+
+A keyset is a logical position, not proof that a prior record exists or matches.
+Deleting or moving the previously emitted item does not invalidate the position.
+Structurally valid arbitrary boundaries select a position but never bypass schema
+validation or canonical predicate checks. Changed query/type/order is rejected.
+There is no snapshot promise: newly inserted/moved rows behind the boundary can
+be missed; rows moved ahead can reappear. Unchanged data has no skips/duplicates.
+
+### Application authorization boundary
+
+Voltra is a trusted server-side ORM. Application handlers own caller-specific
+access and disclosure; the ORM and planner contain no role/owner permission
+system or policy-driven index branches. Independent route authentication,
+API Gateway/IAM/Cognito authorizers, MCP authentication and Health preview/apply
+protection remain intact. Authentication alone is not ownership or tenant scope.
+
+Generated ORM RPC routes expose broad operations over the configured TypeInfo
+map. Mixed-access applications should use purpose-built trusted handlers that
+construct query scope from trusted identity, restrict allowed types/fields/order,
+authorize mutations/relationships and deliberately shape responses. Filtering a
+returned page is not sufficient query authorization or indirect-disclosure
+protection. See [the authorization boundary](../ORM/AUTHORIZATION_BOUNDARY.md)
+for the intentional alpha breaking change and consumer audit.
 
 ## Budgets and diagnostics
 
-Limits cover expression depth, leaf count, `OR` fan-out, text tokens, backend
-pages, candidates, and cursor bytes. Exceeding a budget raises
-`INDEX_QUERY_BUDGET_EXCEEDED`; partial logical results are never returned.
+A single request budget covers planning probes, nested streams, canonical
+hydration, rejected candidates and visible
+lookahead. Defaults: 10,000 examined candidates, 256 logical reads, source batch
+32 (hard cap 128), caller page at most 1,000, exact domain 512, public cursor
+4,096 bytes. Drivers own bounded physical batching/retries. Memory consists of
+the caller page, bounded exact domain and request-local bounded merge heads;
+ordinary storage indexes are maintained with data mutations, not query caches.
+Errors return no partial page or partially delivered `onEmit` results.
 
-Routing observability reports only:
-
-- `indexed`
-- `fullScanCompare`
-- `canonicalDriverList`
-
-Indexed diagnostics separately describe expression kinds, driver kind,
-intersection/union strategy, verification, pages, and candidates examined.
+Route observability retains `indexed`, `fullScanCompare` and `canonicalDriverList`.
+Index diagnostics describe expression shape, execution strategy, verification,
+logical reads, candidates examined and maximum top-level buffer. Responses expose
+only authorized items and a disclosable logical position.
 
 ## Recursive expressions and access
 
@@ -235,31 +316,56 @@ are inclusive and compare values of the same scalar type. A missing/null value
 fails a positive range and satisfies NOT_BETWEEN. Text operators retain their
 normalization and token behavior.
 
-The query's visible universe contains canonical items of the requested TypeInfo
-with item READ access and readable values for **every** predicate and sort field.
-Denied or unknown field access excludes an item before any Boolean branch is
-evaluated. In particular, OR and NOT cannot turn hidden values into matches.
-Known missing optional values remain ordinary missing values, subject to their
-field/value DAC path. TypeInfo READ denials and invalid fields are rejected for
-the whole tree, sorting, and explicit projections. Unconditional DAC denials are
-rejected statically; owner/item/value conditions are checked on canonical items
-using existing READ, ALL_ITEM_OPERATIONS, and ALL_OPERATIONS paths, inherited
-roles and owner prefixes. Projection continues to omit denied values according
-to the existing read contract. Route callers cannot supply their own role context;
-route factories bind it from trusted authentication information.
+The typed universe contains canonical items subject to static TypeInfo type/field
+operation restrictions. The entire recursive tree, sort tuple, implicit primary
+identity and projections are validated before execution. Missing optional values
+retain ordinary query semantics; projection cannot relax required field rules.
 
-Indexed execution verifies canonical membership/access **before** sorting and
+Indexed execution verifies canonical membership **before** sorting and
 pagination. Negation is a canonical expression in the same query engine: it
-enumerates the complete authorized type universe, evaluates the original tree,
-and fails on record/page budget overflow. It never complements approximate text
-postings or a partial candidate set. This bounded request-local work creates no
+traverses the typed universe (or a sound positive/ordered candidate superset) and
+checks the original tree against current canonical values before accepting a
+match. It never complements approximate text postings or a partial candidate set. This bounded request-local work creates no
 persistent state or physical indexes. Unsupported positive indexed leaves still
 require `allowFullScanFallback`; a service without indexing uses canonical
-comparison. Authorized canonical lists and fallbacks paginate the visible result
-set with query/type/role-bound self-contained cursors.
+comparison. Canonical lists and fallbacks paginate the visible result
+set with query/type/order-validated logical positions.
 
 Drivers share the common evaluator. The DynamoDB scan adapter retrieves full
 records for criteria and evaluates them canonically; its explicitly configured
 GSI key-query option accepts scalar key predicates and their conjunctions,
 and rejects OR/NOT key criteria instead of flattening them. Backend request construction stays in
 `drivers/`.
+
+## Optional-order maintenance prerequisite
+
+Ordinary S3 structured writes now use the same initial `g1` generation that its
+reader advertised. Previously, writer dependencies could return no generation
+before initialization and omit occupancy/missing mutations. Record formats are
+unchanged. Existing S3 data affected by that omission needs the existing
+`rebuildStructuredOccupancy` workflow over canonical types before relying on
+complete optional-field native traversal. That workflow reindexes canonical
+items, writes active/building generations and activates only after completion;
+Health/reindex and generation maintenance remain the repair path. No live repair
+or deployment is performed by this implementation. DynamoDB missing-tail queries
+also honor reverse direction, matching the other drivers' identity ties.
+
+## Identity membership lifecycle and rebuilding existing data
+
+All typed structured writes maintain an ordinary membership term and reserved
+mirror metadata, including empty user-field maps. Idempotent retries re-put it;
+deletes remove it even after a missing mirror or partial derived failure. No new
+record family, query collection or infrastructure is added. Index-free configs
+are distinct from standard indexed configs and do not gain imaginary seek costs.
+
+Before using this alpha against existing indexes, rebuild/reindex every canonical
+TypeInfo type through the existing maintenance APIs, including types with no
+indexed user fields. There is no legacy scan fallback for an unbuilt identity
+stream. The normal unified index table/bucket provisioning is sufficient.
+Maintenance descriptors, schema reconciliation and removed-type cleanup include
+membership. Canonical inspection checks the actual term, and bounded ordinary
+term maintenance discovers orphan membership without a mirror. Health repairs
+only after authoritative canonical validation and retains strong-read, version,
+preview/apply and post-cleanup race safeguards. Index maintenance receipts are
+bounded physical positions, never pending query results. No live rebuild is run
+by this implementation.

@@ -1,12 +1,10 @@
 /**
  * ORM exports for TypeInfo-based services and supporting utilities.
  * */
+export * from "../Router/Types";
 export * from "./drivers";
-export * from "./TypeInfoORMService";
-export * from "./DACUtils";
 export * from "./getTypeInfoORMIndexingConfigFromTypeInfoMap";
 export * from "./indexing/criteriaToIndexExpression";
-export * from "./rebuildStructuredOccupancy";
 export * from "./ORMRouteMap";
-export * from "../DataAccessControl";
-export * from "../Router/Types";
+export * from "./rebuildStructuredOccupancy";
+export * from "./TypeInfoORMService";

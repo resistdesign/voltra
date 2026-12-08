@@ -16,7 +16,7 @@ membership, and range leaves retain their `AND`/`OR` structure. The query
 engine returns candidate identifiers and a verification flag.
 
 The ORM loads candidates in engine order, verifies approximate plans against
-the original criteria, applies DAC, cleans/projections fields, and refills the
+the original criteria, enforces TypeInfo restrictions, cleans/projects fields, and refills the
 page after every excluded or stale candidate.
 
 ## Writes

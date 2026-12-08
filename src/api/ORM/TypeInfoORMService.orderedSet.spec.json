@@ -1,0 +1,93 @@
+{
+  "file": "./TypeInfoORMService.orderedSet.test-utils.ts",
+  "tests": [
+    {
+      "export": "runOrderedORMBooleanAndText",
+      "conditions": [],
+      "operation": "DEEP_EQUALS",
+      "expectation": {
+        "ids": [
+          "023",
+          "021",
+          "019",
+          "017",
+          "015",
+          "013",
+          "011",
+          "009",
+          "007",
+          "005",
+          "003",
+          "001"
+        ],
+        "pages": 4,
+        "terminal": true,
+        "phrase": ["002", "004", "006"],
+        "punctuation": ["001", "002", "003"]
+      }
+    },
+    {
+      "export": "runCanonicalCompoundAndAllItems",
+      "conditions": [],
+      "operation": "DEEP_EQUALS",
+      "expectation": {
+        "total": 24,
+        "unique": 24,
+        "first": "001",
+        "last": "024",
+        "terminal": true,
+        "tuple": ["024", "023", "022"]
+      }
+    },
+    {
+      "export": "runSparseCanonicalCompound",
+      "conditions": [],
+      "operation": "DEEP_EQUALS",
+      "expectation": {
+        "ids": ["640", "639", "638", "637"],
+        "terminal": true
+      }
+    },
+    {
+      "export": "runStaticConstraintsAndPositions",
+      "conditions": [],
+      "operation": "DEEP_EQUALS",
+      "expectation": {
+        "next": "002",
+        "moved": "003",
+        "fabricated": "013",
+        "wrongId": "INDEX_QUERY_INVALID_CURSOR",
+        "hiddenTree": true,
+        "hiddenOrder": true,
+        "hiddenProjection": true,
+        "hiddenPrimary": true,
+        "unknownType": true
+      }
+    },
+    {
+      "export": "runStaticRelationshipRestrictions",
+      "conditions": [],
+      "operation": "DEEP_EQUALS",
+      "expectation": {
+        "initial": ["002"],
+        "readDenied": true,
+        "setDenied": true,
+        "unsetDenied": true,
+        "typeDenied": true
+      }
+    },
+    {
+      "export": "runNecessaryCanonicalReads",
+      "conditions": [],
+      "operation": "DEEP_EQUALS",
+      "expectation": {
+        "updateReads": 0,
+        "deleteReads": 0,
+        "projectionReads": 1,
+        "updated": 42,
+        "nullPreserved": true,
+        "snapshotReads": 2
+      }
+    }
+  ]
+}

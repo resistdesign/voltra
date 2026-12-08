@@ -1,3 +1,4 @@
+import { OrderedKeyMap } from "./common/OrderedKeyMap";
 import { validateSearchCriteria } from "../../../common/SearchValidation";
 import {
   DATA_ITEM_DB_DRIVER_ERRORS,
@@ -88,7 +89,7 @@ export class InMemoryFileItemDBDriver implements DataItemDBDriver<
   BaseFileItem,
   "id"
 > {
-  private items = new Map<string, BaseFileItem>();
+  private items = new OrderedKeyMap<string, BaseFileItem>();
   private aliases = new Map<string, string>();
   private readonly now: () => number;
   private readonly uploadUrlPrefix: string;
@@ -278,6 +279,21 @@ export class InMemoryFileItemDBDriver implements DataItemDBDriver<
     this.aliases.delete(resolvedId);
 
     return true;
+  };
+
+  /** Native typed identity enumeration over current file items. */
+  public listItemsByIdentity = async ({
+    limit,
+    after,
+  }: {
+    limit: number;
+    after?: string | number;
+  }) => {
+    const page = this.items.page({ limit, after: after as never });
+    return {
+      items: page.values.map((item) => ({ ...item })),
+      hasMore: page.hasMore,
+    };
   };
 
   /**

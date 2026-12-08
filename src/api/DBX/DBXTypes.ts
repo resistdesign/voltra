@@ -1,22 +1,19 @@
 import type {
-  AuthInfo,
-  CORSPattern,
-  RouteAuthConfig,
-  RouteMap,
-} from "../Router/Types";
+  TypeInfoDataItem,
+  TypeInfoMap,
+} from "../../common/TypeParsing/TypeInfo";
 import type {
   DataItemDBDriver,
   DataItemDBDriverConfig,
   ItemRelationshipDBDriver,
 } from "../ORM/drivers/common/Types";
+import type { TypeInfoORMIndexingConfig } from "../ORM/TypeInfoORMService";
 import type {
-  TypeInfoDataItem,
-  TypeInfoMap,
-} from "../../common/TypeParsing/TypeInfo";
-import type {
-  TypeInfoORMDACConfig,
-  TypeInfoORMIndexingConfig,
-} from "../ORM/TypeInfoORMService";
+  AuthInfo,
+  CORSPattern,
+  RouteAuthConfig,
+  RouteMap,
+} from "../Router/Types";
 
 /**
  * Overrides for building in-memory item drivers per type.
@@ -77,14 +74,6 @@ export type DBXRuntimeConfig = {
    */
   allowedOrigins?: CORSPattern[];
   /**
-   * Optional DAC configuration (excluding accessing role).
-   */
-  dacConfig?: TypeInfoORMDACConfig;
-  /**
-   * Optional accessor to resolve the accessing role id from auth info.
-   */
-  getAccessingRoleId?: (authInfo: AuthInfo) => string;
-  /**
    * Optional predicate to decide whether errors are exposed.
    */
   errorShouldBeExposedToClient?: (error: unknown) => boolean;
@@ -130,14 +119,6 @@ export type DBXRuntime = {
    * Optional auth config applied to ORM routes.
    */
   authConfig?: RouteAuthConfig;
-  /**
-   * Optional DAC configuration excluding accessing role.
-   */
-  dacConfig?: TypeInfoORMDACConfig;
-  /**
-   * Optional accessor to resolve the accessing role id from auth info.
-   */
-  getAccessingRoleId?: (authInfo: AuthInfo) => string;
   /**
    * Optional predicate to decide whether errors are exposed.
    */

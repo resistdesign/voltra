@@ -174,7 +174,7 @@ const runScenario = async () => {
   });
   const ordered = await searchIndex(backend, publishedAndDistributed, {
     limit: 10,
-    orderBy: { field: field("score") },
+    orderBy: [{ field: field("score") }],
   });
   let staleCursorCode: string | undefined;
   try {
@@ -248,12 +248,12 @@ export const runUnifiedIndexStructuredAndOrderedPaginationScenario =
     const backend = await buildBackend();
     const first = await searchIndex(backend, publishedWithMinimumScore, {
       limit: 1,
-      orderBy: { field: field("score") },
+      orderBy: [{ field: field("score") }],
     });
     const second = await searchIndex(backend, publishedWithMinimumScore, {
       limit: 1,
       cursor: first.cursor,
-      orderBy: { field: field("score") },
+      orderBy: [{ field: field("score") }],
     });
     return {
       first: first.candidateIds,
@@ -262,16 +262,12 @@ export const runUnifiedIndexStructuredAndOrderedPaginationScenario =
     };
   };
 
-
 export const runUnifiedIndexStructuredAndOrderedPlanningScenario = async () => {
   const instrumented = await buildInstrumentedBackend();
   const result = await searchIndex(
     instrumented.backend,
     publishedWithMinimumScore,
-    {
-      limit: 1,
-      orderBy: { field: field("score") },
-    },
+    { limit: 1, orderBy: [{ field: field("score") }] },
   );
   return {
     ids: result.candidateIds,
@@ -279,7 +275,6 @@ export const runUnifiedIndexStructuredAndOrderedPlanningScenario = async () => {
     ...instrumented.counters,
   };
 };
-
 
 export const runUnifiedIndexCompoundOccupancyPreservedScenario = async () => {
   const values = new StructuredInMemoryBackend();
@@ -303,6 +298,7 @@ export const runUnifiedIndexCompoundOccupancyPreservedScenario = async () => {
   const backend = createIndexBackend({
     valueWriter: values,
     values: {
+      supportsSeek: true,
       terms: values.terms,
       ranges: values.ranges,
       documents: values.documents,
@@ -318,7 +314,7 @@ export const runUnifiedIndexCompoundOccupancyPreservedScenario = async () => {
   });
   const result = await searchIndex(backend, publishedWithMinimumScore, {
     limit: 10,
-    orderBy: { field: field("score") },
+    orderBy: [{ field: field("score") }],
     occupancyFields,
   });
 

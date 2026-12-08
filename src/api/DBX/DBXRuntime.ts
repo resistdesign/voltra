@@ -1,25 +1,25 @@
-import { addRouteMapToRouteMap } from "../Router";
-import { getTypeInfoORMRouteMap } from "../ORM/ORMRouteMap";
-import { InMemoryDataItemDBDriver } from "../ORM/drivers/InMemoryDataItemDBDriver";
-import { InMemoryItemRelationshipDBDriver } from "../ORM/drivers/InMemoryItemRelationshipDBDriver";
 import { ItemRelationshipInfoIdentifyingKeys } from "../../common/ItemRelationshipInfoTypes";
-import { FullTextMemoryBackend } from "../ORM/drivers/InMemoryDataItemDBDriver/Indexing/FullTextMemoryBackend";
-import { StructuredInMemoryBackend } from "../ORM/drivers/InMemoryDataItemDBDriver/Indexing/StructuredInMemoryBackend";
-import { RelationalInMemoryBackend } from "../ORM/drivers/InMemoryDataItemDBDriver/Indexing/RelationalInMemoryBackend";
-import type { DBXRuntime, DBXRuntimeConfig } from "./DBXTypes";
 import type {
   TypeInfo,
   TypeInfoDataItem,
   TypeInfoMap,
 } from "../../common/TypeParsing/TypeInfo";
+import { createIndexBackend } from "../Indexing/query";
+import { getTypeInfoORMRouteMap } from "../ORM/ORMRouteMap";
+import type { TypeInfoORMIndexingConfig } from "../ORM/TypeInfoORMService";
+import { InMemoryDataItemDBDriver } from "../ORM/drivers/InMemoryDataItemDBDriver";
+import { FullTextMemoryBackend } from "../ORM/drivers/InMemoryDataItemDBDriver/Indexing/FullTextMemoryBackend";
+import { RelationalInMemoryBackend } from "../ORM/drivers/InMemoryDataItemDBDriver/Indexing/RelationalInMemoryBackend";
+import { StructuredInMemoryBackend } from "../ORM/drivers/InMemoryDataItemDBDriver/Indexing/StructuredInMemoryBackend";
+import { InMemoryItemRelationshipDBDriver } from "../ORM/drivers/InMemoryItemRelationshipDBDriver";
 import type {
   DataItemDBDriver,
   DataItemDBDriverConfig,
   ItemRelationshipDBDriver,
 } from "../ORM/drivers/common/Types";
-import type { TypeInfoORMIndexingConfig } from "../ORM/TypeInfoORMService";
 import { getTypeInfoORMIndexingConfigFromTypeInfoMap } from "../ORM/getTypeInfoORMIndexingConfigFromTypeInfoMap";
-import { createIndexBackend } from "../Indexing/query";
+import { addRouteMapToRouteMap } from "../Router";
+import type { DBXRuntime, DBXRuntimeConfig } from "./DBXTypes";
 
 const DEFAULT_BASE_PATH = "orm";
 const DEFAULT_ALLOWED_ORIGINS = ["https://dbx.local"];
@@ -118,8 +118,6 @@ export const createDbxRuntime = (config: DBXRuntimeConfig): DBXRuntime => {
     basePath = DEFAULT_BASE_PATH,
     authConfig,
     allowedOrigins = DEFAULT_ALLOWED_ORIGINS,
-    dacConfig,
-    getAccessingRoleId,
     errorShouldBeExposedToClient,
   } = config;
 
@@ -182,8 +180,6 @@ export const createDbxRuntime = (config: DBXRuntimeConfig): DBXRuntime => {
         : undefined,
       indexing,
     },
-    dacConfig,
-    getAccessingRoleId,
     authConfig,
   );
 
@@ -199,8 +195,6 @@ export const createDbxRuntime = (config: DBXRuntimeConfig): DBXRuntime => {
     relationshipDriver,
     indexing,
     authConfig,
-    dacConfig,
-    getAccessingRoleId,
     errorShouldBeExposedToClient,
   };
 };

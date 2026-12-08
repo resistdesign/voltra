@@ -63,16 +63,14 @@ export class InMemoryS3IndexObjectStore implements S3IndexObjectStore {
       .sort();
     const resumeKey = options.cursor ?? options.afterKey;
     const start = resumeKey
-      ? Math.max(0, ordered.findIndex((key) => key === resumeKey) + 1)
+      ? ordered.filter((key) => key <= resumeKey).length
       : 0;
     const limit = Math.max(1, options.limit ?? 100);
     const keys = ordered.slice(start, start + limit);
     const last = keys[keys.length - 1];
     return {
       keys,
-      ...(last && start + keys.length < ordered.length
-        ? { cursor: last }
-        : {}),
+      ...(last && start + keys.length < ordered.length ? { cursor: last } : {}),
     };
   }
 }
