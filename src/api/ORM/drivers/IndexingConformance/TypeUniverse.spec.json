@@ -1,0 +1,29 @@
+{
+  "file": "./TypeUniverse.test-utils.ts",
+  "tests": [
+    {
+      "export": "runTypeUniverseConformance",
+      "conditions": [],
+      "operation": "DEEP_EQUALS",
+      "expectation": {
+        "memory": {
+          "total": 1000,
+          "exact": true,
+          "unique": 1000,
+          "defaultBounded": true,
+          "upsertLifecycle": true,
+          "typeIsolation": true,
+          "deletedBoundaryResumes": true,
+          "missingDetected": true,
+          "healthRepaired": true,
+          "repaired": true,
+          "orphanDiscovered": true,
+          "orphanRemoved": true,
+          "partialRecovered": true
+        },
+        "dynamoEqual": true,
+        "s3Equal": true
+      }
+    }
+  ]
+}

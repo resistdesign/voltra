@@ -1,3 +1,4 @@
+import { typeIdentityField } from "../../Indexing/typeIdentity";
 /** Internal index inspection for TypeInfoORMService. */
 
 import { TypeInfoORMServiceError } from "../../../common/TypeInfoORM";
@@ -80,6 +81,13 @@ export const inspectStoredItemIndexState = async (
   const capabilities = getIndexedFieldCapabilities(service, typeName);
   const expectedStructured = buildIndexValueFields(service, typeName, item);
   const expectedStructuredCount = Object.keys(expectedStructured).length;
+  const terms = service.config.indexing?.backend.values.terms;
+  if (descriptor.structuredFields.includes(typeIdentityField(typeName))) {
+    if (!terms?.has) unsupportedCapabilities.add("structured");
+    else if (!(await terms.has(typeIdentityField(typeName), "eq", true, docId)))
+      if (!issues.some((issue) => issue.kind === "structuredMissing"))
+        issues.push({ kind: "structuredMissing" });
+  }
 
   if (descriptor.structuredFields.length > 0) {
     if (!documents?.get) {
@@ -90,7 +98,8 @@ export const inspectStoredItemIndexState = async (
         expectedStructuredCount > 0 &&
         typeof actualStructured === "undefined"
       ) {
-        issues.push({ kind: "structuredMissing" });
+        if (!issues.some((issue) => issue.kind === "structuredMissing"))
+          issues.push({ kind: "structuredMissing" });
       } else if (
         actualStructured &&
         !indexMaintenanceValuesEqual(expectedStructured, actualStructured)

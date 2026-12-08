@@ -1,7 +1,7 @@
 /**
  * @packageDocumentation
  *
- * Server-side API utilities: routing, ORM, indexing, and data access control.
+ * Server-side API utilities: routing, ORM, indexing, and data integrity.
  *
  * Import from the API subpath only:
  * ```ts
@@ -70,7 +70,6 @@ export * from "./Router";
  * @category api
  * @group Data Access Control
  */
-export * from "./DataAccessControl";
 
 /**
  * @category api

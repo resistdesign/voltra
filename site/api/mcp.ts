@@ -1,8 +1,8 @@
 import {
   TypeInfoORMService,
   addMCPToRouteMap,
-  type BaseTypeInfoORMServiceConfig,
   type RouteMap,
+  type TypeInfoORMServiceConfig,
 } from "../../src/api";
 import {
   ComparisonOperators,
@@ -52,11 +52,10 @@ const getPagingConfig = (input: MCPDemoListPeopleInput): ListItemsConfig => {
  */
 export const addDemoMCPToRouteMap = (
   routeMap: RouteMap,
-  ormConfig: BaseTypeInfoORMServiceConfig,
+  ormConfig: TypeInfoORMServiceConfig,
 ): RouteMap => {
   const orm = new TypeInfoORMService({
     ...ormConfig,
-    useDAC: false,
   });
 
   return addMCPToRouteMap(routeMap, {

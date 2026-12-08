@@ -1,5 +1,5 @@
-import { ListObjectsV2Command } from "@aws-sdk/client-s3";
 import { BatchGetItemCommand, ScanCommand } from "@aws-sdk/client-dynamodb";
+import { ListObjectsV2Command } from "@aws-sdk/client-s3";
 import { marshall, unmarshall } from "@aws-sdk/util-dynamodb";
 import { ItemRelationshipInfoIdentifyingKeys } from "../../../../common/ItemRelationshipInfoTypes";
 import type { TypeInfoMap } from "../../../../common/TypeParsing/TypeInfo";
@@ -133,7 +133,6 @@ export const runCanonicalDriverSeekParity = async () => {
     do {
       const service = new TypeInfoORMService({
         typeInfoMap: map,
-        useDAC: false,
         getDriver: factory,
         getRelationshipDriver: () => rel,
       });

@@ -1,8 +1,8 @@
 import {
   DynamoDBDataItemDBDriver,
   TypeInfoORMService,
-  type BaseTypeInfoORMServiceConfig,
   type RouteMap,
+  type TypeInfoORMServiceConfig,
 } from "../../src/api";
 import {
   DriverHealthStore,
@@ -11,10 +11,8 @@ import {
   addTypeInfoORMHealthMCPToRouteMap,
   type HealthRecord,
 } from "../../src/health";
-import {
-  readHealthTableNameFromEnv,
-} from "../common/HealthTable";
 import { DEMO_HEALTH_MCP_ROUTE_PATH } from "../common/Constants";
+import { readHealthTableNameFromEnv } from "../common/HealthTable";
 
 const demoHealthDriver = new DynamoDBDataItemDBDriver<HealthRecord, "id">({
   tableName: readHealthTableNameFromEnv(process.env),
@@ -38,11 +36,10 @@ export const demoHealthOperationRecorder =
  */
 export const addDemoHealthMCPToRouteMap = (
   routeMap: RouteMap,
-  ormConfig: BaseTypeInfoORMServiceConfig,
+  ormConfig: TypeInfoORMServiceConfig,
 ): RouteMap => {
   const orm = new TypeInfoORMService({
     ...ormConfig,
-    useDAC: false,
   });
   const monitor = new TypeInfoORMHealthMonitor({
     orm,

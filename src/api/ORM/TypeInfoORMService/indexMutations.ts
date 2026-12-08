@@ -332,11 +332,21 @@ export const reindexStoredType = async (
       const previousItem =
         config.previousItemsByPrimaryField?.[String(primaryFieldValue)] ?? item;
 
-      await service.api.replaceItemIndexes(typeName, previousItem, item, {
-        previousIndexFields: config.previousIndexFields,
-        nextIndexFields: config.nextIndexFields,
-      });
-      processedCount += 1;
+      try {
+        await reindexStoredItem(
+          service,
+          typeName,
+          primaryFieldValue as LiteralValue,
+          {
+            previousItem,
+            previousIndexFields: config.previousIndexFields,
+            nextIndexFields: config.nextIndexFields,
+          },
+        );
+        processedCount += 1;
+      } catch (error: any) {
+        if (error?.message !== "ITEM_NOT_FOUND") throw error;
+      }
     }
 
     cursor = page.cursor;

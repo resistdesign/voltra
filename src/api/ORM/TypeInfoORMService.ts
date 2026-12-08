@@ -1,8 +1,9 @@
+import type { TypeInfoORMOperationObserver } from "./TypeInfoORMService/Types";
 /**
  * @packageDocumentation
  *
  * TypeInfo-driven ORM service. Configure with a type map and a driver resolver,
- * and optionally provide DAC and indexing integrations. The constructor validates
+ * and optionally provide indexing integrations. The constructor validates
  * configuration once, and each call resolves drivers as needed.
  */
 
@@ -18,7 +19,6 @@ import {
 import {
   DeleteRelationshipResults,
   TypeInfoORMAPI,
-  TypeInfoORMContext,
   TypeInfoORMServiceError,
   TypeInfoORMUpdateConfig,
 } from "../../common/TypeInfoORM";
@@ -51,7 +51,6 @@ import type {
   TypeInfoORMInspectStoredTypeIndexesPageConfig,
   TypeInfoORMInspectStoredTypeIndexesPageResult,
   TypeInfoORMManualIndexingConfig,
-  TypeInfoORMOperationObserver,
   TypeInfoORMOrphanIndexCleanupConfig,
   TypeInfoORMOrphanIndexCleanupResult,
   TypeInfoORMReconcileStoredTypeIndexesPageConfig,
@@ -80,7 +79,6 @@ export class TypeInfoORMService implements TypeInfoORMAPI {
     this.service = {
       config,
       api: this,
-      dacRoleCache: {},
       operationObservers: new Set(),
     };
 
@@ -401,33 +399,23 @@ export class TypeInfoORMService implements TypeInfoORMAPI {
    * Create a new relationship between two items.
    * @param relationshipItem Relationship item to create.
    *
-   * When DAC is enabled and `getOwnerPrefix` is configured, relationship
-   * creation requires:
-   * 1) relationship permission on the relationship resource path, and
-   * 2) endpoint ownership permission for both `from` and `to` items.
    * @returns True when the relationship was created.
    * */
   createRelationship = async (
     relationshipItem: BaseItemRelationshipInfo,
-    context?: TypeInfoORMContext,
   ): Promise<boolean> =>
-    relationships.createRelationship(this.service, relationshipItem, context);
+    relationships.createRelationship(this.service, relationshipItem);
 
   /**
    * Delete a relationship between two items.
    * @param relationshipItem Relationship item to delete.
    *
-   * When DAC is enabled and `getOwnerPrefix` is configured, relationship
-   * deletion requires:
-   * 1) relationship permission on the relationship resource path, and
-   * 2) endpoint ownership permission for both `from` and `to` items.
    * @returns Deletion results including whether items remain.
    * */
   deleteRelationship = async (
     relationshipItem: BaseItemRelationshipInfo,
-    context?: TypeInfoORMContext,
   ): Promise<DeleteRelationshipResults> =>
-    relationships.deleteRelationship(this.service, relationshipItem, context);
+    relationships.deleteRelationship(this.service, relationshipItem);
 
   /**
    * List the relationships for a given item.
@@ -436,9 +424,8 @@ export class TypeInfoORMService implements TypeInfoORMAPI {
    * */
   listRelationships = async (
     config: ListRelationshipsConfig,
-    context?: TypeInfoORMContext,
   ): Promise<ListItemsResults<ItemRelationshipInfo>> =>
-    relationships.listRelationships(this.service, config, context);
+    relationships.listRelationships(this.service, config);
 
   /**
    * List related items for the relationship origin.
@@ -449,14 +436,7 @@ export class TypeInfoORMService implements TypeInfoORMAPI {
   listRelatedItems = async (
     config: ListRelationshipsConfig,
     selectedFields?: (keyof TypeInfoDataItem)[],
-    context?: TypeInfoORMContext,
-  ) =>
-    relationships.listRelatedItems(
-      this.service,
-      config,
-      selectedFields,
-      context,
-    );
+  ) => relationships.listRelatedItems(this.service, config, selectedFields);
 
   /**
    * Create a new item of the given type.
@@ -478,21 +458,14 @@ export class TypeInfoORMService implements TypeInfoORMAPI {
     typeName: string,
     primaryFieldValue: any,
     selectedFields?: string[],
-    context?: TypeInfoORMContext,
   ): Promise<Partial<TypeInfoDataItem>> =>
-    crud.readItem(
-      this.service,
-      typeName,
-      primaryFieldValue,
-      selectedFields,
-      context,
-    );
+    crud.readItem(this.service, typeName, primaryFieldValue, selectedFields);
 
   /**
    * Update an existing item of the given type.
    *
    * This update will always act as a **patch**.
-   * Use `null` to signify the deletion of a field.
+   * Explicit `null` values retain the configured driver’s update semantics.
    * Assign values to **all** fields to perform a **replacement**.
    *
    * The `item` **must always** contain its **primary field value**.
@@ -505,9 +478,8 @@ export class TypeInfoORMService implements TypeInfoORMAPI {
     typeName: string,
     item: TypeInfoDataItem,
     updateConfig?: TypeInfoORMUpdateConfig,
-    context?: TypeInfoORMContext,
   ): Promise<boolean> =>
-    crud.updateItem(this.service, typeName, item, updateConfig, context);
+    crud.updateItem(this.service, typeName, item, updateConfig);
 
   /**
    * Delete an existing item of the given type.
@@ -515,12 +487,8 @@ export class TypeInfoORMService implements TypeInfoORMAPI {
    * @param primaryFieldValue Primary field value to delete.
    * @returns True when the delete succeeded.
    * */
-  delete = async (
-    typeName: string,
-    primaryFieldValue: any,
-    context?: TypeInfoORMContext,
-  ): Promise<boolean> =>
-    crud.deleteItem(this.service, typeName, primaryFieldValue, context);
+  delete = async (typeName: string, primaryFieldValue: any): Promise<boolean> =>
+    crud.deleteItem(this.service, typeName, primaryFieldValue);
 
   /**
    * List items of the given type, with the given criteria.
@@ -533,7 +501,6 @@ export class TypeInfoORMService implements TypeInfoORMAPI {
     typeName: string,
     config: ListItemsConfig,
     selectedFields?: (keyof TypeInfoDataItem)[],
-    context?: TypeInfoORMContext,
   ): Promise<ListItemsResults<Partial<TypeInfoDataItem>>> =>
-    queries.list(this.service, typeName, config, selectedFields, context);
+    queries.list(this.service, typeName, config, selectedFields);
 }

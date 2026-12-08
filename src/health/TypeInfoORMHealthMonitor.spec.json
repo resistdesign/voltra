@@ -8,12 +8,8 @@
       "expectation": {
         "previewDetected": true,
         "previewStillIndexed": {
-          "text": [
-            "book-1"
-          ],
-          "structured": [
-            "book-1"
-          ]
+          "text": ["book-1"],
+          "structured": ["book-1"]
         },
         "repairDidWork": true,
         "afterRepair": {
@@ -29,9 +25,7 @@
       "operation": "DEEP_EQUALS",
       "expectation": {
         "status": "indexChanged",
-        "newerIndexIds": [
-          "race-1"
-        ]
+        "newerIndexIds": ["race-1"]
       }
     },
     {
@@ -64,7 +58,7 @@
       "operation": "DEEP_EQUALS",
       "expectation": {
         "completed": true,
-        "checkpointCursorVersion": 1,
+        "checkpointCursorVersion": 2,
         "staleStructuredCursorCleared": true
       }
     },
@@ -94,12 +88,8 @@
         },
         "bookIndexes": {
           "oldTitle": [],
-          "newSlug": [
-            "schema-book-1"
-          ],
-          "rating": [
-            "schema-book-1"
-          ]
+          "newSlug": ["schema-book-1"],
+          "rating": ["schema-book-1"]
         },
         "removedTypeIndexes": {
           "text": [],
@@ -144,10 +134,7 @@
           "failed": 0,
           "processed": 0
         },
-        "scopes": [
-          "failedOperation",
-          "slowOperation"
-        ],
+        "scopes": ["failedOperation", "slowOperation"],
         "stats": [
           {
             "operation": "list",
@@ -197,12 +184,8 @@
           "reindexedItemCount": 1
         },
         "afterRepair": {
-          "text": [
-            "missing-index-book-1"
-          ],
-          "structured": [
-            "missing-index-book-1"
-          ]
+          "text": ["missing-index-book-1"],
+          "structured": ["missing-index-book-1"]
         },
         "repeated": {
           "missingIndexFindingCount": 0,
@@ -227,9 +210,7 @@
       "conditions": [],
       "operation": "DEEP_EQUALS",
       "expectation": {
-        "typeNames": [
-          "Book"
-        ],
+        "typeNames": ["Book", "Plain"],
         "unindexedFieldChangeKeepsFingerprint": true
       }
     },
@@ -260,12 +241,8 @@
       "operation": "DEEP_EQUALS",
       "expectation": {
         "examinedRecordCount": 3,
-        "findingIds": [
-          "health-1"
-        ],
-        "findingTypeNames": [
-          "Book"
-        ],
+        "findingIds": ["health-1"],
+        "findingTypeNames": ["Book"],
         "continuation": false
       }
     },
@@ -298,6 +275,7 @@
       "expectation": {
         "legacyReported": true,
         "typed": {
+          "f1#Book#%00items": true,
           "f1#Book#rating": 7
         },
         "legacy": {

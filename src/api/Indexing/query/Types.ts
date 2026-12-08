@@ -263,6 +263,10 @@ export type VerifiedIndexCandidate = { id: DocId; order: IndexOrderTuple };
 /** Options participating in planning, ordering and logical query identity. */
 export type IndexSearchOptions = {
   typeName?: string;
+  /** Static primary-field scalar type when declared by TypeInfo. */
+  idType?: "string" | "number";
+  /** Ordinary complete per-type membership maintained by the structured writer. */
+  identityIndex?: boolean;
   /** Public ORM request identity before physical compilation; excludes roles/plans/schema. */
   logicalQuery?: Pick<ListItemsConfig, "criteria" | "sortFields">;
   limit?: number;
@@ -277,16 +281,11 @@ export type IndexSearchOptions = {
   budget?: CandidateExecutionBudget;
   /** Canonical typed universe, also used by NOT and unindexed/all-item queries. */
   allItems?: CandidateSource;
-  /** Batched authoritative predicate/DAC check before order or page boundaries. */
+  /** Batched authoritative predicate check before order or page boundaries. */
   verifyCandidates?: (
     ids: DocId[],
     budget: CandidateExecutionBudget,
   ) => Promise<VerifiedIndexCandidate[]>;
-  /** Validate that a supplied boundary is currently disclosable; it grants no access. */
-  validateBoundary?: (
-    boundary: VerifiedIndexCandidate,
-    budget: CandidateExecutionBudget,
-  ) => Promise<boolean>;
   /** Consume emitted verified identities, e.g. to shape canonical ORM responses. */
   onEmit?: (candidate: VerifiedIndexCandidate) => void;
 };

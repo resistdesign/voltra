@@ -1,30 +1,17 @@
+import { ItemRelationshipInfoIdentifyingKeys } from "../../common/ItemRelationshipInfoTypes";
+import { mergeStringPaths } from "../../common/Routing";
+import { TypeInfoORMUpdateOperators } from "../../common/TypeInfoORM";
 import type { NormalizedCloudFunctionEventData, Route } from "../Router/Types";
-import type {
-  BaseTypeInfoORMServiceConfig,
-  TypeInfoORMDACConfig,
-} from "./TypeInfoORMService";
 import type { DataItemDBDriver } from "./drivers/common/Types";
 import { InMemoryDataItemDBDriver } from "./drivers/InMemoryDataItemDBDriver";
 import { InMemoryItemRelationshipDBDriver } from "./drivers/InMemoryItemRelationshipDBDriver";
-import { ItemRelationshipInfoIdentifyingKeys } from "../../common/ItemRelationshipInfoTypes";
-import { mergeStringPaths } from "../../common/Routing";
-import { TypeOperation } from "../../common/TypeParsing/TypeInfo";
-import {
-  ITEM_RELATIONSHIP_DAC_RESOURCE_NAME,
-  OperationGroup,
-  TypeInfoORMUpdateOperators,
-} from "../../common/TypeInfoORM";
-import {
-  DACConstraintType,
-  WILDCARD_SIGNIFIER_PROTOTYPE,
-} from "../DataAccessControl";
 import {
   getTypeInfoORMRouteMap,
   TYPE_INFO_ORM_API_PATH_METHOD_NAME_MAP,
-  TYPE_INFO_ORM_ROUTE_MAP_ERRORS,
 } from "./ORMRouteMap";
+import type { TypeInfoORMServiceConfig } from "./TypeInfoORMService";
 
-const buildConfig = (): BaseTypeInfoORMServiceConfig => ({
+const buildConfig = (): TypeInfoORMServiceConfig => ({
   typeInfoMap: {
     Person: {
       primaryField: "id",
@@ -69,73 +56,6 @@ const buildConfig = (): BaseTypeInfoORMServiceConfig => ({
       uniquelyIdentifyingFieldName: ItemRelationshipInfoIdentifyingKeys.id,
     }),
 });
-
-const buildDacConfig = (): TypeInfoORMDACConfig => ({
-  itemResourcePathPrefix: ["ORM"],
-  relationshipResourcePathPrefix: ["ORM"],
-  getDACRoleById: async (id: string) => ({
-    id,
-    constraints: [
-      {
-        type: DACConstraintType.ALLOW,
-        pathIsPrefix: true,
-        resourcePath: [
-          "ORM",
-          OperationGroup.ALL_OPERATIONS,
-          "Person",
-          WILDCARD_SIGNIFIER_PROTOTYPE,
-        ],
-      },
-      {
-        type: DACConstraintType.ALLOW,
-        pathIsPrefix: true,
-        resourcePath: [
-          "ORM",
-          OperationGroup.ALL_OPERATIONS,
-          ITEM_RELATIONSHIP_DAC_RESOURCE_NAME,
-          WILDCARD_SIGNIFIER_PROTOTYPE,
-        ],
-      },
-      {
-        type: DACConstraintType.ALLOW,
-        pathIsPrefix: true,
-        resourcePath: [
-          "ORM",
-          TypeOperation.READ,
-          "Person",
-          WILDCARD_SIGNIFIER_PROTOTYPE,
-          "name",
-          WILDCARD_SIGNIFIER_PROTOTYPE,
-        ],
-      },
-      {
-        type: DACConstraintType.ALLOW,
-        pathIsPrefix: true,
-        resourcePath: [
-          "ORM",
-          TypeOperation.READ,
-          "Person",
-          WILDCARD_SIGNIFIER_PROTOTYPE,
-          "id",
-          WILDCARD_SIGNIFIER_PROTOTYPE,
-        ],
-      },
-      {
-        type: DACConstraintType.ALLOW,
-        pathIsPrefix: true,
-        resourcePath: [
-          "ORM",
-          TypeOperation.CREATE,
-          "Person",
-          WILDCARD_SIGNIFIER_PROTOTYPE,
-          "name",
-          WILDCARD_SIGNIFIER_PROTOTYPE,
-        ],
-      },
-    ],
-  }),
-});
-
 const eventData: NormalizedCloudFunctionEventData = {
   authInfo: { userId: "user-1" },
   headers: {},
@@ -162,41 +82,7 @@ export const runORMRouteMapScenario = () => {
   const handler2 = createHandlerFactory(eventData);
 
   const customAuthConfig = { public: true };
-  const routeMapWithAuth = getTypeInfoORMRouteMap(
-    config,
-    undefined,
-    undefined,
-    customAuthConfig,
-  );
-
-  const dacConfig = buildDacConfig();
-  let missingGetterError: string | undefined;
-  try {
-    getTypeInfoORMRouteMap(config, dacConfig);
-  } catch (error: any) {
-    missingGetterError = error?.message ?? String(error);
-  }
-
-  const routeMapWithMissingRole = getTypeInfoORMRouteMap(
-    config,
-    dacConfig,
-    () => undefined as unknown as string,
-  );
-  let missingRoleError: string | undefined;
-  try {
-    getHandlerFactory(routeMapWithMissingRole[createPath])(eventData);
-  } catch (error: any) {
-    missingRoleError = error?.message ?? String(error);
-  }
-
-  const routeMapWithRole = getTypeInfoORMRouteMap(
-    config,
-    dacConfig,
-    () => "role-1",
-  );
-  const handlerWithRole = getHandlerFactory(routeMapWithRole[createPath])(
-    eventData,
-  );
+  const routeMapWithAuth = getTypeInfoORMRouteMap(config, customAuthConfig);
 
   return {
     routePaths,
@@ -206,156 +92,9 @@ export const runORMRouteMapScenario = () => {
     defaultAuthConfig: routeMap[createPath].authConfig,
     customAuthConfig: routeMapWithAuth[createPath].authConfig,
     handlerIsFunction: typeof handler1 === "function",
-    handlerStableWithoutDac: handler1 === handler2,
-    missingGetterError,
-    missingRoleError,
-    missingRoleErrorExpected:
-      TYPE_INFO_ORM_ROUTE_MAP_ERRORS.MISSING_ACCESSING_ROLE,
-    missingGetterErrorExpected:
-      TYPE_INFO_ORM_ROUTE_MAP_ERRORS.MISSING_ACCESSING_ROLE_GETTER,
-    handlerWithRoleIsFunction: typeof handlerWithRole === "function",
+    handlerStable: handler1 === handler2,
   };
 };
-
-export const runORMRouteMapDacSelectedFieldsPaddingScenario = async () => {
-  const typeInfoMap = buildConfig().typeInfoMap;
-  const itemDriver = new InMemoryDataItemDBDriver({
-    tableName: "TestItemsShared",
-    uniquelyIdentifyingFieldName: "id",
-  });
-  const relationshipDriver = new InMemoryItemRelationshipDBDriver({
-    tableName: "RelationshipsShared",
-    uniquelyIdentifyingFieldName: ItemRelationshipInfoIdentifyingKeys.id,
-  });
-  const config: BaseTypeInfoORMServiceConfig = {
-    typeInfoMap,
-    getDriver: () => itemDriver as DataItemDBDriver<any, any>,
-    getRelationshipDriver: () => relationshipDriver,
-  };
-  const dacConfig = buildDacConfig();
-  const routeMapWithoutDAC = getTypeInfoORMRouteMap(config);
-  const routeMapWithRole = getTypeInfoORMRouteMap(
-    config,
-    dacConfig,
-    () => "role-1",
-  );
-  const listPath = mergeStringPaths("", "list");
-  const readPath = mergeStringPaths("", "read");
-  const listRelatedItemsPath = mergeStringPaths("", "list-related-items");
-  const createPath = mergeStringPaths("", "create");
-  const listRelationshipsPath = mergeStringPaths("", "list-relationships");
-  const listHandler = getHandlerFactory(routeMapWithRole[listPath])(eventData);
-  const readHandler = getHandlerFactory(routeMapWithRole[readPath])(eventData);
-  const listRelatedItemsHandler = getHandlerFactory(
-    routeMapWithRole[listRelatedItemsPath],
-  )(eventData);
-  const createHandler = getHandlerFactory(routeMapWithoutDAC[createPath])(
-    eventData,
-  );
-  const listRelationshipsHandler = getHandlerFactory(
-    routeMapWithRole[listRelationshipsPath],
-  )(eventData);
-
-  let setupError: string | null = null;
-  let personAId: string = "";
-  let personBId: string = "";
-  try {
-    personAId = await createHandler("Person", { name: "Alice" });
-    personBId = await createHandler("Person", { name: "Bob" });
-  } catch (error: any) {
-    setupError = error?.message ?? String(error);
-  }
-
-  const relationshipItemOrigin = {
-    relationshipItemOrigin: {
-      fromTypeName: "Person",
-      fromTypeFieldName: "friend",
-      fromTypePrimaryFieldValue: personAId,
-    },
-  };
-
-  let listOmittedSelectedFieldsError: string | null = null;
-  let listWithSelectedFieldsError: string | null = null;
-  let readOmittedSelectedFieldsError: string | null = null;
-  let readWithSelectedFieldsError: string | null = null;
-  let listRelatedItemsOmittedSelectedFieldsError: string | null = null;
-  let listRelatedItemsWithSelectedFieldsError: string | null = null;
-
-  try {
-    await listHandler("Person", { itemsPerPage: 5 });
-  } catch (error: any) {
-    listOmittedSelectedFieldsError = error?.message ?? String(error);
-  }
-  try {
-    await listHandler("Person", { itemsPerPage: 5 }, ["name"]);
-  } catch (error: any) {
-    listWithSelectedFieldsError = error?.message ?? String(error);
-  }
-
-  try {
-    await readHandler("Person", personAId);
-  } catch (error: any) {
-    readOmittedSelectedFieldsError = error?.message ?? String(error);
-  }
-  try {
-    await readHandler("Person", personAId, ["name"]);
-  } catch (error: any) {
-    readWithSelectedFieldsError = error?.message ?? String(error);
-  }
-
-  try {
-    await listRelatedItemsHandler(relationshipItemOrigin);
-  } catch (error: any) {
-    listRelatedItemsOmittedSelectedFieldsError =
-      error?.message ?? String(error);
-  }
-  try {
-    await listRelatedItemsHandler(relationshipItemOrigin, ["name"]);
-  } catch (error: any) {
-    listRelatedItemsWithSelectedFieldsError = error?.message ?? String(error);
-  }
-
-  let listCount: number | null = null;
-  let readMatchesPersonAId: boolean | null = null;
-  let listRelatedItemsCount: number | null = null;
-  let listRelatedItemsId: string | null = null;
-  let listRelationshipsCount: number | null = null;
-
-  if (!setupError) {
-    const listResult = await listHandler("Person", { itemsPerPage: 5 });
-    const readResult = await readHandler("Person", personAId);
-    const listRelatedItemsResult = await listRelatedItemsHandler(
-      relationshipItemOrigin,
-    );
-    const listRelationshipsResult = await listRelationshipsHandler({
-      ...relationshipItemOrigin,
-      itemsPerPage: 5,
-    });
-    listCount = listResult.items.length;
-    readMatchesPersonAId = readResult.id === personAId;
-    listRelatedItemsCount = listRelatedItemsResult.items.length;
-    listRelatedItemsId = (listRelatedItemsResult.items[0]?.id as string) ?? null;
-    listRelationshipsCount = listRelationshipsResult.items.length;
-  }
-
-  return {
-    setupError,
-    listOmittedSelectedFieldsError,
-    listWithSelectedFieldsError,
-    readOmittedSelectedFieldsError,
-    readWithSelectedFieldsError,
-    listRelatedItemsOmittedSelectedFieldsError,
-    listRelatedItemsWithSelectedFieldsError,
-    listCount,
-    readMatchesPersonAId,
-    listRelatedItemsCount,
-    listRelatedItemsId,
-    listRelationshipsCount,
-    hasPersonAId: !!personAId,
-    hasPersonBId: !!personBId,
-  };
-};
-
 export const runORMRouteMapExplicitHandlerArgumentScenario = async () => {
   const buildRouteMaps = () => {
     const baseTypeInfoMap = buildConfig().typeInfoMap;
@@ -393,22 +132,16 @@ export const runORMRouteMapExplicitHandlerArgumentScenario = async () => {
       tableName: "ExplicitHandlerRelationships",
       uniquelyIdentifyingFieldName: ItemRelationshipInfoIdentifyingKeys.id,
     });
-    const config: BaseTypeInfoORMServiceConfig = {
+    const config: TypeInfoORMServiceConfig = {
       typeInfoMap,
       getDriver: () => itemDriver as DataItemDBDriver<any, any>,
       getRelationshipDriver: () => relationshipDriver,
     };
-    const routeMapWithoutDAC = getTypeInfoORMRouteMap(config);
-    const routeMapWithRole = getTypeInfoORMRouteMap(
-      config,
-      buildDacConfig(),
-      () => "role-1",
-    );
+    const routeMap = getTypeInfoORMRouteMap(config);
 
     return {
       config,
-      routeMapWithoutDAC,
-      routeMapWithRole,
+      routeMap,
     };
   };
   const runFlow = async (
@@ -437,7 +170,10 @@ export const runORMRouteMapExplicitHandlerArgumentScenario = async () => {
     const listRelationshipsHandler = getHandlerFactory(
       routeMap[listRelationshipsPath],
     )(eventData);
-    const personAId = await createHandler("Person", { name: "Alice", score: 5 });
+    const personAId = await createHandler("Person", {
+      name: "Alice",
+      score: 5,
+    });
     const personBId = await createHandler("Person", { name: "Bob" });
     const relationshipItem = {
       fromTypeName: "Person",
@@ -445,16 +181,23 @@ export const runORMRouteMapExplicitHandlerArgumentScenario = async () => {
       fromTypePrimaryFieldValue: personAId,
       toTypePrimaryFieldValue: personBId,
     };
-    const updateResult = await updateHandler("Person", {
-      id: personAId,
-      name: "Alice Updated",
-      score: 2,
-    }, {
-      fieldOperators: {
-        score: TypeInfoORMUpdateOperators.NUMBER.INCREMENT,
+    const updateResult = await updateHandler(
+      "Person",
+      {
+        id: personAId,
+        name: "Alice Updated",
+        score: 2,
       },
-    });
-    const updatedPerson = await readHandler("Person", personAId, ["name", "score"]);
+      {
+        fieldOperators: {
+          score: TypeInfoORMUpdateOperators.NUMBER.INCREMENT,
+        },
+      },
+    );
+    const updatedPerson = await readHandler("Person", personAId, [
+      "name",
+      "score",
+    ]);
     const createRelationshipResult =
       await createRelationshipHandler(relationshipItem);
     const listRelationshipsBeforeDelete = await listRelationshipsHandler({
@@ -488,19 +231,21 @@ export const runORMRouteMapExplicitHandlerArgumentScenario = async () => {
       listRelationshipsBeforeDeleteCount:
         listRelationshipsBeforeDelete.items.length,
       deleteRelationshipResult,
-      listRelationshipsAfterDeleteCount: listRelationshipsAfterDelete.items.length,
+      listRelationshipsAfterDeleteCount:
+        listRelationshipsAfterDelete.items.length,
       deletePersonResult,
     };
   };
-  const { config, routeMapWithoutDAC, routeMapWithRole } = buildRouteMaps();
+  const { config, routeMap } = buildRouteMaps();
   const withoutOperatorsItemDriver = new InMemoryDataItemDBDriver({
     tableName: "ExplicitHandlerNoOperatorsItems",
     uniquelyIdentifyingFieldName: "id",
   });
-  const withoutOperatorsRelationshipDriver = new InMemoryItemRelationshipDBDriver({
-    tableName: "ExplicitHandlerNoOperatorsRelationships",
-    uniquelyIdentifyingFieldName: ItemRelationshipInfoIdentifyingKeys.id,
-  });
+  const withoutOperatorsRelationshipDriver =
+    new InMemoryItemRelationshipDBDriver({
+      tableName: "ExplicitHandlerNoOperatorsRelationships",
+      uniquelyIdentifyingFieldName: ItemRelationshipInfoIdentifyingKeys.id,
+    });
   const routeMapWithoutOperators = getTypeInfoORMRouteMap(
     {
       ...config,
@@ -508,18 +253,13 @@ export const runORMRouteMapExplicitHandlerArgumentScenario = async () => {
       getRelationshipDriver: () => withoutOperatorsRelationshipDriver,
     },
     undefined,
-    undefined,
-    undefined,
     { allowUpdateFieldOperators: false },
   );
-  const withoutDAC = await runFlow(routeMapWithoutDAC, 7);
-  const withDAC = await runFlow(routeMapWithRole, 7);
+  const standard = await runFlow(routeMap, 7);
   const withoutOperators = await runFlow(routeMapWithoutOperators, 2);
 
   return {
-    withoutDAC,
-    withDAC,
+    standard,
     withoutOperators,
-    parity: JSON.stringify(withoutDAC) === JSON.stringify(withDAC),
   };
 };

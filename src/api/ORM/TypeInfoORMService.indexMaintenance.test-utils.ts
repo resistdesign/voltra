@@ -1,21 +1,21 @@
-import { searchLossy } from "../Indexing/API";
-import { qualifyIndexField } from "../Indexing/fieldQualification";
-import { searchStructured } from "../Indexing/structured/SearchStructured";
-import { FullTextMemoryBackend } from "./drivers/InMemoryDataItemDBDriver/Indexing/FullTextMemoryBackend";
-import { StructuredInMemoryBackend } from "./drivers/InMemoryDataItemDBDriver/Indexing/StructuredInMemoryBackend";
-import { InMemoryDataItemDBDriver } from "./drivers/InMemoryDataItemDBDriver";
-import { InMemoryItemRelationshipDBDriver } from "./drivers/InMemoryItemRelationshipDBDriver";
-import type { DataItemDBDriver } from "./drivers/common/Types";
 import { ItemRelationshipInfoIdentifyingKeys } from "../../common/ItemRelationshipInfoTypes";
 import { ComparisonOperators } from "../../common/SearchTypes";
 import type {
   TypeInfoDataItem,
   TypeInfoMap,
 } from "../../common/TypeParsing/TypeInfo";
-import { getTypeInfoORMIndexingConfigFromTypeInfoMap } from "./getTypeInfoORMIndexingConfigFromTypeInfoMap";
-import { TypeInfoORMService } from "./TypeInfoORMService";
-import { rebuildStructuredOccupancy } from "./rebuildStructuredOccupancy";
+import { searchLossy } from "../Indexing/API";
+import { qualifyIndexField } from "../Indexing/fieldQualification";
 import { createIndexBackend } from "../Indexing/query";
+import { searchStructured } from "../Indexing/structured/SearchStructured";
+import { TypeInfoORMService } from "./TypeInfoORMService";
+import { InMemoryDataItemDBDriver } from "./drivers/InMemoryDataItemDBDriver";
+import { FullTextMemoryBackend } from "./drivers/InMemoryDataItemDBDriver/Indexing/FullTextMemoryBackend";
+import { StructuredInMemoryBackend } from "./drivers/InMemoryDataItemDBDriver/Indexing/StructuredInMemoryBackend";
+import { InMemoryItemRelationshipDBDriver } from "./drivers/InMemoryItemRelationshipDBDriver";
+import type { DataItemDBDriver } from "./drivers/common/Types";
+import { getTypeInfoORMIndexingConfigFromTypeInfoMap } from "./getTypeInfoORMIndexingConfigFromTypeInfoMap";
+import { rebuildStructuredOccupancy } from "./rebuildStructuredOccupancy";
 
 type Book = {
   id: string;
@@ -179,7 +179,6 @@ const createOrm = (
       }),
       allowFullScanFallback: true,
     }),
-    useDAC: false,
   });
 
 const queryLossyIds = async (
@@ -591,7 +590,6 @@ export const runSharedStructuredDocumentIdentityScenario = async () => {
       backend: createIndexBackend({ values, valueWriter: values }),
       allowFullScanFallback: false,
     }),
-    useDAC: false,
   });
   const id = await orm.create("Book", {
     title: "Book",

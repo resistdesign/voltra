@@ -134,6 +134,11 @@ export const searchIndex = async (
     query,
     options.orderBy?.length ?? 0,
   );
+  if (incoming && options.idType && typeof incoming.after.id !== options.idType)
+    throw new IndexQueryError(
+      IndexQueryErrorCode.INVALID_CURSOR,
+      "Position primary identity has the wrong schema type.",
+    );
   for (let index = 0; index < (incoming?.after.order.length ?? 0); index++) {
     const value = incoming!.after.order[index],
       expected = options.orderBy?.[index].valueType;
@@ -143,15 +148,6 @@ export const searchIndex = async (
         "Position scalar violates the requested order type.",
       );
   }
-  if (
-    incoming &&
-    options.validateBoundary &&
-    !(await options.validateBoundary(incoming.after, budget))
-  )
-    throw new IndexQueryError(
-      IndexQueryErrorCode.INVALID_CURSOR,
-      "Position is not currently disclosable.",
-    );
   const plan = await planSetExecution(
     backend,
     expression,

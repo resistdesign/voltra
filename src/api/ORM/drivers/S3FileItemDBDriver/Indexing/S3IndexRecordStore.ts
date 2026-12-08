@@ -15,6 +15,8 @@ export type S3IndexRecordQueryOptions = S3IndexObjectListOptions & {
   reverse?: boolean;
   /** Logical sort key to resume strictly after. */
   afterSortKey?: string;
+  /** Include exactly this cell if present, then continue strictly past its encoded object key. */
+  inclusiveSortKey?: string;
 };
 
 const segment = (value: string): string => encodeURIComponent(value);
@@ -30,16 +32,14 @@ const encodeAscendingOrder = (value: string): string => {
 const encodeDescendingOrder = (value: string): string => {
   const bytes = new TextEncoder().encode(value);
   return (
-    Array.from(bytes, (byte) => (255 - byte).toString(16).padStart(2, "0")).join(
-      "",
-    ) + "ff"
+    Array.from(bytes, (byte) =>
+      (255 - byte).toString(16).padStart(2, "0"),
+    ).join("") + "ff"
   );
 };
 
-const collectionPrefix = (
-  collection: string,
-  reverse = false,
-): string => `${segment(collection)}/${reverse ? "desc" : "asc"}/`;
+const collectionPrefix = (collection: string, reverse = false): string =>
+  `${segment(collection)}/${reverse ? "desc" : "asc"}/`;
 
 const partitionPrefix = (
   collection: string,
@@ -53,9 +53,7 @@ const recordKey = (
   reverse = false,
 ): string =>
   `${partitionPrefix(collection, key.pk, reverse)}${
-    reverse
-      ? encodeDescendingOrder(key.sk)
-      : encodeAscendingOrder(key.sk)
+    reverse ? encodeDescendingOrder(key.sk) : encodeAscendingOrder(key.sk)
   }.json`;
 
 /**
@@ -99,11 +97,9 @@ export class S3IndexRecordStore {
       if (current) {
         return false;
       }
-      const result = await this.store.put(
-        recordKey(collection, item),
-        item,
-        { ifNoneMatch: true },
-      );
+      const result = await this.store.put(recordKey(collection, item), item, {
+        ifNoneMatch: true,
+      });
       if (result.conditionFailed) {
         return false;
       }
@@ -115,11 +111,9 @@ export class S3IndexRecordStore {
       return false;
     }
 
-    const result = await this.store.put(
-      recordKey(collection, item),
-      item,
-      { ifMatch: current.etag },
-    );
+    const result = await this.store.put(recordKey(collection, item), item, {
+      ifMatch: current.etag,
+    });
     if (result.conditionFailed) {
       return false;
     }
@@ -141,10 +135,7 @@ export class S3IndexRecordStore {
     }
   }
 
-  async deleteMany(
-    collection: string,
-    keys: IndexTableKey[],
-  ): Promise<void> {
+  async deleteMany(collection: string, keys: IndexTableKey[]): Promise<void> {
     for (const key of keys) {
       await this.delete(collection, key);
     }
@@ -157,22 +148,47 @@ export class S3IndexRecordStore {
   ): Promise<S3IndexRecordPage<T>> {
     const reverse = !!options.reverse;
     const prefix = partitionPrefix(collection, pk, reverse);
-    const page = await this.store.list(prefix, {
-      limit: options.limit,
-      cursor: options.cursor,
-      afterKey: options.afterSortKey
-        ? recordKey(
-            collection,
-            { pk, sk: options.afterSortKey },
-            reverse,
+    let cursor = options.cursor;
+    let afterSortKey = options.afterSortKey;
+    if (cursor?.startsWith('{"s3Seek":')) {
+      afterSortKey = (JSON.parse(cursor) as { s3Seek: string }).s3Seek;
+      cursor = undefined;
+    }
+    const point =
+      !options.cursor && options.inclusiveSortKey !== undefined
+        ? await this.store.get<T>(
+            recordKey(
+              collection,
+              { pk, sk: options.inclusiveSortKey },
+              reverse,
+            ),
           )
+        : undefined;
+    if (point && options.limit === 1)
+      return {
+        items: [point.value],
+        cursor: JSON.stringify({ s3Seek: options.inclusiveSortKey }),
+      };
+    if (!options.cursor && options.inclusiveSortKey !== undefined)
+      afterSortKey = options.inclusiveSortKey;
+    const page = await this.store.list(prefix, {
+      limit:
+        point && options.limit !== undefined
+          ? options.limit - 1
+          : options.limit,
+      cursor,
+      afterKey: afterSortKey
+        ? recordKey(collection, { pk, sk: afterSortKey }, reverse)
         : undefined,
     });
     const values = await Promise.all(
       page.keys.map((key) => this.store.get<T>(key)),
     );
     return {
-      items: values.flatMap((entry) => (entry ? [entry.value] : [])),
+      items: [
+        ...(point ? [point.value] : []),
+        ...values.flatMap((entry) => (entry ? [entry.value] : [])),
+      ],
       ...(page.cursor ? { cursor: page.cursor } : {}),
     };
   }

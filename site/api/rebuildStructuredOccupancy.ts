@@ -15,7 +15,6 @@ if (!generation) {
 
 const orm = new TypeInfoORMService({
   ...DEMO_ORM_CONFIG,
-  useDAC: false,
 });
 
 const result = await rebuildStructuredOccupancy({

@@ -1,20 +1,18 @@
+import { ItemRelationshipInfoIdentifyingKeys } from "../../common/ItemRelationshipInfoTypes";
 import {
   ComparisonOperators as Op,
   type SearchCriteria,
-  type ListItemsConfig,
 } from "../../common/SearchTypes";
+import type {
+  TypeInfoDataItem,
+  TypeInfoMap,
+} from "../../common/TypeParsing/TypeInfo";
 import { TypeInfoORMService } from "./TypeInfoORMService";
 import { InMemoryDataItemDBDriver } from "./drivers/InMemoryDataItemDBDriver";
-import { InMemoryItemRelationshipDBDriver } from "./drivers/InMemoryItemRelationshipDBDriver";
-import { ItemRelationshipInfoIdentifyingKeys } from "../../common/ItemRelationshipInfoTypes";
-import { StructuredInMemoryBackend } from "./drivers/InMemoryDataItemDBDriver/Indexing/StructuredInMemoryBackend";
 import { FullTextMemoryBackend } from "./drivers/InMemoryDataItemDBDriver/Indexing/FullTextMemoryBackend";
+import { StructuredInMemoryBackend } from "./drivers/InMemoryDataItemDBDriver/Indexing/StructuredInMemoryBackend";
+import { InMemoryItemRelationshipDBDriver } from "./drivers/InMemoryItemRelationshipDBDriver";
 import { getTypeInfoORMIndexingConfigFromTypeInfoMap } from "./getTypeInfoORMIndexingConfigFromTypeInfoMap";
-import { DACConstraintType as Rule, type DACRole } from "../DataAccessControl";
-import type {
-  TypeInfoMap,
-  TypeInfoDataItem,
-} from "../../common/TypeParsing/TypeInfo";
 
 const field = (type: "string" | "number", optional = false) => ({
   type,
@@ -70,7 +68,7 @@ const build = async (indexed = true, count = 24) => {
         })
       : undefined,
   };
-  const writer = new TypeInfoORMService({ ...config, useDAC: false });
+  const writer = new TypeInfoORMService({ ...config });
   for (let index = 0; index < count; index++)
     await writer.create("Record", {
       score: Math.floor(index / 2),
@@ -80,77 +78,6 @@ const build = async (indexed = true, count = 24) => {
     });
   return { config, writer, driver };
 };
-
-export const runOrderedORMReauthorization = async () => {
-  const { config } = await build();
-  let denySecond = false;
-  const root: DACRole = {
-    id: "reader",
-    constraints: [],
-    childRoleIds: ["child"],
-  };
-  let roleLoads = 0;
-  const getDACRoleById = async (roleId: string): Promise<DACRole> => {
-    roleLoads++;
-    return roleId === "reader"
-      ? root
-      : {
-          id: "child",
-          constraints: [
-            {
-              type: Rule.ALLOW,
-              pathIsPrefix: true,
-              resourcePath: ["orm", "READ", "Record"],
-            },
-            {
-              type: Rule.DENY,
-              pathIsPrefix: true,
-              resourcePath: ["orm", "READ", "Record", "024"],
-            },
-            ...(denySecond
-              ? [
-                  {
-                    type: Rule.DENY,
-                    pathIsPrefix: true,
-                    resourcePath: ["orm", "READ", "Record", "002"],
-                  },
-                ]
-              : []),
-          ],
-        };
-  };
-  const orm = new TypeInfoORMService({
-    ...config,
-    indexing: {
-      ...config.indexing!,
-      limits: { ...config.indexing!.limits, maxSortCandidates: 32 },
-    },
-    useDAC: true,
-    dacConfig: {
-      itemResourcePathPrefix: ["orm"],
-      relationshipResourcePathPrefix: ["rel"],
-      getDACRoleById,
-    },
-  });
-  const context = { accessingRoleId: "reader" };
-  const query = { itemsPerPage: 1, sortFields: [{ field: "score" }] };
-  const first = await orm.list("Record", query, ["id"], context);
-  const firstLoads = roleLoads;
-  denySecond = true;
-  const second = await orm.list(
-    "Record",
-    { ...query, cursor: first.cursor },
-    ["id"],
-    context,
-  );
-  return {
-    first: first.items.map((item) => item.id),
-    second: second.items.map((item) => item.id),
-    rolesRefreshed: roleLoads > firstLoads,
-    loadsBounded: roleLoads === 4,
-  };
-};
-
 export const runOrderedORMBooleanAndText = async () => {
   const { writer } = await build();
   const criteria: SearchCriteria = {
@@ -254,81 +181,6 @@ export const runCanonicalCompoundAndAllItems = async () => {
     tuple: tuple.items.map((item) => item.id),
   };
 };
-
-/** Hidden predicate values cannot select index work or reveal themselves via plan limits. */
-export const runProtectedPredicateWork = async () => {
-  const { config, driver } = await build();
-  const { WILDCARD_SIGNIFIER_PROTOTYPE } = await import("../DataAccessControl");
-  const role: DACRole = {
-    id: "reader",
-    constraints: [
-      {
-        type: Rule.ALLOW,
-        pathIsPrefix: true,
-        resourcePath: ["orm", "READ", "Record"],
-      },
-      {
-        type: Rule.DENY,
-        resourcePath: [
-          "orm",
-          "READ",
-          "Record",
-          WILDCARD_SIGNIFIER_PROTOTYPE,
-          "title",
-          "distributed runtime",
-        ],
-      },
-    ],
-  };
-  let scans = 0,
-    indexReads = 0;
-  const list = driver.listItems;
-  driver.listItems = async (...args) => {
-    scans++;
-    return list(...args);
-  };
-  const text = config.indexing!.backend.text! as FullTextMemoryBackend;
-  const query = text.queryLossyPostingsPage.bind(text);
-  text.queryLossyPostingsPage = async (...args) => {
-    indexReads++;
-    return query(...args);
-  };
-  const orm = new TypeInfoORMService({
-    ...config,
-    indexing: {
-      ...config.indexing!,
-      limits: { ...config.indexing!.limits, maxSortCandidates: 4 },
-    },
-    useDAC: true,
-    dacConfig: {
-      itemResourcePathPrefix: ["orm"],
-      relationshipResourcePathPrefix: ["rel"],
-      getDACRoleById: async () => role,
-    },
-  });
-  const run = (value: string) =>
-    orm.list(
-      "Record",
-      {
-        itemsPerPage: 1,
-        sortFields: [{ field: "score" }],
-        criteria: { fieldName: "title", operator: Op.TEXT_PHRASE, value },
-      },
-      ["id"],
-      { accessingRoleId: "reader" },
-    );
-  const hidden = await run("distributed runtime");
-  const firstReads = scans;
-  const absent = await run("never present");
-  return {
-    hidden: hidden.items,
-    absent: absent.items,
-    terminal: !hidden.cursor && !absent.cursor,
-    sameCanonicalWork: scans - firstReads === firstReads,
-    indexReads,
-  };
-};
-
 const caught = async (action: () => Promise<unknown>) => {
   try {
     await action();
@@ -337,269 +189,6 @@ const caught = async (action: () => Promise<unknown>) => {
     return error.code ?? error.message;
   }
 };
-
-/** Positions never disclose denied implicit identifiers or omitted private sort values. */
-export const runBoundaryDisclosure = async () => {
-  const { config, driver } = await build();
-  const { WILDCARD_SIGNIFIER_PROTOTYPE: any } =
-    await import("../DataAccessControl");
-  let rules: DACRole["constraints"] = [];
-  const orm = () =>
-    new TypeInfoORMService({
-      ...config,
-      indexing: {
-        ...config.indexing!,
-        limits: { ...config.indexing!.limits, maxSortCandidates: 32 },
-      },
-      useDAC: true,
-      dacConfig: {
-        itemResourcePathPrefix: ["orm"],
-        relationshipResourcePathPrefix: ["rel"],
-        getDACRoleById: async () => ({
-          id: "reader",
-          constraints: [
-            {
-              type: Rule.ALLOW,
-              resourcePath: ["orm", "READ", "Record"],
-              pathIsPrefix: true,
-            },
-            ...rules,
-          ],
-        }),
-      },
-    });
-  const context = { accessingRoleId: "reader" };
-  const request = { itemsPerPage: 1, sortFields: [{ field: "score" }] };
-  const first = await orm().list("Record", request, ["score"], context);
-  const position = JSON.parse(first.cursor!);
-  const omittedAllowed =
-    first.items[0].score === 0 &&
-    position.after.id === "001" &&
-    JSON.stringify(position.after.order) === "[0]";
-  rules = [
-    {
-      type: Rule.DENY,
-      resourcePath: ["orm", "READ", "Record", "001", "id"],
-      pathIsPrefix: true,
-    },
-  ];
-  const revoked = await caught(() =>
-    orm().list(
-      "Record",
-      { ...request, cursor: first.cursor },
-      ["score"],
-      context,
-    ),
-  );
-  const safe = await orm().list("Record", request, ["score"], context);
-  const excludesDeniedId =
-    JSON.parse(safe.cursor!).after.id === "002" &&
-    !safe.cursor!.includes("001");
-  rules = [
-    {
-      type: Rule.DENY,
-      resourcePath: ["orm", "READ", "Record", "001", "score"],
-      pathIsPrefix: true,
-    },
-  ];
-  const sortRevoked = await caught(() =>
-    orm().list("Record", { ...request, cursor: first.cursor }, ["id"], context),
-  );
-  const sortSafe = await orm().list("Record", request, ["id"], context);
-  const excludesDeniedSort =
-    sortSafe.items[0].id === "002" &&
-    JSON.parse(sortSafe.cursor!).after.id === "002";
-  rules = [
-    {
-      type: Rule.DENY,
-      resourcePath: ["orm", "READ", "Record", any, "id"],
-      pathIsPrefix: true,
-    },
-  ];
-  const allDenied = await caught(() =>
-    orm().list("Record", request, ["score"], context),
-  );
-  rules = [];
-  const fabricated = await caught(() =>
-    orm().list(
-      "Record",
-      {
-        ...request,
-        cursor: JSON.stringify({
-          ...position,
-          after: { id: "002", order: [9000] },
-        }),
-      },
-      ["id"],
-      context,
-    ),
-  );
-  const otherRole = new TypeInfoORMService({
-    ...config,
-    useDAC: true,
-    dacConfig: {
-      itemResourcePathPrefix: ["orm"],
-      relationshipResourcePathPrefix: ["rel"],
-      getDACRoleById: async () => ({ id: "other", constraints: [] }),
-    },
-  });
-  const replay = await caught(() =>
-    otherRole.list("Record", { ...request, cursor: first.cursor }, ["score"], {
-      accessingRoleId: "other",
-    }),
-  );
-  await driver.deleteItem("001");
-  const deleted = await caught(() =>
-    orm().list(
-      "Record",
-      { ...request, cursor: first.cursor },
-      ["score"],
-      context,
-    ),
-  );
-  config.typeInfoMap.Record.fields!.id.tags = {
-    deniedOperations: { READ: true },
-  };
-  const staticDenied = await caught(() =>
-    orm().list("Record", request, ["score"], context),
-  );
-  return {
-    omittedAllowed,
-    revoked,
-    excludesDeniedId,
-    sortRevoked,
-    excludesDeniedSort,
-    allDenied,
-    fabricated,
-    replay,
-    deleted,
-    staticDenied,
-  };
-};
-
-/** Large restricted/owner scopes retain independent native order and bounded seek. */
-export const runLargeRestrictedOrders = async () => {
-  const { config } = await build(true, 640);
-  const { WILDCARD_SIGNIFIER_PROTOTYPE: any } =
-    await import("../DataAccessControl");
-  const exercise = async (owned: boolean) => {
-    const role: DACRole = {
-      id: "reader",
-      constraints: [
-        {
-          type: Rule.ALLOW,
-          pathIsPrefix: true,
-          resourcePath: owned
-            ? ["orm", "alice", "READ", "Record"]
-            : ["orm", "READ", "Record"],
-        },
-        {
-          type: Rule.DENY,
-          pathIsPrefix: true,
-          resourcePath: owned
-            ? ["orm", "alice", "READ", "Record", any, "title"]
-            : ["orm", "READ", "UnrelatedType"],
-        },
-      ],
-    };
-    const service = () =>
-      new TypeInfoORMService({
-        ...config,
-        indexing: {
-          ...config.indexing!,
-          limits: {
-            ...config.indexing!.limits,
-            sourcePageSize: 16,
-            maxCandidates: 96,
-            maxSortCandidates: 4,
-            maxBackendPages: 100,
-          },
-        },
-        useDAC: true,
-        dacConfig: {
-          itemResourcePathPrefix: ["orm"],
-          relationshipResourcePathPrefix: ["rel"],
-          getDACRoleById: async () => role,
-          ...(owned
-            ? {
-                getOwnerPrefix: async (_type: string, id: unknown) => [
-                  Number(id) % 2 ? "alice" : "bob",
-                ],
-              }
-            : {}),
-        },
-      });
-    const query: ListItemsConfig = {
-      itemsPerPage: 3,
-      sortFields: [{ field: "score", reverse: true }],
-      criteria: {
-        fieldName: "score",
-        operator: Op.GREATER_THAN_OR_EQUAL,
-        value: 0,
-      },
-    };
-    const ids: unknown[] = [];
-    let cursor: string | undefined;
-    let pages = 0;
-    do {
-      const page = await service().list(
-        "Record",
-        { ...query, cursor },
-        ["id"],
-        { accessingRoleId: "reader" },
-      );
-      ids.push(...page.items.map((item) => item.id));
-      cursor = page.cursor;
-      if (++pages > 300) throw new Error("Nonterminal owner traversal");
-    } while (cursor);
-    const expected = Array.from({ length: 640 }, (_, index) =>
-      String(640 - index).padStart(3, "0"),
-    ).filter((id) => !owned || Number(id) % 2 === 1);
-    return {
-      exact: JSON.stringify(ids) === JSON.stringify(expected),
-      total: ids.length,
-      unique: new Set(ids).size,
-      terminal: !cursor,
-    };
-  };
-  return { restricted: await exercise(false), owner: await exercise(true) };
-};
-
-/** Owner labels resembling resource slots cannot bypass boundary-field proof. */
-export const runAmbiguousOwnerOrderProof = async () => {
-  const { config } = await build();
-  const prefix = ["orm", "READ", "Record", "owner", "READ", "Record"];
-  const role: DACRole = {
-    id: "reader",
-    constraints: [
-      { type: Rule.ALLOW, resourcePath: prefix, pathIsPrefix: true },
-      {
-        type: Rule.DENY,
-        resourcePath: [...prefix, "001", "score"],
-        pathIsPrefix: true,
-      },
-    ],
-  };
-  const orm = new TypeInfoORMService({
-    ...config,
-    useDAC: true,
-    dacConfig: {
-      itemResourcePathPrefix: ["orm"],
-      relationshipResourcePathPrefix: ["rel"],
-      getDACRoleById: async () => role,
-      getOwnerPrefix: async () => ["READ", "Record", "owner"],
-    },
-  });
-  return caught(() =>
-    orm.list(
-      "Record",
-      { itemsPerPage: 1, sortFields: [{ field: "score" }] },
-      ["id"],
-      { accessingRoleId: "reader" },
-    ),
-  );
-};
-
 /** A bounded exact canonical domain can be sparse within a larger bounded scan. */
 export const runSparseCanonicalCompound = async () => {
   const { writer } = await build(false, 640);
@@ -633,5 +222,189 @@ export const runSparseCanonicalCompound = async () => {
   return {
     ids: [...page.items, ...next.items].map((item) => item.id),
     terminal: !next.cursor,
+  };
+};
+
+/** Static constraints remain independent of application policy; logical positions survive live changes. */
+export const runStaticConstraintsAndPositions = async () => {
+  const { writer, config } = await build();
+  const request = { itemsPerPage: 1, sortFields: [{ field: "score" }] };
+  const first = await writer.list("Record", request, ["id"]);
+  await writer.delete("Record", "001");
+  const next = await writer.list(
+    "Record",
+    { ...request, cursor: first.cursor },
+    ["id"],
+  );
+  await writer.update("Record", { id: "002", score: 99 });
+  const moved = await writer.list(
+    "Record",
+    { ...request, cursor: next.cursor },
+    ["id"],
+  );
+  const position = JSON.parse(first.cursor!);
+  const fabricated = await writer.list(
+    "Record",
+    {
+      ...request,
+      cursor: JSON.stringify({
+        ...position,
+        after: { id: "nonexistent", order: [5.5] },
+      }),
+    },
+    ["id"],
+  );
+  const wrongId = await caught(() =>
+    writer.list(
+      "Record",
+      {
+        ...request,
+        cursor: JSON.stringify({ ...position, after: { id: 1, order: [0] } }),
+      },
+      ["id"],
+    ),
+  );
+  const rejected = async (action: () => Promise<unknown>) => {
+    try {
+      await action();
+      return false;
+    } catch {
+      return true;
+    }
+  };
+  config.typeInfoMap.Record.fields!.score.tags = {
+    ...config.typeInfoMap.Record.fields!.score.tags,
+    deniedOperations: { READ: true },
+  };
+  const hiddenTree = await rejected(() =>
+    writer.list(
+      "Record",
+      {
+        criteria: {
+          or: [
+            { fieldName: "group", operator: Op.EQUALS, value: "a" },
+            { not: { fieldName: "score", operator: Op.EQUALS, value: 2 } },
+          ],
+        },
+      },
+      ["id"],
+    ),
+  );
+  const hiddenOrder = await rejected(() =>
+    writer.list("Record", request, ["id"]),
+  );
+  const hiddenProjection = await rejected(() =>
+    writer.list("Record", {}, ["score"]),
+  );
+  config.typeInfoMap.Record.fields!.id.tags = {
+    deniedOperations: { READ: true },
+  };
+  const hiddenPrimary = await rejected(() =>
+    writer.list("Record", {}, ["group"]),
+  );
+  const unknownType = await rejected(() => writer.list("Unknown", {}));
+  return {
+    next: next.items[0].id,
+    moved: moved.items[0].id,
+    fabricated: fabricated.items[0].id,
+    wrongId,
+    hiddenTree,
+    hiddenOrder,
+    hiddenProjection,
+    hiddenPrimary,
+    unknownType,
+  };
+};
+
+/** Type/field relationship restrictions cannot be bypassed through traversal methods. */
+export const runStaticRelationshipRestrictions = async () => {
+  const { writer, config } = await build(false);
+  config.typeInfoMap.Record.fields!.friend = {
+    type: "string",
+    array: true,
+    optional: true,
+    readonly: false,
+    typeReference: "Record",
+  };
+  const relationship = {
+    fromTypeName: "Record",
+    fromTypeFieldName: "friend",
+    fromTypePrimaryFieldValue: "001",
+    toTypePrimaryFieldValue: "002",
+  };
+  const { toTypePrimaryFieldValue: _target, ...origin } = relationship;
+  const rejected = async (action: () => Promise<unknown>) => {
+    try {
+      await action();
+      return false;
+    } catch {
+      return true;
+    }
+  };
+  await writer.createRelationship(relationship);
+  const initial = await writer.listRelatedItems(
+    { relationshipItemOrigin: origin },
+    ["id"],
+  );
+  config.typeInfoMap.Record.fields!.friend.tags = {
+    deniedOperations: { READ: true },
+  };
+  const readDenied = await rejected(() =>
+    writer.listRelatedItems({ relationshipItemOrigin: origin }, ["id"]),
+  );
+  config.typeInfoMap.Record.fields!.friend.tags = {
+    deniedOperations: { UPDATE: true },
+  };
+  const setDenied = await rejected(() =>
+    writer.createRelationship(relationship),
+  );
+  const unsetDenied = await rejected(() =>
+    writer.deleteRelationship(relationship),
+  );
+  config.typeInfoMap.Record.fields!.friend.tags = undefined;
+  config.typeInfoMap.Record.tags = { deniedOperations: { READ: true } };
+  const typeDenied = await rejected(() =>
+    writer.listRelationships({ relationshipItemOrigin: origin }),
+  );
+  return {
+    initial: initial.items.map((item) => item.id),
+    readDenied,
+    setDenied,
+    unsetDenied,
+    typeDenied,
+  };
+};
+
+/** Index-free mutations perform no obsolete permission/snapshot reads; indexed updates retain real snapshots. */
+export const runNecessaryCanonicalReads = async () => {
+  const plain = await build(false);
+  let reads = 0;
+  const read = plain.driver.readItem;
+  plain.driver.readItem = async (...args) => {
+    reads++;
+    return read(...args);
+  };
+  await plain.writer.update("Record", { id: "001", score: 42, rank: null });
+  const updateReads = reads;
+  await plain.writer.delete("Record", "002");
+  const deleteReads = reads - updateReads;
+  const projected = await plain.writer.read("Record", "001", ["score"]);
+  const projectionReads = reads - updateReads - deleteReads;
+  const current = await read("001");
+  const indexed = await build(true);
+  let snapshotReads = 0;
+  const indexedRead = indexed.driver.readItem;
+  indexed.driver.readItem = async (...args) => {
+    snapshotReads++;
+    return indexedRead(...args);
+  };
+  await indexed.writer.update("Record", { id: "001", score: 42 });
+  return {
+    updateReads,
+    deleteReads,
+    projectionReads,
+    updated: projected.score,
+    nullPreserved: current.rank === null,
+    snapshotReads,
   };
 };

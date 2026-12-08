@@ -7,7 +7,6 @@ import {
   TypeInfoMap,
 } from "../../../common/TypeParsing/TypeInfo";
 import { CustomTypeInfoFieldValidatorMap } from "../../../common/TypeParsing/Validation";
-import { DACRole } from "../../DataAccessControl";
 import type { IndexMutationScope } from "../../Indexing/Types";
 import {
   type IndexBackend,
@@ -18,44 +17,6 @@ import {
 import type { RelationalBackend } from "../../Indexing/rel/Types";
 import type { StructuredStringTokenizerConfig } from "../../Indexing/structured/StructuredStringLike";
 import { DataItemDBDriver, ItemRelationshipDBDriver } from "../drivers";
-
-/**
- * The configuration for the TypeInfoORMService DAC features.
- * */
-export type TypeInfoORMDACConfig = {
-  /**
-   * DAC path prefix for item resources.
-   *
-   * This prefix is prepended to canonical item paths before evaluating
-   * DAC constraints.
-   */
-  itemResourcePathPrefix: LiteralValue[];
-  /**
-   * DAC path prefix for relationship resources.
-   *
-   * This prefix is prepended to canonical relationship paths before
-   * evaluating DAC constraints.
-   */
-  relationshipResourcePathPrefix: LiteralValue[];
-  /**
-   * Optional resolver for owner/tenant prefix applied to item resource paths.
-   *
-   * When present, the returned prefix is inserted after
-   * `itemResourcePathPrefix` and before the canonical item path segments.
-   *
-   * Relationship create/delete operations also use this prefix to validate
-   * endpoint ownership for both the `from` and `to` items.
-   */
-  getOwnerPrefix?: (
-    typeName: string,
-    primaryFieldValue: LiteralValue,
-  ) => Promise<LiteralValue[] | undefined>;
-  /**
-   * Lookup helper used to resolve roles by id.
-   */
-  getDACRoleById: (id: string) => Promise<DACRole>;
-};
-
 /**
  * Configuration for TypeInfoORM indexing integrations.
  */
@@ -145,8 +106,8 @@ export type TypeInfoORMOperationName =
 /**
  * Timing/result metadata emitted after one public TypeInfoORM operation.
  *
- * Payload values intentionally exclude item contents, criteria values, and DAC
- * context so health instrumentation does not accidentally persist application
+ * Payload values intentionally exclude item contents, criteria values, and private
+ * application context so health instrumentation does not accidentally persist application
  * data or authorization material.
  */
 export type TypeInfoORMOperationObservation = {
@@ -165,7 +126,7 @@ export type TypeInfoORMOperationObservation = {
   /**
    * Non-sensitive stable query-shape fingerprint for list operations.
    *
-   * Criterion values, cursors, DAC context, and item contents are excluded.
+   * Criterion values, cursors, application context, and item contents are excluded.
    */
   queryFingerprint?: string;
 };
@@ -401,7 +362,7 @@ export type TypeInfoORMReindexStoredTypeResults = {
 /**
  * The basis for the configuration for the TypeInfoORMService.
  * */
-export type BaseTypeInfoORMServiceConfig = {
+export type TypeInfoORMServiceConfig = {
   /**
    * Type info map used to validate and shape items.
    */
@@ -443,21 +404,3 @@ export type BaseTypeInfoORMServiceConfig = {
    */
   customValidators?: CustomTypeInfoFieldValidatorMap;
 };
-
-/**
- * The options determining the usage of DAC features in a {@link TypeInfoORMServiceConfig}.
- * */
-export type TypeInfoORMServiceDACOptions =
-  | {
-      useDAC: true;
-      dacConfig: TypeInfoORMDACConfig;
-    }
-  | {
-      useDAC: false;
-    };
-
-/**
- * The configuration for the TypeInfoORMService, including DAC features.
- * */
-export type TypeInfoORMServiceConfig = BaseTypeInfoORMServiceConfig &
-  TypeInfoORMServiceDACOptions;

@@ -14,15 +14,12 @@ import type {
   StructuredDocumentPage,
   StructuredSearchDependencies,
 } from "../../../../Indexing/structured/SearchStructured";
-import type {
-  StructuredQueryOptions,
-  WhereValue,
-} from "../../../../Indexing/structured/Types";
 import {
   buildStructuredDocFieldsItem,
   buildStructuredDocFieldsKey,
-  buildStructuredRangePartitionKey,
   buildStructuredRangeKey,
+  buildStructuredRangePartitionKey,
+  buildStructuredTermItem,
   buildStructuredTermKey,
   serializeStructuredValue,
   type StructuredDocFieldsItem,
@@ -33,12 +30,6 @@ import {
   type StructuredTermIndexItem,
   type StructuredTermIndexKey,
 } from "../../../../Indexing/structured/StructuredIndexRecords";
-import {
-  StructuredIndexWriter,
-  type StructuredDerivedMutation,
-  type StructuredWriterDependencies,
-  type StructuredWriterOptions,
-} from "../../../../Indexing/structured/StructuredWriter";
 import {
   INITIAL_STRUCTURED_OCCUPANCY_GENERATION,
   buildStructuredGenerationStateItem,
@@ -53,8 +44,18 @@ import {
   type StructuredOccupancyItem,
 } from "../../../../Indexing/structured/StructuredOccupancy";
 import type { StructuredStringTokenizerConfig } from "../../../../Indexing/structured/StructuredStringLike";
-import { S3IndexRecordStore } from "./S3IndexRecordStore";
+import {
+  StructuredIndexWriter,
+  type StructuredDerivedMutation,
+  type StructuredWriterDependencies,
+  type StructuredWriterOptions,
+} from "../../../../Indexing/structured/StructuredWriter";
+import type {
+  StructuredQueryOptions,
+  WhereValue,
+} from "../../../../Indexing/structured/Types";
 import type { S3IndexObjectStore } from "./S3IndexObjectStore";
+import { S3IndexRecordStore } from "./S3IndexRecordStore";
 
 const COLLECTION_TERM = "structured-term";
 const COLLECTION_RANGE = "structured-range";
@@ -136,6 +137,22 @@ class StructuredS3Reader implements StructuredSearchDependencies {
   }
 
   readonly terms: StructuredSearchDependencies["terms"] = {
+    list: async (options = {}) => {
+      const page = await this.records.listCollection<StructuredTermIndexItem>(
+        COLLECTION_TERM,
+        options,
+      );
+      return {
+        items: page.items,
+        cursor: page.cursor,
+        evaluatedCount: page.items.length,
+      };
+    },
+    has: async (field, mode, value, id) =>
+      !!(await this.records.get(
+        COLLECTION_TERM,
+        buildStructuredTermItem(field, value, mode, id),
+      )),
     query: async (field, mode, value, options = {}) => {
       const page = await this.records.listPartition<StructuredTermIndexItem>(
         COLLECTION_TERM,
@@ -244,17 +261,13 @@ class StructuredS3Reader implements StructuredSearchDependencies {
           limit: options.limit,
           cursor: options.cursor,
           reverse: options.reverse,
-          afterSortKey: cellKey
-            ? options.reverse
-              ? `${cellKey}\uffff`
-              : cellKey.slice(0, -1) +
-                String.fromCharCode(
-                  cellKey.charCodeAt(cellKey.length - 1) - 1,
-                ) +
-                "\uffff"
-            : options.reverse
-              ? upperChunk
-              : lowerChunk,
+          inclusiveSortKey: cellKey,
+          afterSortKey:
+            cellKey === undefined
+              ? options.reverse
+                ? upperChunk
+                : lowerChunk
+              : undefined,
         },
       );
       const cells = page.items
@@ -264,9 +277,15 @@ class StructuredS3Reader implements StructuredSearchDependencies {
             item.criterionChunk <= upperChunk,
         )
         .map(({ sortToken, sortValue }) => ({ sortToken, sortValue }));
+      const exhausted = page.items.some((item) =>
+        options.reverse
+          ? item.criterionChunk < lowerChunk
+          : item.criterionChunk > upperChunk,
+      );
       return {
         cells,
-        ...(page.cursor ? { cursor: page.cursor } : {}),
+        examinedCount: page.items.length,
+        ...(!exhausted && page.cursor ? { cursor: page.cursor } : {}),
       };
     },
   };

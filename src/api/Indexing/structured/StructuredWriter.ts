@@ -1,8 +1,8 @@
+import { typeFromIdentityField, typeIdentityField } from "../typeIdentity";
 import type { DocId } from "../Types";
-import type { WhereValue } from "./Types";
 import type {
-  StructuredDocFieldsState,
   StructuredDocFieldsRecord,
+  StructuredDocFieldsState,
   StructuredRangeIndexItem,
   StructuredRangeIndexKey,
   StructuredTermIndexItem,
@@ -13,10 +13,6 @@ import {
   buildStructuredTermItem,
 } from "./StructuredIndexRecords";
 import {
-  type StructuredStringTokenizerConfig,
-  buildStructuredStringContainsTokens,
-} from "./StructuredStringLike";
-import {
   buildStructuredMissingItems,
   buildStructuredOccupancyItems,
   type StructuredMissingItem,
@@ -25,6 +21,11 @@ import {
   type StructuredOccupancyItem,
   type StructuredWriteContext,
 } from "./StructuredOccupancy";
+import {
+  buildStructuredStringContainsTokens,
+  type StructuredStringTokenizerConfig,
+} from "./StructuredStringLike";
+import type { WhereValue } from "./Types";
 
 /**
  * Dependencies required to persist structured index entries.
@@ -225,7 +226,7 @@ function buildRangeEntries(
   const entries: RangeEntry[] = [];
 
   for (const [field, value] of Object.entries(fields)) {
-    if (Array.isArray(value)) {
+    if (Array.isArray(value) || typeFromIdentityField(field) !== undefined) {
       continue;
     }
 
@@ -305,6 +306,14 @@ export class StructuredIndexWriter {
     context: StructuredWriteContext = {},
   ): Promise<void> {
     const normalized = normalizeFields(fields);
+    const identityField =
+      context.typeName === undefined
+        ? undefined
+        : typeIdentityField(context.typeName);
+    if (identityField) {
+      if (context.deleted) delete normalized[identityField];
+      else normalized[identityField] = true;
+    }
     const maxRetries = this.options.maxConcurrentWriteRetries ?? 8;
     let attempts = 0;
 
@@ -333,6 +342,12 @@ export class StructuredIndexWriter {
         previousNormalized,
         this.options,
       );
+      // Always include the deterministic membership removal, even after a
+      // partial write or missing mirror; retries repair the ordinary term row.
+      if (identityField && context.deleted)
+        previousTerms.push(
+          buildStructuredTermItem(identityField, true, "eq", docId),
+        );
       const nextTerms = buildTermEntries(docId, normalized, this.options);
       const previousRanges = buildRangeEntries(docId, previousNormalized);
       const nextRanges = buildRangeEntries(docId, normalized);

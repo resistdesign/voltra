@@ -5,29 +5,29 @@
  * route requests to the server-side TypeInfoORM routes.
  */
 import {
-  DeleteRelationshipResults,
-  TypeInfoORMClientAPI,
-  TypeInfoORMAPIRoutePaths,
-  TypeInfoORMUpdateConfig,
-} from "../../common/TypeInfoORM";
-import { sendServiceRequest, ServiceConfig } from "./Service";
-import { TypeInfoDataItem } from "../../common/TypeParsing/TypeInfo";
+  BaseItemRelationshipInfo,
+  ItemRelationshipInfo,
+} from "../../common/ItemRelationshipInfoTypes";
 import {
   ListItemsConfig,
   ListItemsResults,
   ListRelationshipsConfig,
 } from "../../common/SearchTypes";
 import {
-  BaseItemRelationshipInfo,
-  ItemRelationshipInfo,
-} from "../../common/ItemRelationshipInfoTypes";
+  DeleteRelationshipResults,
+  TypeInfoORMAPI,
+  TypeInfoORMAPIRoutePaths,
+  TypeInfoORMUpdateConfig,
+} from "../../common/TypeInfoORM";
+import { TypeInfoDataItem } from "../../common/TypeParsing/TypeInfo";
+import { sendServiceRequest, ServiceConfig } from "./Service";
 
 /**
- * Client implementation of the client-safe TypeInfoORMClientAPI contract.
+ * Client implementation of the client-safe TypeInfoORMAPI contract.
  *
  * @param config - The configuration pointing to the Type Info ORM `RouteMap`.
  * */
-export class TypeInfoORMClient implements TypeInfoORMClientAPI {
+export class TypeInfoORMClient implements TypeInfoORMAPI {
   /**
    * Create a client for TypeInfoORM routes.
    *
@@ -67,10 +67,7 @@ export class TypeInfoORMClient implements TypeInfoORMClientAPI {
    * @param item - Item payload to persist.
    * @returns The created item result.
    */
-  create = async (
-    typeName: string,
-    item: TypeInfoDataItem,
-  ): Promise<any> => {
+  create = async (typeName: string, item: TypeInfoDataItem): Promise<any> => {
     return await this.makeRequest(TypeInfoORMAPIRoutePaths.CREATE, [
       typeName,
       item,

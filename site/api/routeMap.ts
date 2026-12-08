@@ -1,17 +1,19 @@
 import {
-  DACConstraintType,
   DynamoDBDataItemDBDriver,
   addRouteMapToRouteMap,
   addRoutesToRouteMap,
-  getTypeInfoORMRouteMap,
   getTypeInfoORMIndexingConfigFromTypeInfoMap,
+  getTypeInfoORMRouteMap,
   type RouteMap,
-  type DACRole,
-  type BaseTypeInfoORMServiceConfig,
+  type TypeInfoORMServiceConfig,
 } from "../../src/api";
 import type { TypeInfo } from "../../src/common";
 import { DEMO_ORM_ROUTE_PATH } from "../common/Constants";
 import { DemoTypeInfoMap } from "../common/DemoTypeInfoMap";
+import {
+  addDemoHealthMCPToRouteMap,
+  demoHealthOperationRecorder,
+} from "./health";
 import {
   indexBackend,
   indexMutationCoordinator,
@@ -19,10 +21,6 @@ import {
   structuredStringTokenizer,
 } from "./indexing";
 import { addDemoMCPToRouteMap } from "./mcp";
-import {
-  addDemoHealthMCPToRouteMap,
-  demoHealthOperationRecorder,
-} from "./health";
 
 /**
  * Base route map containing lightweight demo routes that do not rely on DynamoDB.
@@ -82,37 +80,13 @@ export const DEMO_ORM_CONFIG = {
         `${fromTypeName}.${fromTypeFieldName}`,
     },
   }),
-} satisfies BaseTypeInfoORMServiceConfig;
+} satisfies TypeInfoORMServiceConfig;
 
 const ROUTE_MAP_WITH_ORM: RouteMap = addRouteMapToRouteMap(
   ROUTE_MAP,
-  getTypeInfoORMRouteMap(
-    DEMO_ORM_CONFIG,
-    {
-      itemResourcePathPrefix: ["ORM"],
-      relationshipResourcePathPrefix: ["REL"],
-      getDACRoleById: async (id: string): Promise<DACRole> => ({
-        id,
-        constraints: [
-          {
-            type: DACConstraintType.ALLOW,
-            pathIsPrefix: true,
-            resourcePath: ["ORM"],
-          },
-          {
-            type: DACConstraintType.ALLOW,
-            pathIsPrefix: true,
-            resourcePath: ["REL"],
-          },
-        ],
-      }),
-      getOwnerPrefix: async () => ["owner", "demo"],
-    },
-    (authInfo) => authInfo?.userId ?? "demo-role",
-    {
-      public: true,
-    },
-  ),
+  getTypeInfoORMRouteMap(DEMO_ORM_CONFIG, {
+    public: true,
+  }),
   DEMO_ORM_ROUTE_PATH,
 );
 

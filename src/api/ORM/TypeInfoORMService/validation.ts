@@ -261,3 +261,35 @@ export const validateORMRelationshipItem = (
     }
   }
 };
+
+/** Enforce static TypeInfo restrictions on relationship traversal and mutation. */
+export const validateRelationshipOperation = (
+  service: ORMServiceContext,
+  item: ItemRelationshipInfoType,
+  operation: TypeOperation,
+): void => {
+  const from = getTypeInfo(service, item.fromTypeName),
+    field = from.fields?.[item.fromTypeFieldName];
+  const target =
+    typeof field?.typeReference === "string"
+      ? getTypeInfo(service, field.typeReference)
+      : undefined;
+  if (!target) throw new Error(TypeInfoORMServiceError.INVALID_RELATIONSHIP);
+  for (const [name, fields, op, info] of [
+    [
+      item.fromTypeName,
+      [String(from.primaryField), item.fromTypeFieldName],
+      operation,
+      from,
+    ],
+    [
+      String(field!.typeReference),
+      [String(target.primaryField)],
+      TypeOperation.READ,
+      target,
+    ],
+  ] as const) {
+    const result = validateTypeOperationAllowed(name, [...fields], op, info);
+    if (!result.valid) throw result;
+  }
+};

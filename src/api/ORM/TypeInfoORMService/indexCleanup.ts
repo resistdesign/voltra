@@ -1,3 +1,4 @@
+import { typeIdentityField } from "../../Indexing/typeIdentity";
 /** Internal index cleanup for TypeInfoORMService. */
 
 import { TypeInfoORMServiceError } from "../../../common/TypeInfoORM";
@@ -73,7 +74,14 @@ export const cleanupOrphanedIndexState = async (
 
   const structuredWriter = indexing.backend.valueWriter;
   const textMaintenance = indexing.backend.text;
-  const hasStructuredCleanup = config.structuredVersion !== undefined;
+  const hasStructuredCleanup =
+    config.structuredVersion !== undefined ||
+    !!(await indexing.backend.values.terms.has?.(
+      typeIdentityField(typeName),
+      "eq",
+      true,
+      normalizeDocId(primaryFieldValue, descriptor.primaryField),
+    ));
   const textFields = Array.from(
     new Set(config.textIndexFields ?? descriptor.textFields),
   );
@@ -217,7 +225,15 @@ export const cleanupRemovedTypeIndexState = async (
     previousDescriptor.primaryField,
   );
 
-  if (config.structuredVersion !== undefined) {
+  if (
+    config.structuredVersion !== undefined ||
+    (await indexing.backend.values.terms.has?.(
+      typeIdentityField(previousDescriptor.typeName),
+      "eq",
+      true,
+      docId,
+    ))
+  ) {
     const structuredWriter = indexing.backend.valueWriter;
     if (!structuredWriter) {
       return {

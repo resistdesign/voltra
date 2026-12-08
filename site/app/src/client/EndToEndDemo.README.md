@@ -63,8 +63,7 @@ Query positions and index maintenance
   authorized emitted tuple and typed identity, version and public query identity.
   The API validates every field and rechecks current access; tokens grant no
   authority and require no server secret or deployment parameter.
-- Clients pass positions back with the same type/query/order. Revoked, deleted or
-  moved boundary records require restarting the list. Live paging is not a snapshot.
+- Clients pass positions back with the same type/query/order. Deleted or moved boundary records remain valid logical positions. Live paging is not a snapshot.
 - Optional S3 field ordering over existing data affected by missing initial
   occupancy writes requires the existing generation rebuild described in the
   indexing README. This change does not deploy or repair live resources.

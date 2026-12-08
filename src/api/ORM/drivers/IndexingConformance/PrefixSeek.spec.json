@@ -1,0 +1,20 @@
+{
+  "file": "./PrefixSeek.test-utils.ts",
+  "tests": [
+    {
+      "export": "runPrefixCellSeeks",
+      "conditions": [],
+      "operation": "DEEP_EQUALS",
+      "expectation": {
+        "memory": {
+          "correct": true,
+          "positions": true,
+          "deepBounded": true,
+          "absent": ["ab", "aa"]
+        },
+        "dynamoEqual": true,
+        "s3Equal": true
+      }
+    }
+  ]
+}

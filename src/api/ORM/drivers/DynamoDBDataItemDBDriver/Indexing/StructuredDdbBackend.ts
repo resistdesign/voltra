@@ -3,72 +3,73 @@
  *
  * DynamoDB-backed structured indexing reader/writer implementations.
  */
-import type {
-  DynamoQueryClient,
-  KeysAndAttributes,
-  WriteRequest,
-} from "./Types";
-import type { DocId } from "../../../../Indexing/Types";
 import {
   buildIndexDocumentSortKey,
   encodeSortableIndexValue,
   INDEX_ITEM_KINDS,
 } from "../../../../Indexing/IndexTable";
-import {
-  assertDynamoIndexSortKey,
-  assertIndexTableConfig,
-  type IndexTableConfig,
-} from "./IndexTable";
 import type {
   StructuredDocumentListOptions,
   StructuredDocumentPage,
   StructuredSearchDependencies,
 } from "../../../../Indexing/structured/SearchStructured";
-import type {
-  StructuredQueryOptions,
-  WhereValue,
-} from "../../../../Indexing/structured/Types";
-import { IndexMutationCoordinator } from "./IndexMutationCoordinator";
-import type { StructuredStringTokenizerConfig } from "../../../../Indexing/structured/StructuredStringLike";
 import {
-  buildStructuredTermKey,
-  buildStructuredDocFieldsKey,
-  buildStructuredRangePartitionKey,
-  buildStructuredRangeKey,
   buildStructuredDocFieldsItem,
+  buildStructuredDocFieldsKey,
+  buildStructuredRangeKey,
+  buildStructuredRangePartitionKey,
+  buildStructuredTermItem,
+  buildStructuredTermKey,
   serializeStructuredValue,
-  type StructuredDocFieldsState,
   type StructuredDocFieldsItem,
   type StructuredDocFieldsRecord,
+  type StructuredDocFieldsState,
   type StructuredRangeIndexItem,
   type StructuredRangeIndexKey,
   type StructuredTermIndexItem,
   type StructuredTermIndexKey,
 } from "../../../../Indexing/structured/StructuredIndexRecords";
 import {
-  structuredDocFieldsSchema,
-  structuredRangeIndexSchema,
-  structuredTermIndexSchema,
-} from "./StructuredSchema";
-import {
-  StructuredIndexWriter,
-  type StructuredWriterOptions,
-  type StructuredWriterDependencies,
-} from "../../../../Indexing/structured/StructuredWriter";
-import {
-  INITIAL_STRUCTURED_OCCUPANCY_GENERATION,
   buildStructuredGenerationStateItem,
   buildStructuredGenerationStateKey,
-  buildStructuredMissingPartitionKey,
   buildStructuredMissingItems,
+  buildStructuredMissingPartitionKey,
   buildStructuredOccupancyItems,
   buildStructuredOccupancyPartitionKey,
+  INITIAL_STRUCTURED_OCCUPANCY_GENERATION,
   type StructuredOccupancyBackfillDocument,
   type StructuredOccupancyGenerationState,
   type StructuredOccupancyItem,
 } from "../../../../Indexing/structured/StructuredOccupancy";
+import type { StructuredStringTokenizerConfig } from "../../../../Indexing/structured/StructuredStringLike";
 import type { StructuredDerivedMutation } from "../../../../Indexing/structured/StructuredWriter";
+import {
+  StructuredIndexWriter,
+  type StructuredWriterDependencies,
+  type StructuredWriterOptions,
+} from "../../../../Indexing/structured/StructuredWriter";
+import type {
+  StructuredQueryOptions,
+  WhereValue,
+} from "../../../../Indexing/structured/Types";
+import type { DocId } from "../../../../Indexing/Types";
+import { IndexMutationCoordinator } from "./IndexMutationCoordinator";
+import {
+  assertDynamoIndexSortKey,
+  assertIndexTableConfig,
+  type IndexTableConfig,
+} from "./IndexTable";
 import { listDynamoIndexItemsByKind } from "./MaintenanceEnumeration";
+import {
+  structuredDocFieldsSchema,
+  structuredRangeIndexSchema,
+  structuredTermIndexSchema,
+} from "./StructuredSchema";
+import type {
+  DynamoQueryClient,
+  KeysAndAttributes,
+  WriteRequest,
+} from "./Types";
 
 type DynamoKey = Record<string, unknown>;
 
@@ -150,6 +151,37 @@ export class StructuredDdbReader implements StructuredSearchDependencies {
    * Term query implementation for structured search.
    */
   terms = {
+    list: async (options: StructuredDocumentListOptions = {}) => {
+      const page = await listDynamoIndexItemsByKind({
+        client: this.client,
+        table: this.table,
+        kind: INDEX_ITEM_KINDS.structuredTerm,
+        cursor: decodeCursorKey(options.cursor),
+        limit: options.limit ?? 100,
+        hydrateBaseItems: true,
+      });
+      const items = page.items as StructuredTermIndexItem[];
+      return {
+        items,
+        cursor: encodeCursorKey(page.cursor),
+        evaluatedCount: items.length,
+      };
+    },
+    has: async (
+      field: string,
+      mode: "eq" | "contains",
+      value: WhereValue,
+      id: DocId,
+    ) =>
+      !!(
+        await this.client.getItem({
+          TableName: this.termTableName,
+          Key: {
+            pk: buildStructuredTermKey(field, value, mode),
+            sk: buildStructuredTermItem(field, value, mode, id).sk,
+          },
+        })
+      ).Item,
     /**
      * @param field Field name to query.
      * @param mode Term match mode.

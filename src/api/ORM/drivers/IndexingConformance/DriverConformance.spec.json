@@ -11,12 +11,8 @@
             "lossy": true,
             "exact": {
               "equal": true,
-              "memory": [
-                "1"
-              ],
-              "dynamo": [
-                "1"
-              ]
+              "memory": ["1"],
+              "dynamo": ["1"]
             },
             "mirror": true,
             "listed": true
@@ -25,12 +21,8 @@
             "lossy": true,
             "exact": {
               "equal": true,
-              "memory": [
-                "1"
-              ],
-              "s3": [
-                "1"
-              ]
+              "memory": ["1"],
+              "s3": ["1"]
             },
             "mirror": true,
             "listed": true
@@ -47,26 +39,15 @@
       "expectation": {
         "memory": {
           "first": {
-            "f1#Type%23One#score": 1
+            "f1#Type%23One#score": 1,
+            "f1#Type%23One#%00items": true
           },
           "second": {
-            "f1#Type%2FTwo#score": 2
+            "f1#Type%2FTwo#score": 2,
+            "f1#Type%2FTwo#%00items": true
           },
-          "before": [
-            [
-              "same#id/1"
-            ],
-            [
-              "same#id/1"
-            ]
-          ],
-          "after": [
-            [],
-            [
-              "same#id/1"
-            ],
-            []
-          ],
+          "before": [["same#id/1"], ["same#id/1"]],
+          "after": [[], ["same#id/1"], []],
           "documents": [
             {
               "typeName": "Type#One",
@@ -82,26 +63,15 @@
         },
         "dynamo": {
           "first": {
-            "f1#Type%23One#score": 1
+            "f1#Type%23One#score": 1,
+            "f1#Type%23One#%00items": true
           },
           "second": {
-            "f1#Type%2FTwo#score": 2
+            "f1#Type%2FTwo#score": 2,
+            "f1#Type%2FTwo#%00items": true
           },
-          "before": [
-            [
-              "same#id/1"
-            ],
-            [
-              "same#id/1"
-            ]
-          ],
-          "after": [
-            [],
-            [
-              "same#id/1"
-            ],
-            []
-          ],
+          "before": [["same#id/1"], ["same#id/1"]],
+          "after": [[], ["same#id/1"], []],
           "documents": [
             {
               "typeName": "Type#One",
@@ -117,26 +87,15 @@
         },
         "s3": {
           "first": {
-            "f1#Type%23One#score": 1
+            "f1#Type%23One#score": 1,
+            "f1#Type%23One#%00items": true
           },
           "second": {
-            "f1#Type%2FTwo#score": 2
+            "f1#Type%2FTwo#score": 2,
+            "f1#Type%2FTwo#%00items": true
           },
-          "before": [
-            [
-              "same#id/1"
-            ],
-            [
-              "same#id/1"
-            ]
-          ],
-          "after": [
-            [],
-            [
-              "same#id/1"
-            ],
-            []
-          ],
+          "before": [["same#id/1"], ["same#id/1"]],
+          "after": [[], ["same#id/1"], []],
           "documents": [
             {
               "typeName": "Type#One",

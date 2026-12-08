@@ -26,8 +26,14 @@
 
 - **SEVERE CORE OBJECTIVE:** Across ORM, indexing, relationships, drivers and clients, a continuation is a bounded logical position, never suspended execution or a result set. Use deterministic complete ordering and keyset/seek pagination with typed identity ties. Reconstruct each request; disclose only currently readable boundary values and minimal safe metadata.
 - **NEVER** serialize candidate IDs/records, pending rows, buffers, child heads, occupancy cells, prefetch, selection snapshots or unconsumed execution state into cursors, directly, nested, encoded, compressed or encrypted. Never persist cursors, query sessions, result sets or buffers or retain them across requests in caches/memory. No offsets, giant ID criteria or hidden fallback recreating these techniques. Bounded request-local batches and merge heads are allowed and must be discarded. Durable indexes of canonical data are not temporary query state.
-- **NEVER** add encryption, signing secrets, crypto codecs, secret provisioning or infrastructure to conceal internal cursor state or compensate for unsafe contents. Tokens grant no access. Validate untrusted boundaries and enforce current TypeInfo/DAC every request; never disclose private fields or identifiers. Solve index/seek/ordering semantics. Exceptions require explicit owner-approved architectural direction.
+- **NEVER** add encryption, signing secrets, crypto codecs, secret provisioning or infrastructure to conceal internal cursor state or compensate for unsafe contents. Tokens grant no access. Validate untrusted boundaries and enforce current TypeInfo restrictions every request; never disclose private fields or identifiers. Solve index/seek/ordering semantics. Exceptions require explicit owner-approved architectural direction.
 - Preserve bounded resource use, deterministic global ordering, deduplication, index maintenance/healing and storage-driver isolation. Fail unsupported/budget-exceeded queries explicitly; never quietly materialize huge sets or return incorrect pages. No compatibility paths for rejected alpha designs.
+
+## Core Architecture: Clear Application Authorization Boundary
+
+- **SEVERE CORE OBJECTIVE:** Voltra owns TypeInfo/schema/operation restrictions, data integrity, indexing, relationships, set semantics and query execution. Trusted application handlers own caller-specific authorization and disclosure.
+- Never reintroduce generic DAC, ORM role/owner permission evaluation, policy-driven index branches, allow-all stubs or a substitute authorization framework without explicit owner direction.
+- Preserve independent route/auth/IAM/MCP/Health security, TypeInfo restrictions and data minimization. Generated ORM routes are broad data access surfaces and do not guarantee row/field authorization. Applications must deliberately scope handlers, mutations, relationships and response disclosure.
 
 ## Plan Completion / Merge Readiness
 

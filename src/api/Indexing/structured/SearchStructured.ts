@@ -1,12 +1,6 @@
 import type { DocId } from "../Types";
 import type { StructuredDocFieldsRecord } from "./StructuredIndexRecords";
 import {
-  decodeStructuredSearchCursor,
-  encodeStructuredSearchCursor,
-  type StructuredOccupancyCursorState,
-  type StructuredSearchCursorState,
-} from "./StructuredSearchCursor";
-import {
   STRUCTURED_OCCUPANCY_CELL_BUDGET,
   STRUCTURED_OCCUPANCY_PAGE_BUDGET,
   STRUCTURED_OCCUPANCY_PAGE_SIZE,
@@ -15,10 +9,15 @@ import {
   type StructuredOccupancyPage,
 } from "./StructuredOccupancy";
 import {
+  decodeStructuredSearchCursor,
+  encodeStructuredSearchCursor,
+  type StructuredOccupancyCursorState,
+  type StructuredSearchCursorState,
+} from "./StructuredSearchCursor";
+import {
   buildStructuredStringContainsTokens,
   type StructuredStringTokenizerConfig,
 } from "./StructuredStringLike";
-import { STRUCTURED_OPTIONAL_ORDER_REQUIRES_OCCUPANCY } from "./Types";
 import type {
   CandidatePage,
   StructuredQueryOptions,
@@ -28,6 +27,7 @@ import type {
   Where,
   WhereValue,
 } from "./Types";
+import { STRUCTURED_OPTIONAL_ORDER_REQUIRES_OCCUPANCY } from "./Types";
 
 export type BackendCandidatePage = {
   candidateIds: DocId[];
@@ -45,11 +45,13 @@ export type StructuredDocumentSnapshot = {
   /** Current structured fields mirror. */
   fields: StructuredDocFieldsRecord;
   /** Monotonic structured mirror version. */
-  version: number;
+  version?: number;
 };
 
 /** Bounded page of structured document mirrors. */
 export type StructuredDocumentPage = {
+  /** Raw maintenance rows examined, including filtered ordinary term rows. */
+  evaluatedCount?: number;
   /** Structured document snapshots in this page. */
   documents: StructuredDocumentSnapshot[];
   /** Opaque continuation token when more physical records remain. */
@@ -73,6 +75,19 @@ export type StructuredDocumentListOptions = {
 };
 
 type StructuredTermIndex = {
+  /** Bounded ordinary-term maintenance enumeration for orphan membership audits. */
+  list?(options?: StructuredDocumentListOptions): Promise<{
+    items: Array<{ field: string; docId: DocId }>;
+    cursor?: string;
+    evaluatedCount?: number;
+  }>;
+  /** Point-check ordinary term membership for integrity validation. */
+  has?(
+    field: string,
+    mode: StructuredTermWhere["mode"],
+    value: WhereValue,
+    id: DocId,
+  ): Promise<boolean>;
   query(
     field: string,
     mode: StructuredTermWhere["mode"],

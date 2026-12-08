@@ -15,6 +15,7 @@ import {
   buildStructuredDocFieldsKey,
   buildStructuredRangeKey,
   buildStructuredRangePartitionKey,
+  buildStructuredTermItem,
   buildStructuredTermKey,
   serializeStructuredValue,
   type StructuredDocFieldsItem,
@@ -250,15 +251,13 @@ export class StructuredInMemoryBackend
     upper?: string,
     seek?: string,
   ): { items: T[]; cursor?: string } {
-    const page = this.partitions
-      .get(pk)
-      ?.page({
-        limit: options.limit ?? 100,
-        reverse: options.reverse,
-        lower,
-        upper,
-        after: decodeCursor(options.cursor)?.sk ?? seek,
-      });
+    const page = this.partitions.get(pk)?.page({
+      limit: options.limit ?? 100,
+      reverse: options.reverse,
+      lower,
+      upper,
+      after: decodeCursor(options.cursor)?.sk ?? seek,
+    });
     const items = (page?.values ?? []) as T[];
     const last = items.at(-1);
     return {
@@ -269,6 +268,43 @@ export class StructuredInMemoryBackend
   }
   /** Native identity seek in one term partition. */
   readonly terms: StructuredSearchDependencies["terms"] = {
+    list: async (options = {}) => {
+      const cursor = options.cursor ? JSON.parse(options.cursor) : undefined;
+      const rows = this.find<StructuredTermIndexItem>(
+        (item) => item.kind === "st",
+      )
+        .sort((a, b) =>
+          a.pk < b.pk
+            ? -1
+            : a.pk > b.pk
+              ? 1
+              : a.sk < b.sk
+                ? -1
+                : a.sk > b.sk
+                  ? 1
+                  : 0,
+        )
+        .filter(
+          (item) =>
+            !cursor ||
+            item.pk > cursor.pk ||
+            (item.pk === cursor.pk && item.sk > cursor.sk),
+        );
+      const items = rows.slice(0, options.limit ?? 100),
+        last = items.at(-1);
+      return {
+        items,
+        evaluatedCount: items.length,
+        cursor:
+          last && rows.length > items.length
+            ? JSON.stringify({ pk: last.pk, sk: last.sk })
+            : undefined,
+      };
+    },
+    has: async (field, mode, value, id) =>
+      this.records.has(
+        recordKey(buildStructuredTermItem(field, value, mode, id)),
+      ),
     query: async (field, mode, value, options = {}) => {
       const page = this.partitionPage<StructuredTermIndexItem>(
         buildStructuredTermKey(field, value, mode),

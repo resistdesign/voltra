@@ -2,17 +2,6 @@
   "file": "./TypeInfoORMService.orderedSet.test-utils.ts",
   "tests": [
     {
-      "export": "runOrderedORMReauthorization",
-      "conditions": [],
-      "operation": "DEEP_EQUALS",
-      "expectation": {
-        "first": ["001"],
-        "second": ["003"],
-        "rolesRefreshed": true,
-        "loadsBounded": true
-      }
-    },
-    {
       "export": "runOrderedORMBooleanAndText",
       "conditions": [],
       "operation": "DEEP_EQUALS",
@@ -51,66 +40,53 @@
       }
     },
     {
-      "export": "runProtectedPredicateWork",
-      "conditions": [],
-      "operation": "DEEP_EQUALS",
-      "expectation": {
-        "hidden": [],
-        "absent": [],
-        "terminal": true,
-        "sameCanonicalWork": true,
-        "indexReads": 0
-      }
-    },
-    {
-      "export": "runBoundaryDisclosure",
-      "conditions": [],
-      "operation": "DEEP_EQUALS",
-      "expectation": {
-        "omittedAllowed": true,
-        "revoked": "INDEX_QUERY_INVALID_CURSOR",
-        "excludesDeniedId": true,
-        "sortRevoked": "INDEX_QUERY_INVALID_CURSOR",
-        "excludesDeniedSort": true,
-        "allDenied": "QUERY_ACCESS_DENIED",
-        "fabricated": "INDEX_QUERY_INVALID_CURSOR",
-        "replay": "INDEX_QUERY_INVALID_CURSOR",
-        "deleted": "INDEX_QUERY_INVALID_CURSOR",
-        "staticDenied": "QUERY_FIELD_ACCESS_DENIED"
-      }
-    },
-    {
-      "export": "runLargeRestrictedOrders",
-      "conditions": [],
-      "operation": "DEEP_EQUALS",
-      "expectation": {
-        "restricted": {
-          "exact": true,
-          "total": 640,
-          "unique": 640,
-          "terminal": true
-        },
-        "owner": {
-          "exact": true,
-          "total": 320,
-          "unique": 320,
-          "terminal": true
-        }
-      }
-    },
-    {
-      "export": "runAmbiguousOwnerOrderProof",
-      "conditions": [],
-      "operation": "===",
-      "expectation": "INDEX_QUERY_UNSUPPORTED_ORDER"
-    },
-    {
       "export": "runSparseCanonicalCompound",
       "conditions": [],
       "operation": "DEEP_EQUALS",
       "expectation": {
         "ids": ["640", "639", "638", "637"],
         "terminal": true
+      }
+    },
+    {
+      "export": "runStaticConstraintsAndPositions",
+      "conditions": [],
+      "operation": "DEEP_EQUALS",
+      "expectation": {
+        "next": "002",
+        "moved": "003",
+        "fabricated": "013",
+        "wrongId": "INDEX_QUERY_INVALID_CURSOR",
+        "hiddenTree": true,
+        "hiddenOrder": true,
+        "hiddenProjection": true,
+        "hiddenPrimary": true,
+        "unknownType": true
+      }
+    },
+    {
+      "export": "runStaticRelationshipRestrictions",
+      "conditions": [],
+      "operation": "DEEP_EQUALS",
+      "expectation": {
+        "initial": ["002"],
+        "readDenied": true,
+        "setDenied": true,
+        "unsetDenied": true,
+        "typeDenied": true
+      }
+    },
+    {
+      "export": "runNecessaryCanonicalReads",
+      "conditions": [],
+      "operation": "DEEP_EQUALS",
+      "expectation": {
+        "updateReads": 0,
+        "deleteReads": 0,
+        "projectionReads": 1,
+        "updated": 42,
+        "nullPreserved": true,
+        "snapshotReads": 2
       }
     }
   ]

@@ -8,12 +8,11 @@ import {
   removeTypeReferenceFieldsFromSelectedFields,
   removeUnselectedFieldsFromDataItem,
 } from "../../../common/TypeParsing/Utils";
-import { DACAccessResult } from "../../DataAccessControl";
 import type { ORMServiceContext } from "./ServiceContext";
 import { getTypeInfo } from "./typeInfoUtils";
 
 /**
- * @returns Cleaned item with selected fields and DAC constraints applied.
+ * @returns Cleaned item with selected fields and TypeInfo restrictions applied.
  */
 export const getCleanItem = (
   service: ORMServiceContext,
@@ -25,10 +24,6 @@ export const getCleanItem = (
    * Item to clean.
    */
   item: Partial<TypeInfoDataItem>,
-  /**
-   * Optional DAC field resource map.
-   */
-  dacFieldResources?: Partial<Record<keyof TypeInfoDataItem, DACAccessResult>>,
   /**
    * Optional selected fields to include.
    */
@@ -48,27 +43,7 @@ export const getCleanItem = (
     cleanSelectedFields,
   );
 
-  if (dacFieldResources) {
-    const itemCleanedByDAC: Partial<TypeInfoDataItem> = {};
-
-    for (const fN in itemCleanedByTypeInfo) {
-      const fR = dacFieldResources[fN];
-
-      if (fR) {
-        const { allowed, denied } = fR;
-
-        if (allowed && !denied) {
-          itemCleanedByDAC[fN] = itemCleanedByTypeInfo[fN];
-        }
-      } else {
-        itemCleanedByDAC[fN] = itemCleanedByTypeInfo[fN];
-      }
-    }
-
-    return itemCleanedByDAC;
-  } else {
-    return itemCleanedByTypeInfo;
-  }
+  return itemCleanedByTypeInfo;
 };
 
 /**

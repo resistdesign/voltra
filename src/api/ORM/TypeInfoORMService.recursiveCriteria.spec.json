@@ -17,168 +17,13 @@
       }
     },
     {
-      "export": "runRecursiveORMAccess",
-      "conditions": [
-        false
-      ],
-      "operation": "DEEP_EQUALS",
-      "expectation": {
-        "not": [
-          "1",
-          "4"
-        ],
-        "sortedNot": [
-          "1",
-          "4"
-        ],
-        "staleOrderRejected": true,
-        "ordinary": [],
-        "missingRoleRejected": true,
-        "doubleNot": [
-          "1",
-          "4"
-        ],
-        "or": [
-          "1",
-          "4"
-        ],
-        "array": [],
-        "pages": [
-          "1",
-          "4"
-        ],
-        "terminal": true,
-        "textNot": [
-          "2",
-          "4"
-        ],
-        "malformedRejected": true,
-        "unknownProjectionRejected": true,
-        "staticFieldRejected": true,
-        "unknownFieldExcluded": true,
-        "mixedGroupArrayGrants": true,
-        "malformedFalsyRejected": true,
-        "staticProjectionRejected": true,
-        "staticSortRejected": true,
-        "typeInfoPredicateRejected": true,
-        "typeInfoSortRejected": true,
-        "typeInfoProjectionRejected": true,
-        "typeDenied": true
-      }
-    },
-    {
-      "export": "runRecursiveORMAccess",
-      "conditions": [
-        true
-      ],
-      "operation": "DEEP_EQUALS",
-      "expectation": {
-        "not": [
-          "1",
-          "4"
-        ],
-        "sortedNot": [
-          "1",
-          "4"
-        ],
-        "staleOrderRejected": true,
-        "ordinary": [],
-        "missingRoleRejected": true,
-        "doubleNot": [
-          "1",
-          "4"
-        ],
-        "or": [
-          "1",
-          "4"
-        ],
-        "array": [],
-        "pages": [
-          "1",
-          "4"
-        ],
-        "terminal": true,
-        "textNot": [
-          "2",
-          "4"
-        ],
-        "malformedRejected": true,
-        "unknownProjectionRejected": true,
-        "staticFieldRejected": true,
-        "unknownFieldExcluded": true,
-        "mixedGroupArrayGrants": true,
-        "malformedFalsyRejected": true,
-        "staticProjectionRejected": true,
-        "staticSortRejected": true,
-        "typeInfoPredicateRejected": true,
-        "typeInfoSortRejected": true,
-        "typeInfoProjectionRejected": true,
-        "typeDenied": true
-      }
-    },
-    {
-      "export": "runRecursiveORMAccess",
-      "conditions": [
-        true,
-        true
-      ],
-      "operation": "DEEP_EQUALS",
-      "expectation": {
-        "not": [
-          "1",
-          "4"
-        ],
-        "sortedNot": [
-          "1",
-          "4"
-        ],
-        "staleOrderRejected": true,
-        "ordinary": [],
-        "missingRoleRejected": true,
-        "doubleNot": [
-          "1",
-          "4"
-        ],
-        "or": [
-          "1",
-          "4"
-        ],
-        "array": [],
-        "pages": [
-          "1",
-          "4"
-        ],
-        "terminal": true,
-        "textNot": [
-          "2",
-          "4"
-        ],
-        "malformedRejected": true,
-        "unknownProjectionRejected": true,
-        "staticFieldRejected": false,
-        "unknownFieldExcluded": true,
-        "mixedGroupArrayGrants": true,
-        "malformedFalsyRejected": true,
-        "staticProjectionRejected": false,
-        "staticSortRejected": false,
-        "typeInfoPredicateRejected": true,
-        "typeInfoSortRejected": true,
-        "typeInfoProjectionRejected": true,
-        "typeDenied": true
-      }
-    },
-    {
       "export": "runRecursiveBudgets",
-      "conditions": [
-        false
-      ],
+      "conditions": [false],
       "operation": "DEEP_EQUALS",
       "expectation": {
         "malformedDriverRejected": true,
         "malformedCompilerRejected": true,
-        "ids": [
-          "1"
-        ],
+        "ids": ["1"],
         "overflow": "INDEX_QUERY_BUDGET_EXCEEDED",
         "canonicalWithoutUniverseRejected": true,
         "compilerPreservesNestedNot": true,
@@ -189,16 +34,12 @@
     },
     {
       "export": "runRecursiveBudgets",
-      "conditions": [
-        true
-      ],
+      "conditions": [true],
       "operation": "DEEP_EQUALS",
       "expectation": {
         "malformedDriverRejected": true,
         "malformedCompilerRejected": true,
-        "ids": [
-          "1"
-        ],
+        "ids": ["1"],
         "overflow": "INDEX_QUERY_BUDGET_EXCEEDED",
         "canonicalWithoutUniverseRejected": true,
         "compilerPreservesNestedNot": true,

@@ -5,65 +5,15 @@
  * and clients.
  */
 import {
+  BaseItemRelationshipInfo,
+  ItemRelationshipInfo,
+} from "../ItemRelationshipInfoTypes";
+import {
   ListItemsConfig,
   ListItemsResults,
   ListRelationshipsConfig,
 } from "../SearchTypes";
-import {
-  BaseItemRelationshipInfo,
-  ItemRelationshipInfo,
-} from "../ItemRelationshipInfoTypes";
-import { TypeInfoDataItem, TypeOperation } from "../TypeParsing/TypeInfo";
-
-/**
- * The DAC Resource name for item relationships.
- * */
-export const ITEM_RELATIONSHIP_DAC_RESOURCE_NAME =
-  "TYPE_INFO_ORM_ITEM_RELATIONSHIP";
-
-/**
- * A set of possible operations for an item relationship record.
- * */
-export enum RelationshipOperation {
-  /**
-   * Read relationship info.
-   * */
-  GET = "GET",
-  /**
-   * Create or update a relationship.
-   * */
-  SET = "SET",
-  /**
-   * Remove a relationship.
-   * */
-  UNSET = "UNSET",
-}
-
-/**
- * A set groups of possible operations for a type, field value or relationship.
- * */
-export enum OperationGroup {
-  /**
-   * All possible operations.
-   * */
-  ALL_OPERATIONS = "ALL_OPERATIONS",
-  /**
-   * All item CRUD operations.
-   * */
-  ALL_ITEM_OPERATIONS = "ALL_ITEM_OPERATIONS",
-  /**
-   * All relationship operations.
-   * */
-  ALL_RELATIONSHIP_OPERATIONS = "ALL_RELATIONSHIP_OPERATIONS",
-}
-
-/**
- * A set of possible ORM operations.
- * */
-export type ORMOperation =
-  | TypeOperation
-  | RelationshipOperation
-  | OperationGroup;
+import { TypeInfoDataItem } from "../TypeParsing/TypeInfo";
 
 /**
  * Error types for a TypeInfoORM service.
@@ -111,10 +61,6 @@ export enum TypeInfoORMServiceError {
    * Update operator config is invalid.
    * */
   INVALID_UPDATE_OPERATOR = "INVALID_UPDATE_OPERATOR",
-  /**
-   * Accessing role is missing when DAC is required.
-   * */
-  MISSING_ACCESSING_ROLE = "MISSING_ACCESSING_ROLE",
   /**
    * Indexing criteria is not supported.
    * */
@@ -188,19 +134,6 @@ export type DeleteRelationshipResults = {
    * */
   remainingItemsExist: boolean;
 };
-
-/**
- * Access context for a single ORM call.
- */
-export type TypeInfoORMContext = {
-  /**
-   * Role identifier for the caller.
-   *
-   * Required when DAC is enabled; ignored when DAC is disabled.
-   */
-  accessingRoleId: string;
-};
-
 /**
  * Supported numeric field update operators.
  */
@@ -220,7 +153,8 @@ export type TypeInfoORMNumberFieldUpdateOperator =
 /**
  * Supported field update operator values.
  */
-export type TypeInfoORMFieldUpdateOperator = TypeInfoORMNumberFieldUpdateOperator;
+export type TypeInfoORMFieldUpdateOperator =
+  TypeInfoORMNumberFieldUpdateOperator;
 
 /**
  * Optional config for TypeInfo ORM update calls.
@@ -235,8 +169,7 @@ export type TypeInfoORMUpdateConfig = {
 /**
  * Server-side TypeInfoORM API contract.
  *
- * Methods that perform DAC-sensitive work may accept
- * `context?: TypeInfoORMContext`.
+ * Caller-specific authorization belongs in trusted application handlers.
  */
 export type TypeInfoORMAPI = {
   /**
@@ -247,123 +180,6 @@ export type TypeInfoORMAPI = {
    */
   createRelationship: (
     relationshipItem: BaseItemRelationshipInfo,
-    context?: TypeInfoORMContext,
-  ) => Promise<boolean>;
-  /**
-   * Delete a relationship record.
-   *
-   * @param relationshipItem - Relationship payload to delete.
-   * @returns Results describing deletion outcome.
-   */
-  deleteRelationship: (
-    relationshipItem: BaseItemRelationshipInfo,
-    context?: TypeInfoORMContext,
-  ) => Promise<DeleteRelationshipResults>;
-  /**
-   * List relationships matching the query.
-   *
-   * @param config - Relationship list configuration.
-   * @returns Relationship list results.
-   */
-  listRelationships: (
-    config: ListRelationshipsConfig,
-    context?: TypeInfoORMContext,
-  ) => Promise<ListItemsResults<ItemRelationshipInfo>>;
-  /**
-   * List related items for a relationship query.
-   *
-   * @param config - Relationship list configuration.
-   * @param selectedFields - Optional fields to project.
-   * @returns Related item list results.
-   */
-  listRelatedItems: (
-    config: ListRelationshipsConfig,
-    selectedFields?: (keyof TypeInfoDataItem)[],
-    context?: TypeInfoORMContext,
-  ) => Promise<ListItemsResults<Partial<TypeInfoDataItem>>>;
-  /**
-   * Create an item.
-   *
-   * @param typeName - Type name to create.
-   * @param item - Item payload to create.
-   * @returns The created item result.
-   */
-  create: (
-    typeName: string,
-    item: TypeInfoDataItem,
-  ) => Promise<any>;
-  /**
-   * Read an item by primary field value.
-   *
-   * @param typeName - Type name to read.
-   * @param primaryFieldValue - Primary field value to lookup.
-   * @param selectedFields - Optional fields to project.
-   * @returns Retrieved item data.
-   */
-  read: (
-    typeName: string,
-    primaryFieldValue: any,
-    selectedFields?: (keyof TypeInfoDataItem)[],
-    context?: TypeInfoORMContext,
-  ) => Promise<Partial<TypeInfoDataItem>>;
-  /**
-   * Update an item.
-   *
-   * @param typeName - Type name to update.
-   * @param item - Updated item payload.
-   * @param updateConfig - Optional per-field operator config.
-   * @returns Whether the update succeeded.
-   */
-  update: (
-    typeName: string,
-    item: TypeInfoDataItem,
-    updateConfig?: TypeInfoORMUpdateConfig,
-    context?: TypeInfoORMContext,
-  ) => Promise<boolean>;
-  /**
-   * Delete an item by primary field value.
-   *
-   * @param typeName - Type name to delete.
-   * @param primaryFieldValue - Primary field value to delete.
-   * @returns Whether the delete succeeded.
-   */
-  delete: (
-    typeName: string,
-    primaryFieldValue: any,
-    context?: TypeInfoORMContext,
-  ) => Promise<boolean>;
-  /**
-   * List items matching the configuration.
-   *
-   * @param typeName - Type name to list.
-   * @param config - List configuration.
-   * @param selectedFields - Optional fields to project.
-   * @returns List results.
-   */
-  list: (
-    typeName: string,
-    config: ListItemsConfig,
-    selectedFields?: (keyof TypeInfoDataItem)[],
-    context?: TypeInfoORMContext,
-  ) => Promise<ListItemsResults<Partial<TypeInfoDataItem>>>;
-};
-
-/**
- * Client-safe TypeInfoORM API shape derived from {@link TypeInfoORMAPI}.
- *
- * This type is intentionally explicit and does not include any
- * `context?: TypeInfoORMContext` arguments so app-side callers cannot pass
- * server DAC context.
- */
-export type TypeInfoORMClientAPI = {
-  /**
-   * Create a relationship record.
-   *
-   * @param relationshipItem - Relationship payload to create.
-   * @returns Whether the create succeeded.
-   */
-  createRelationship: (
-    relationshipItem: BaseItemRelationshipInfo,
   ) => Promise<boolean>;
   /**
    * Delete a relationship record.
@@ -401,10 +217,7 @@ export type TypeInfoORMClientAPI = {
    * @param item - Item payload to create.
    * @returns The created item result.
    */
-  create: (
-    typeName: string,
-    item: TypeInfoDataItem,
-  ) => Promise<any>;
+  create: (typeName: string, item: TypeInfoDataItem) => Promise<any>;
   /**
    * Read an item by primary field value.
    *
@@ -438,10 +251,7 @@ export type TypeInfoORMClientAPI = {
    * @param primaryFieldValue - Primary field value to delete.
    * @returns Whether the delete succeeded.
    */
-  delete: (
-    typeName: string,
-    primaryFieldValue: any,
-  ) => Promise<boolean>;
+  delete: (typeName: string, primaryFieldValue: any) => Promise<boolean>;
   /**
    * List items matching the configuration.
    *

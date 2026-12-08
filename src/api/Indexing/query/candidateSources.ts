@@ -2,6 +2,7 @@ import { compareDocId } from "../docId";
 import type { BackendCandidatePage } from "../structured/SearchStructured";
 import { encodeStructuredCriterionChunk } from "../structured/StructuredOccupancy";
 import { tokenizeLossyTrigrams } from "../tokenize";
+import { typeIdentityField } from "../typeIdentity";
 import type { DocId, LossyPagingReader } from "../Types";
 import { stableStringify } from "./Cursor";
 import { compareOrderedCandidates } from "./ordering";
@@ -63,12 +64,33 @@ export const leafSource = async (
   options: IndexSearchOptions,
   budget: CandidateExecutionBudget,
 ): Promise<CandidateSource> => {
-  if (leaf.type === "all" || leaf.type === "canonical")
+  if (leaf.type === "all" || leaf.type === "canonical") {
+    if (options.typeName && options.identityIndex)
+      return {
+        key: `universe:${options.typeName}`,
+        kind: "all",
+        ordering: backend.values.supportsSeek ? [] : undefined,
+        read: async ({ limit, cursor, after }, scope) => {
+          scope.read();
+          const page = await backend.values.terms.query(
+            typeIdentityField(options.typeName!),
+            "eq",
+            true,
+            { limit, cursor, after: after ? { id: after.id } : undefined },
+          );
+          scope.examine(page.candidateIds.length);
+          return {
+            candidates: page.candidateIds.map((id) => ({ id })),
+            cursor: page.lastEvaluatedKey,
+          };
+        },
+      };
     return (
       options.allItems ??
       documentUniverseSource(backend, options) ??
-      fail("This expression requires a canonical typed all-item source.")
+      fail("This expression requires a typed item universe.")
     );
+  }
   if (leaf.type === "text") {
     const text = backend.text as typeof backend.text &
       Partial<LossyPagingReader>;
@@ -401,6 +423,7 @@ export const orderedFieldSource = (
                 IndexQueryErrorCode.NON_ADVANCING_SOURCE,
                 "Occupancy stream did not advance.",
               );
+            budget.examine(cells.examinedCount ?? cells.cells.length);
             state.cells = cells.cursor;
             state.cellsDone = cells.cursor === undefined;
             state.ready = cells.cells;

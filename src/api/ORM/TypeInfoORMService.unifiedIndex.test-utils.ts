@@ -7,10 +7,10 @@ import type {
   TypeInfoMap,
 } from "../../common/TypeParsing/TypeInfo";
 import { createIndexBackend } from "../Indexing/query";
+import type { DataItemDBDriver } from "./drivers";
+import { InMemoryDataItemDBDriver } from "./drivers/InMemoryDataItemDBDriver";
 import { FullTextMemoryBackend } from "./drivers/InMemoryDataItemDBDriver/Indexing/FullTextMemoryBackend";
 import { StructuredInMemoryBackend } from "./drivers/InMemoryDataItemDBDriver/Indexing/StructuredInMemoryBackend";
-import { InMemoryDataItemDBDriver } from "./drivers/InMemoryDataItemDBDriver";
-import type { DataItemDBDriver } from "./drivers";
 import { getTypeInfoORMIndexingConfigFromTypeInfoMap } from "./getTypeInfoORMIndexingConfigFromTypeInfoMap";
 import { TypeInfoORMService } from "./TypeInfoORMService";
 
@@ -72,7 +72,6 @@ const buildScenario = async () => {
     getRelationshipDriver: () => {
       throw new Error("unused");
     },
-    useDAC: false,
     indexing: getTypeInfoORMIndexingConfigFromTypeInfoMap(typeInfoMap, {
       backend: createIndexBackend({
         values,

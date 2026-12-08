@@ -1,22 +1,20 @@
 import type { TypeInfoMap } from "../../../../common/TypeParsing/TypeInfo";
 import {
   searchIndex,
+  type CandidateSource,
   type IndexBackend,
+  type IndexCandidatePage,
   type IndexExpression,
   type IndexOrderBy,
   type IndexSearchOptions,
-  type IndexCandidatePage,
-  type CandidateSource,
 } from "../../../Indexing/query";
-import { indexDocument } from "../../../Indexing/API";
-import { StructuredInMemoryBackend } from "../InMemoryDataItemDBDriver/Indexing/StructuredInMemoryBackend";
-import { FullTextMemoryBackend } from "../InMemoryDataItemDBDriver/Indexing/FullTextMemoryBackend";
-import { StructuredDdbBackend } from "../DynamoDBDataItemDBDriver/Indexing/StructuredDdbBackend";
-import { InMemoryDynamoQueryClient } from "../DynamoDBDataItemDBDriver/Indexing/InMemoryDynamoQueryClient.test-utils";
-import { StructuredS3Backend } from "../S3FileItemDBDriver/Indexing/StructuredS3Backend";
-import { InMemoryS3IndexObjectStore } from "../S3FileItemDBDriver/Indexing/S3IndexObjectStore.test-utils";
 import type { StructuredWriter } from "../../../Indexing/structured/Handlers";
 import type { DocId } from "../../../Indexing/Types";
+import { InMemoryDynamoQueryClient } from "../DynamoDBDataItemDBDriver/Indexing/InMemoryDynamoQueryClient.test-utils";
+import { StructuredDdbBackend } from "../DynamoDBDataItemDBDriver/Indexing/StructuredDdbBackend";
+import { StructuredInMemoryBackend } from "../InMemoryDataItemDBDriver/Indexing/StructuredInMemoryBackend";
+import { InMemoryS3IndexObjectStore } from "../S3FileItemDBDriver/Indexing/S3IndexObjectStore.test-utils";
+import { StructuredS3Backend } from "../S3FileItemDBDriver/Indexing/StructuredS3Backend";
 
 const eq = (field: string, value: string | number): IndexExpression => ({
   type: "term",
@@ -516,7 +514,6 @@ export const runS3MissingStateRebuild = async () => {
     typeInfoMap,
     getDriver: () => driver,
     getRelationshipDriver: () => relationships,
-    useDAC: false,
     indexing: getTypeInfoORMIndexingConfigFromTypeInfoMap(typeInfoMap, {
       backend: { values: backend.reader, valueWriter: backend.writer },
     }),
