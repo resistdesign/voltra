@@ -1,17 +1,19 @@
-# Set-oriented ORM initiative — #430
+**Status: closed.** All #430 implementation, regression, documentation and delivery checklist items are complete. Closed at delivery under the owner's established direction to close completed PR plans before merge. Owner review/acceptance/merge remains external; later issues are not claimed complete.
 
-Scope: https://github.com/resistdesign/voltra/issues/430, from merged #434 (`fcad3272c`). Prior phases are closed in `planning/complete/set-oriented-orm-initiative.md`. No DAC or replacement authorization framework; preserve static TypeInfo and independent auth. No cross-type public predicates until #431. No release, merge, deployment, live repair/rebuild or data changes.
+# Set-oriented ORM initiative — #430 (complete)
+
+Scope: https://github.com/resistdesign/voltra/issues/430, from merged #434 (`fcad3272c`). Prior phases are closed in `planning/complete/set-oriented-orm-initiative.md`. No DAC or replacement authorization framework; preserve static TypeInfo and independent auth. No cross-type public predicates until #431. No release, merge, deployment, live repair/rebuild or live data changes.
 
 - [x] Audit native relationship authority, supported drivers, mutation/read/delete/schema behavior and Health checkpoints; record invariants and implementation design.
 - [x] Implement bounded bidirectional/exact membership and unified candidate-source integration with typed identity, stateless positions and canonical endpoint validation.
 - [x] Correct idempotent mutation/lifecycle guarantees, partial-direction handling and concurrent repair safety across supported drivers.
 - [x] Extend existing Health checkpoint/audit/findings/preview/apply/MCP/recording for bounded relationship integrity, missing counterparts, invalid endpoints/schema drift and ambiguity.
 - [x] Add native supported-driver and ORM/Health regressions for identity/direction/cardinality, failure/retry, endpoint cleanup, bounded resume, ambiguity and concurrent changes.
-- [~] Document authority/maintenance/query contracts and limitations; run specs/build/types/exports/consumer/demo checks; review diff and complete PR delivery.
+- [x] Document authority/maintenance/query contracts and limitations; run specs/build/types/exports/consumer/demo checks; review diff and complete PR delivery.
 
 Future handoff: #431 follows owner acceptance/merge; #433 is later live confirmation without release gating. Do not implement either here.
 
-Next: finish final checks and publish the focused #430 PR.
+Historical handoff: finish final checks and publish the focused #430 PR.
 
 Audit/design: the former native graph had only two unversioned directional copies; there was no independent recovery evidence or concurrency-safe single replacement. The implementation adds a versioned authority slot in the **existing relationship record family/table/bucket** (not another graph or query state). Single cardinality uses one slot per typed origin/relation; multiple cardinality uses one slot per edge. Authority is committed with CAS before mirrors; deletion tombstones authority first. Mirrors reference the exact authority version and are never themselves permission to recreate intent. Tombstones preserve generations against ABA. CAS uses memory atomic mutation, DynamoDB strong reads/conditional put, and S3 strong reads/ETag conditional put; existing maintenance GSI/list paths enumerate all records. No IaC expansion. Missing authority is ambiguous; complete authority loss is unrecoverable without independent application evidence. Existing old two-row data needs an intentional clean rebuild from authoritative relationships, not guessed reconstruction.
 
@@ -34,7 +36,7 @@ Verification collected: `NODE_AUTH_TOKEN='' yarn test` passes **1,037 core + 58 
 
 Documentation: `src/api/Indexing/rel/README.md`, `src/health/README.md`, and the indexing README describe authority and canonical contracts, query primitives, typed identity, Health/MCP boundaries, protected apply, genuine unsupported custom-driver capabilities and the clean alpha rebuild path. Existing two-row/old-identity data must be recreated from independent authoritative evidence; no isolated mirror can prove intent. Existing table/bucket/GSI provisioning suffices.
 
-Next: collect the remaining checks, commit and open the focused PR.
+Historical handoff: collect the remaining checks, commit and open the focused PR.
 
 
 Final diff correction: mirror coherence includes canonical metadata equality as well as typed edge identity and authority revision. Reads reconstruct from authoritative metadata; observed corrupt mirrors are detected and repaired with CAS. The interleaved native conformance test verifies this across memory/DynamoDB/S3. The affected suite/package/TypeScript/site checks are rerun for delivery. No unsupported speculative compatibility behavior is retained.
@@ -44,4 +46,9 @@ The completed phase plan will be closed at delivery, following the owner's estab
 
 Delivery verification complete: **1,037 core + 58 native + 6 DBX medium specs pass**, including all new native/Health regressions. Final package/declaration build, full-source `tsc --noEmit`, export validation, consumer install/type/import smoke, Astro/TypeDoc, demo API/IaC builds and `git diff --check` pass. The final canonical audit guard additionally reports a stored record whose key disagrees with its typed origin/target identity as ambiguous; it does not force a rename over a concurrent valid slot. Metadata corruption and canonical identity drift regressions pass. Source and package checks were rerun after these corrections.
 
-Only commit/push/PR handoff and closing this completed phase record remain. There are no deferred implementation or verification items in #430. All native cloud conformance here uses adapters with doubles, not deployed services.
+Implementation, checks, commit/push, PR handoff and plan closure are complete. There are no deferred implementation or verification items in #430. All native cloud conformance here uses adapters with doubles, not deployed services.
+
+
+Delivery: implementation commit `af96a0c01` is pushed to `feat/430-relational-health`; PR https://github.com/resistdesign/voltra/pull/435 targets main and closes #430 on owner merge. The PR description records the authority protocol, native/canonical query integration, guarded Health lifecycle, alpha rebuild/capability requirements and actual checks. No formal review, merge, auto-merge, release, deployment or live maintenance was performed. This file moved to `planning/complete/issue-430-relational-health.md`; no open #430 plan/checklist remains. The completed #428/#429 initiative record remains intact.
+
+Next: owner review of #435, then plan #431 from main after owner acceptance/merge. #433 remains later deployed confirmation without release gating.
