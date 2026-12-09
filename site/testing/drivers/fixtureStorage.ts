@@ -36,6 +36,15 @@ import {
   type Fixture,
 } from "../fixtures";
 
+/**
+ * VOLTRA TESTING ONE-OFF ONLY — NOT RECOMMENDED DRIVER USAGE.
+ *
+ * This demo-specific subclass exists solely to share the SDK client measured by
+ * Voltra's own confirmation tests. It is not an application example or a
+ * recommended way to use or extend a Driver. Applications should instantiate the
+ * standard DynamoDBDataItemDBDriver with its supported configuration. Do not copy
+ * this protected-client replacement pattern.
+ */
 export class MeasuredDemoDriver extends DynamoDBDataItemDBDriver<any, string> {
   constructor(tableName: string, primary: string, client: DynamoDBClient) {
     super({ tableName, uniquelyIdentifyingFieldName: primary });
