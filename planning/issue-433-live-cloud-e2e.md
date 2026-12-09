@@ -2,7 +2,7 @@
 
 Source: https://github.com/resistdesign/voltra/issues/433
 Start: 2026-12-08 from main aa229585b. Branch: feat/433-live-cloud-e2e.
-Current status (2026-12-09): **local implementation and engineering verification complete; planner defect corrected**. PR delivery and real cloud confirmation remain external blockers. No deployment, live mutation, release, review, merge or credential bypass has occurred. Keep this active plan until outstanding acceptance/delivery requirements and owner acceptance are resolved.
+Current status (2026-12-09): **local implementation and engineering verification complete; planner defect corrected**. The token-scope delivery blocker is resolved; draft PR delivery is being reconciled and real cloud confirmation remains pending. No deployment, live mutation, release, review, merge or credential bypass has occurred. Keep this active plan until outstanding acceptance/delivery requirements and owner acceptance are resolved.
 
 ## Goal and acceptance
 
@@ -17,7 +17,7 @@ One focused suite covers shipped #428–#431 through generated persisted TypeInf
 - [x] 5. Implement native selectivity/controlled growth/Health preview+apply/identity/text/structured/mirror/locator/orphan/schema/CAS scenarios through existing services/drivers. Correct the discovered selectivity defect under explicit owner authorization; all unchanged assertions pass locally.
 - [x] 6. Integrate post-deploy/manual workflow, API/app revision markers, local PR checks, job summary/artifacts, coverage/cost/limits/recovery docs. release-npm.yml unchanged.
 - [x] 7. Verify implementation and reconcile acceptance: core/native/DBX/types/build/export/consumer/app/API/IaC plus unchanged local confirmation checks pass. This is engineering verification, not live confirmation.
-- [~] 8. Deliver one focused PR and real cloud report through normal owner-approved paths. The scoped App lacks workflow-write permission; do not bypass it with human credentials or strip required workflow changes. No authorized deployment/cloud run exists. Exact pending steps and delivery results are below.
+- [~] 8. Deliver one focused PR and real cloud report through normal owner-approved paths. The scoped token now correctly requests the App’s existing workflow-write grant and the push succeeds. Draft PR and authorized real cloud acceptance are recorded below. Never bypass credentials or strip required workflow changes.
 
 ## Owner-authorized planner correction — 2026-12-09
 
@@ -58,7 +58,7 @@ No alternate credentials or workflow-stripping workaround was used. Current corr
 
 ## External acceptance requirements
 
-- **Workflow-capable owner delivery:** the whole focused branch includes required workflow changes. If the scoped App rejection persists, an authorized owner must push it and create the single PR. No agent formal review, merge, auto-merge, protections/admin changes or human-credential fallback is permitted.
+- **PR delivery:** the whole focused branch includes required workflow changes. The previous rejection was a narrowed token request, not a missing App/installation grant; the owner-authorized host-profile correction resolves it. Use only the scoped App. Formal review, merge, auto-merge, protections/admin changes and human-credential fallback remain outside agent authority.
 - **Authorized cloud confirmation:** after owner-approved deployment of this exact revision (API and app), the site workflow confirms it once after both deploy jobs. Manual equivalent: `VOLTRA_REVISION=<full-deployed-sha> VOLTRA_API_FUNCTION=<deployed-demo-function> AWS_REGION=us-east-1 yarn test:live`. Confirmation-only dispatch of site-iac.yml uses the same deployed SHA without redeployment. Both revision markers must match. Actual cloud duration/work/cost calibration and readable cloud report remain outstanding; do not run privileged fixture/fault actions without authorization.
 - **Owner acceptance/archive:** leave this plan active until assigned requirements are met and the owner agrees. No merge readiness or actual AWS behavior is claimed from offline checks.
 
@@ -74,3 +74,21 @@ Correction commit: **3807dd22e**, `fix: probe bounded semijoins within scoped co
 No remote branch/PR was created. No alternate credentials, workflow-stripping workaround, permission changes, deployment or live fixture/fault operation was used. The full focused branch remains committed locally. The prepared current PR description is `/tmp/voltra-433-pr-body.md`; the repo handoff/report/history artifacts are durable in this branch. Outstanding row 8 is external delivery and real cloud acceptance, not an unimplemented planner fix. Keep this active plan and do not claim merge readiness or live verification.
 
 Next: an authorized owner performs the workflow-capable push/PR delivery, then normal owner-approved deployment and the documented cloud confirmation.
+
+## Owner-authorized token-scope correction — 2026-12-09
+
+The owner confirms App registration and installation already grant Workflows read/write and explicitly authorizes inspecting/correcting installation-token scope, refreshing the token and retrying the push. Inspection finds the host Voltra project profile omits `workflows`; the generator copies that permission map, while the Git helper correctly requests a single allowlisted repository and clears other helpers. Do not change registration/installation grants, the repository allowlist, human credentials or review/merge boundaries.
+
+- [x] Add the missing host-profile `workflows: write`, preserve private file modes and repository scoping, and add/test explicit cache refresh plus scoped helper regressions.
+- [x] Mint/verify a fresh Voltra-only installation token without printing credential material; retry the scoped push.
+- [ ] Reconcile delivery status and create the one focused PR if the push succeeds; keep real deployment/confirmation pending owner authorization.
+
+Host integration changes belong under `/home/rose/.local/lib/github-app-contributor/` and its private host config, never in repository credential files. Record only non-secret permission/repository metadata and actual check outcomes here.
+
+### Actual token-scope result
+
+The host project profile omitted `workflows`; token generation correctly copied that narrower map. Added only `workflows: write` to the Voltra profile, preserving all configured repository lists and other permissions. The broker now supports explicit `force_refresh=True` without bypassing cache file-mode validation. All **14 host-auth unit tests pass**, including workflow scope/cache invalidation, credential-helper reuse, single-repository requests, forced renewal, insecure cache refusal and existing no-human-fallback/merge-review guards.
+
+GitHub’s fresh token response confirmed `workflows: write` and exactly `resistdesign/voltra`; the private credential helper was checked in memory to use that refreshed token. Config/cache remain private; no key/token material was printed or copied into this repository. App registration/installation grants were not changed. The scoped push succeeded and created remote branch `feat/433-live-cloud-e2e`.
+
+Host-only changed files: `github_app_auth.py`, `test_auth.py` and private `config.json` under the established integration locations. Their credential/config contents are intentionally not repository artifacts. The prepared PR description has been reconciled with the successful push; real deployment/live verification remain pending normal owner approval.
