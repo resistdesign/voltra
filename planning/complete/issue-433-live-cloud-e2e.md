@@ -25,19 +25,73 @@ Implement one focused suite covering shipped #428–#431 through generated persi
 - [x] 7. Verify implementation and reconcile acceptance: core/native/DBX/types/build/export/consumer/app/API/IaC plus unchanged local confirmation checks pass. This is engineering verification, not live confirmation.
 - [x] 8. Deliver the implementation and review corrections in PR #437, record verified local evidence, and document the required first post-deployment confirmation and recovery handoff. Scoped delivery succeeded; no cloud result is claimed.
 
-## Planner and delivery corrections
+## Historical planner selectivity regression
 
-The owner-authorized generic planner correction (3807dd22e) admits bounded lazy expansions as conjunction selectivity challengers to a broad exact scope. Terminal completion establishes small domains; shared candidate/read/page budgets bound probing and request-local prefix replay. Selective singleton/text sources remain preferred when appropriate. No execution state enters public v3 cursors, and no production query limits, storage contracts or infrastructure changed. Five generic regressions and native cross-adapter conformance preserve the original reproduction and corrected 16→16 read growth. Historical discovery is recorded in site/testing/KNOWN_FAILURES.md.
+The suite exposed a selectivity defect in a run-scoped scalar semijoin. The owner-authorized correction landed in `3807dd22e` on 2026-12-09.
+
+### Reproduction
+
+Use the local native harness or the full client and router rehearsal. Both commands exercise the original regression assertions against the corrected planner.
+
+```sh
+NODE_AUTH_TOKEN='' yarn test:live:native:local
+# Or exercise the actual client/router and complete runner with intercepted transports:
+NODE_AUTH_TOKEN='' yarn tsx scripts/live-e2e/runner-local.ts
+```
+
+The manifest has 542 canonical rows, including 520 unrelated CommunityPost roots preceding p0..p5 in identity order. Three owned posts correspond to active catalog codes (p0,p2,p4). Duplicate catalog projections must still yield one copy per post. The root's run scope is required for independence from shared public demo data:
+
+```ts
+{
+  and: [
+    { fieldName: "run", operator: "EQUALS", value: run },
+    { inQuery: {
+      fieldName: "catalogCode",
+      query: {
+        typeName: "CommunityCatalog", select: "code",
+        criteria: { and: [
+          { fieldName: "run", operator: "EQUALS", value: run },
+          { fieldName: "active", operator: "EQUALS", value: true }
+        ] }
+      }
+    } }
+  ]
+}
+```
+
+### Observed failure before the correction
+
+The probe uses native identity order (`sortFields: []`), `maxBackendPages: 100`, `maxSortCandidates: 16`, and page size 10. No production query limits are increased. The independently expected IDs are p0,p2,p4; those IDs are returned correctly. However, the native diagnostics observe **565 rows/candidates**, **53 SDK read commands/backend pages**, zero writes and zero DynamoDB Scan commands. The chosen strategy is `membershipFirst` / `candidateIntersection`, buffering 32 candidates. A lack of DynamoDB Scan commands does not mean the root domain was avoided: the Query-based walk still examines unrelated roots.
+
+The controlled before/after probe grows the unrelated root set from 3 to 520. Reads increase **21 → 53**, exceeding the allowed growth of five. The large probe also exceeds its independent 100-row ceiling. The complete local runner therefore reports **61 PASS / 3 FAIL / 0 SKIP**: the row bound, the controlled work-growth bound, and the enclosing required-native-scenarios assertion. Cleanup completes. The standalone native harness has 14 PASS / 1 FAIL and verifies that a foreign ambient post and foreign numeric-zero conflict are preserved during teardown.
+
+The general core, native and DBX suites passed during the failure. The targeted probe caught excess work even though the query returned the correct IDs.
+
+### Root cause and correction
+
+`buildCandidateDomain` ranked a broad exact term ahead of unordered scalar/relationship expansions and only compared sources in the same priority class. Thus the run-scope term won without the semijoin receiving a selectivity probe. A small first expansion page alone is also insufficient evidence: another anchor or upstream page may still contain roots.
+
+The existing generic `CandidateSource` contract now has an optional `probeForSelectivity` hint, supplied by `boundedExpansionSource`. Conjunction selection admits these bounded expansions as challengers to ordinary sources, drains only a bounded prefix until completion/overflow/the probe share, and prefers a proven smaller complete domain. A singleton or cheap text driver still avoids a broad expansion. Probe reads/candidates charge the same request budget; both read work and page iterations are bounded. No query budget was increased.
+
+The selected prefix is replayed only within that request, respecting the next requested batch size and abandoning the prefix for a logical seek. No probe receipt, candidate array, anchor or buffer enters a public cursor. Existing v3 emitted-root positions, canonical verification, driver isolation and ordinary broad-source fallback remain in force. The correction changes three storage-neutral query modules; no driver, persisted format, index infrastructure or authorization framework changes are required.
+
+Regressions cover multi-page expansion completion including empty intermediate pages, bounded prefix replay and underlying-source continuation, selective singleton/text drivers, broad-source fallback, invalid/non-advancing sources and hard budget failures. Native memory/DynamoDB/S3/canonical adapter conformance adds a 1,000-unrelated-root conjunction with foreign scope isolation, compound ordering, overlap/deduplication and fresh-instance/deleted-boundary pagination. The original #433 fixture, 100-row bound, +5 read-growth bound and all query limits are unchanged.
+
+### Verified result
+
+After the correction, the native rehearsal with a foreign ambient post observed **45 rows and 16 reads**, down from **565 rows and 53 reads**. Growing from three to 520 unrelated roots leaves reads at **16 → 16**. The latest full offline rehearsal passes **65 scenarios**, including the original 64 and the later negative-target absence check. See the [recorded offline results](../../site/testing/LOCAL_REPORT.md).
+
+## GitHub App delivery correction
 
 Scoped GitHub App delivery initially failed because the host token request omitted the App's existing workflows-write grant. The owner-authorized host-only profile correction, repository-scoped refresh and 14 auth regressions resolved delivery without changing the allowlist or using human credentials. No private credential/config material is in the repository. Existing PR #437 was preserved; no formal review, merge or deployment was performed by the agent.
 
 ## PR #437 changes-requested review 6265826363 — 2026-12-09
 
-The previous local-completion statement is superseded by this review. Preserve all 64 scenarios, 542 seed rows, 66 edges, production budgets and architectural boundaries. Deployment remains an owner-controlled operational action.
+The review called for preserving all 64 original scenarios, 542 seed rows, 66 edges, production budgets and architectural boundaries.
 
 - [x] R1. Complete deterministic mutation inventory, pre-mutation exact reservations, owned/absent/conflict handling, trusted denied-type cleanup, alternate mapping/fault recovery, guarded canonical deletion and focused derived verification. Add accepted-negative, committed-error, interrupted/retried cleanup and foreign-zero regressions.
 - [x] R2. Time/work-aware phase batches, realistic isolated teardown reserve, ambiguous-work accounting, incremental observations/recovery positions, per-phase timing/capacity and documented AWS estimates. Add injected-clock/slow/failed-transport tests.
-- [x] R3. Rehearse normal and failure paths, run relevant core/native/DBX/types/package/consumer/demo/IaC checks, refresh reports/docs and update this existing draft PR. Real cloud calibration remains pending owner-approved deployment.
+- [x] R3. Rehearse normal and failure paths, run relevant core/native/DBX/types/package/consumer/demo/IaC checks, refresh reports/docs and update PR #437.
 
 
 ### Review implementation evidence
@@ -48,7 +102,7 @@ Targeted native SDK-double tests exercise interrupted seed at a time-aware bound
 
 R2 keeps 60,000 private commands total and production budgets unchanged, with 30,000 / 350 invocations reserved for cleanup. Suite duration is 45 minutes including 20-minute cleanup; workflow ceiling is 55 minutes. Batches are at most 20 seed rows / eight edges / 12 cleanup rows, return exact progress at soft 18 seconds / 1,600 commands, and retain existing 2,000/12,000 invocation command ceilings and 30-second Lambda timeout. No dependency, service, resource, cloud memory or production timeout was added or enlarged; no required fixture cardinality or meaningful assertion was reduced. Private capacity requests/aggregation, failures/retries/unknown allowance, per-phase duration/invocations, consumer requests, progress and cost arithmetic are reported without inventing billed duration. README links official 2026-12-09 pricing and explains the provisional $0.02–$0.10 envelope, public-runner policy, retention and cross-store concurrency/recovery limitations.
 
-R3 verification completed locally: core 1,077 + native 58, DBX six; source and runner TypeScript; package/declarations/exports/consumer; generated TypeInfo/API/app/IaC all pass. Resource comparison again preserves 27 old resources + exactly seven approved canonical tables. The full local suite passes after the additional denied-evidence assertion; the scoped push and existing PR update are recorded below. Required real AWS deployment/calibration remains in the post-deployment handoff; implementation verification is complete.
+R3 verification completed locally: core 1,077 + native 58, DBX six; source and runner TypeScript; package/declarations/exports/consumer; generated TypeInfo/API/app/IaC all pass. Resource comparison again preserves 27 old resources + exactly seven approved canonical tables. The full local suite passes after the additional denied-evidence assertion. The corrections were pushed to PR #437.
 
 
 ### Final review verification — 2026-12-09
