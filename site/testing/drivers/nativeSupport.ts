@@ -1,3 +1,4 @@
+import { cleanupFixture } from "./fixtureCleanup";
 /** IAM-only direct Lambda support. HTTP request bodies cannot select this entrypoint. */
 import { TypeInfoORMService } from "../../../src/api/ORM/TypeInfoORMService";
 import { DEMO_ORM_CONFIG } from "../../api/routeMap";
@@ -26,9 +27,11 @@ import {
 } from "./fixtureStorage";
 
 import type { SupportRequest } from "../privateEvent";
+/** Execute one fixed action at an exact inventory position; clock injection is local-test-only. */
 export async function handlePrivateSupport(
   event: SupportRequest,
   revision: string,
+  now: () => number = Date.now,
 ) {
   const request = event.voltraLiveE2E;
   if (request.revision !== revision || !/^[a-f0-9]{40}$/.test(revision))
@@ -50,7 +53,16 @@ export async function handlePrivateSupport(
     },
   };
   const orm = new TypeInfoORMService(config);
-  if (!["seed", "edges", "cleanup", "diagnostics"].includes(request.action))
+  if (
+    ![
+      "seed",
+      "edges",
+      "cleanup",
+      "diagnostics",
+      "absence",
+      "negativeEvidence",
+    ].includes(request.action)
+  )
     throw new Error("INVALID_TEST_ACTION");
   const start = request.start ?? 0;
   if (!Number.isInteger(start) || start < 0 || start >= LIVE_LIMITS.fixtures)
@@ -59,23 +71,71 @@ export async function handlePrivateSupport(
     ddbClient,
     request.action === "diagnostics" ? 12000 : 2000,
     async (work) => {
+      const batchStarted = now();
+      const canContinue = (n: number) =>
+        n === 0 ||
+        (now() - batchStarted < LIVE_LIMITS.batchMs && work.requests < 1600);
+      if (request.action === "negativeEvidence") {
+        for (
+          let position = m.rows.length;
+          position < m.mutations.length;
+          position++
+        ) {
+          const row = m.mutations[position];
+          if (!(await storage.reserved(row, m.run, revision, position)))
+            throw new Error("UNRESERVED_MUTATION_TARGET");
+          if (await storage.read(row))
+            throw new Error("NEGATIVE_MUTATION_PERSISTED");
+        }
+        const key = {
+          from: encodeRelationEntityId("CommunityMember", m.id("a")),
+          to: encodeRelationEntityId("CommunityMember", m.id("a!")),
+          relation: canonicalRelationName("CommunityMember", "sealedFriends"),
+        };
+        const state = await relationalBackend.readRecord!(
+          relationAuthorityKey(key, false),
+        );
+        if (state?.active || state?.pending)
+          throw new Error("DENIED_RELATIONSHIP_MUTATION_PERSISTED");
+        return { absent: true };
+      }
+      if (request.action === "absence") {
+        const row = m.mutations[start];
+        if (!row || !(await storage.reserved(row, m.run, revision, start)))
+          throw new Error("UNRESERVED_MUTATION_TARGET");
+        if (await storage.read(row))
+          throw new Error("MUTATION_TARGET_NOT_ABSENT");
+        return { absent: true };
+      }
       if (request.action === "seed") {
-        const batch = m.rows.slice(start, start + 4);
+        if (start === 0)
+          for (let n = m.rows.length; n < m.mutations.length; n++)
+            await storage.reserve(m.mutations[n], m.run, revision, n);
+        const batch = m.rows.slice(
+          start,
+          Math.min(
+            start + LIVE_LIMITS.seedBatch,
+            start < 20 ? 20 : m.rows.length,
+          ),
+        );
+        let count = 0;
         for (const row of batch) {
+          if (!canContinue(count)) break;
+          await storage.reserve(row, m.run, revision, start + count);
           await storage.seed(row);
           await orm.indexItemIndexes(row.type, row.item);
+          count++;
         }
         return {
-          count: batch.length,
-          next:
-            start + batch.length < m.rows.length
-              ? start + batch.length
-              : undefined,
+          count,
+          next: start + count < m.rows.length ? start + count : undefined,
         };
       }
       if (request.action === "edges") {
-        const batch = m.edges.slice(start, start + 4);
+        const batch = m.edges.slice(start, start + LIVE_LIMITS.edgeBatch);
+        let count = 0;
         for (const edge of batch) {
+          if (!canContinue(count)) break;
           const target =
             config.typeInfoMap[edge.fromTypeName].fields![
               edge.fromTypeFieldName
@@ -89,50 +149,44 @@ export async function handlePrivateSupport(
             await storage.assertOwned(row);
           }
           await orm.createRelationship(edge);
+          count++;
         }
         return {
-          count: batch.length,
-          next:
-            start + batch.length < m.edges.length
-              ? start + batch.length
-              : undefined,
+          count,
+          next: start + count < m.edges.length ? start + count : undefined,
         };
       }
       if (request.action === "cleanup") {
-        const batch = [...m.rows].reverse().slice(start, start + 4);
+        const batch = [...m.mutations]
+          .reverse()
+          .slice(start, start + LIVE_LIMITS.cleanupBatch);
         const residuals: string[] = [];
+        let count = 0;
         for (const row of batch) {
+          if (!canContinue(count)) break;
           try {
-            const current = await storage.read(row);
-            if (
-              current &&
-              current[ownershipEvidence(row).field] !==
-                ownershipEvidence(row).value
-            ) {
-              residuals.push(`foreign:${row.type}:${row.item.id}`);
-              continue;
-            }
-            if (
-              !current &&
-              (typeof row.item.id === "number" ||
-                !row.item.id.startsWith(`${m.run}/`))
-            )
-              continue;
-            // Missing namespaced rows still need exact native incident/index cleanup on retry.
-            await orm.delete(row.type, row.item.id);
-            if (await storage.read(row))
-              residuals.push(`${row.type}:${row.item.id}`);
+            await cleanupFixture(
+              config,
+              storage,
+              m,
+              revision,
+              row,
+              m.mutations.length - 1 - start - count,
+            );
           } catch (error) {
             residuals.push(
-              `cleanup-failed:${row.type}:${row.item.id}:${error instanceof Error ? error.name : "unknown"}`,
+              `position=${start + count}:${error instanceof Error ? error.message : "unknown"}`,
             );
           }
+          count++;
         }
         if (start === 0) {
           try {
             await (await new ScopedHealthStore(m.run).load()).cleanup();
-          } catch {
-            residuals.push(`health-cleanup-failed:${m.run}`);
+          } catch (error) {
+            residuals.push(
+              `health-cleanup-failed:${m.run}:${error instanceof Error ? error.message : "unknown"}`,
+            );
           }
           try {
             await cleanupFile(m.run);
@@ -143,12 +197,9 @@ export async function handlePrivateSupport(
           }
         }
         return {
-          count: batch.length,
+          count,
           residuals,
-          next:
-            start + batch.length < m.rows.length
-              ? start + batch.length
-              : undefined,
+          next: start + count < m.mutations.length ? start + count : undefined,
         };
       }
       const report = new ConfirmationReport(),

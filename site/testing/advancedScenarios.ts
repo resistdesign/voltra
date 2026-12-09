@@ -6,6 +6,17 @@ import {
 import { fixtureManifest } from "./fixtures";
 import { equal, ConfirmationReport } from "./report";
 
+/** Fixed alternate schema used by the scenario and reconstructible recovery. */
+export function mappedFixtureORM(config: TypeInfoORMServiceConfig) {
+  const fields = structuredClone(config.indexing!.fieldsByType!);
+  fields.CommunityPost.catalogCode.field = "catalog_code";
+  fields.CommunityCatalog.code.field = "sku";
+  return new TypeInfoORMService({
+    ...config,
+    indexing: { ...config.indexing!, fieldsByType: fields },
+  });
+}
+
 /** Targeted physical mapping exercise using actual canonical rows, restored through ordinary maintenance. */
 export async function mappedScalarScenario(
   config: TypeInfoORMServiceConfig,
@@ -13,13 +24,7 @@ export async function mappedScalarScenario(
 ) {
   const m = fixtureManifest(run),
     normal = new TypeInfoORMService(config);
-  const fields = structuredClone(config.indexing!.fieldsByType!);
-  fields.CommunityPost.catalogCode.field = "catalog_code";
-  fields.CommunityCatalog.code.field = "sku";
-  const mapped = new TypeInfoORMService({
-    ...config,
-    indexing: { ...config.indexing!, fieldsByType: fields },
-  });
+  const mapped = mappedFixtureORM(config);
   const rows = m.rows.filter(
     (r) =>
       r.type === "CommunityCatalog" ||

@@ -677,7 +677,10 @@ export async function runConsumerScenarios(
       for (const [method, args, code] of [
         [
           "create",
-          ["CommunityRestricted", { id: id("deny"), value: "synthetic" }],
+          [
+            "CommunityRestricted",
+            { id: id("deny"), value: `${run}/restricted` },
+          ],
           "DENIED_TYPE_OPERATION_CREATE",
         ],
         [
@@ -687,7 +690,10 @@ export async function runConsumerScenarios(
         ],
         [
           "update",
-          ["CommunityRestricted", { id: id("deny"), value: "synthetic" }],
+          [
+            "CommunityRestricted",
+            { id: id("deny"), value: `${run}/restricted` },
+          ],
           "DENIED_TYPE_OPERATION_UPDATE",
         ],
         [
@@ -712,6 +718,11 @@ export async function runConsumerScenarios(
             immutableLabel: "changed",
           }),
         "DENIED_TYPE_OPERATION_UPDATE",
+      );
+      equal(
+        (await api.read("CommunityMember", id("a"), ["immutableLabel"]))
+          .immutableLabel,
+        "original",
       );
       await rejects(
         () =>

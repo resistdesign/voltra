@@ -62,6 +62,27 @@ try {
   const receipts = offline.rows.get("Local-CommunityReceipt")!;
   const zero = receipts.get(JSON.stringify(0));
   receipts.set(JSON.stringify(0), { ...zero, run: "foreign-fixture" });
+  const members = offline.rows.get("Local-CommunityMember")!,
+    stringZero = members.get(JSON.stringify("0"));
+  members.set(JSON.stringify("0"), {
+    ...stringZero,
+    run: "foreign-string-fixture",
+  });
+  const { encodeRelationEntityId } =
+    await import("../../src/api/Indexing/rel/entityIdentity");
+  const entity = encodeRelationEntityId("CommunityMember", "0");
+  const foreignEvidence = () =>
+    offline.indexes
+      .snapshot("LocalUnifiedIndex")
+      .filter(
+        (r) =>
+          (r.docId === "0" &&
+            String(r.field).startsWith("f1#CommunityMember#")) ||
+          r.from === entity ||
+          r.to === entity,
+      );
+  const beforeForeign = foreignEvidence();
+  equal(beforeForeign.length > 0, true);
   let start: number | undefined = 0;
   const residuals: string[] = [];
   while (start !== undefined) {
@@ -69,13 +90,26 @@ try {
     residuals.push(...result.residuals);
     start = result.next;
   }
-  equal(residuals, ["foreign:CommunityReceipt:0"]);
+  equal(residuals.length, 2);
+  if (!residuals.some((r) => r.includes("foreign:CommunityReceipt:0")))
+    throw new Error("MISSING_FOREIGN_CONFLICT");
   equal(receipts.get(JSON.stringify(0)).run, "foreign-fixture");
+  equal(members.get(JSON.stringify("0")).run, "foreign-string-fixture");
+  equal(foreignEvidence(), beforeForeign);
+  const ambientCheck = await new TypeInfoORMService(
+    DEMO_ORM_CONFIG,
+  ).verifyStoredItemIndexesForMaintenance("CommunityPost", ambient.id);
+  equal(ambientCheck.issues, []);
   receipts.set(JSON.stringify(0), zero);
-  const zeroPosition = [...m.rows]
+  members.set(JSON.stringify("0"), stringZero);
+  const stringPosition = [...m.mutations]
+    .reverse()
+    .findIndex((r) => r.type === "CommunityMember" && r.item.id === "0");
+  await invoke("cleanup", stringPosition);
+  const zeroPosition = [...m.mutations]
     .reverse()
     .findIndex((row) => row.type === "CommunityReceipt" && row.item.id === 0);
-  await invoke("cleanup", Math.floor(zeroPosition / 4) * 4);
+  await invoke("cleanup", zeroPosition);
   equal([...offline.rows].flatMap(([, rows]) => [...rows]).length, 1);
   equal(
     offline.rows.get("Local-CommunityPost")!.get(JSON.stringify(ambient.id)),

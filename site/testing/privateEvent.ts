@@ -2,7 +2,13 @@ export type SupportRequest = {
   voltraLiveE2E: {
     revision: string;
     run: string;
-    action: "seed" | "edges" | "cleanup" | "diagnostics";
+    action:
+      | "seed"
+      | "edges"
+      | "cleanup"
+      | "diagnostics"
+      | "absence"
+      | "negativeEvidence";
     start?: number;
   };
 };

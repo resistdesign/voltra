@@ -106,10 +106,11 @@
     "seed:demo-db": "tsx ./scripts/seed-demo-db.ts",
     "rebuild:demo-occupancy": "tsx ./site/api/rebuildStructuredOccupancy.ts",
     "test:live": "tsx scripts/live-e2e/run.ts",
-    "test:live:local": "tsx scripts/live-e2e/local.ts && yarn test:live:native:local && yarn test:live:runner:local",
+    "test:live:local": "tsx scripts/live-e2e/local.ts && yarn test:live:native:local && yarn test:live:runner:local && yarn test:live:safety:local",
     "test:live:types": "tsc --noEmit -p tsconfig.live-e2e.json",
     "test:live:native:local": "tsx scripts/live-e2e/native-local.ts",
-    "test:live:runner:local": "tsx scripts/live-e2e/runner-local.ts && tsx scripts/live-e2e/runner-local.ts --transport-failure"
+    "test:live:runner:local": "tsx scripts/live-e2e/runner-local.ts && tsx scripts/live-e2e/runner-local.ts --transport-failure",
+    "test:live:safety:local": "tsx scripts/live-e2e/safety-local.ts && tsx scripts/live-e2e/runner-local.ts --accepted-negative && tsx scripts/live-e2e/runner-local.ts --committed-error && tsx scripts/live-e2e/runner-local.ts --diagnostic-failure && tsx scripts/live-e2e/runner-local.ts --cleanup-interruption && tsx scripts/live-e2e/runner-local.ts --slow && tsx scripts/live-e2e/runner-local.ts --test-deadline && tsx scripts/live-e2e/runner-local.ts --cleanup-deadline && tsx scripts/live-e2e/runner-local.ts --wrong-id"
   },
   "dependencies": {
     "@aws-sdk/client-dynamodb": "^3.490.0",

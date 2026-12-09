@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from "node:util";
 /** Offline SDK seam for rehearsing private support; never bundled by the API entrypoint. */
 import {
   ConditionalCheckFailedException,
@@ -21,8 +22,12 @@ export function installLocalSdkDouble(client: DynamoDBClient) {
       $metadata: {},
     });
   };
-  const execute = async (command: string, aws: any): Promise<any> => {
-    calls++;
+  const execute = async (
+    command: string,
+    aws: any,
+    topLevel = true,
+  ): Promise<any> => {
+    if (topLevel) calls++;
     if (calls > 60000) throw new Error("LOCAL_SDK_DOUBLE_BUDGET");
     const decode = (v: any) => (v ? unmarshall(v) : undefined);
     const input = {
@@ -51,11 +56,15 @@ export function installLocalSdkDouble(client: DynamoDBClient) {
       for (const [name, request] of Object.entries(aws.RequestItems) as any) {
         responses[name] = [];
         for (const key of request.Keys) {
-          const row = await execute("GetItemCommand", {
-            TableName: name,
-            Key: key,
-            ConsistentRead: true,
-          });
+          const row = await execute(
+            "GetItemCommand",
+            {
+              TableName: name,
+              Key: key,
+              ConsistentRead: true,
+            },
+            false,
+          );
           if (row.Item) responses[name].push(row.Item);
         }
       }
@@ -81,11 +90,17 @@ export function installLocalSdkDouble(client: DynamoDBClient) {
       }
       if (command === "DeleteItemCommand") {
         const current = (await indexes.getItem(input)).Item;
-        if (
-          input.ConditionExpression &&
-          current?.version !== input.ExpressionAttributeValues[":version"]
-        )
-          conditionFailed();
+        if (input.ConditionExpression)
+          for (const clause of input.ConditionExpression.split(" AND ")) {
+            const [name, value] = clause.split(" = ");
+            if (
+              !isDeepStrictEqual(
+                current?.[input.ExpressionAttributeNames[name]],
+                input.ExpressionAttributeValues[value],
+              )
+            )
+              conditionFailed();
+          }
         await indexes.batchWriteItem({
           RequestItems: {
             [input.TableName]: [{ DeleteRequest: { Key: input.Key } }],
@@ -124,16 +139,41 @@ export function installLocalSdkDouble(client: DynamoDBClient) {
       };
     }
     if (command === "PutItemCommand") {
-      if (input.ConditionExpression && current) conditionFailed();
+      if (input.ConditionExpression) {
+        if (input.ConditionExpression.startsWith("attribute_not_exists")) {
+          if (current) conditionFailed();
+        } else
+          for (const clause of input.ConditionExpression.split(" AND ")) {
+            const [name, value] = clause.split(" = ");
+            if (
+              !isDeepStrictEqual(
+                current?.[input.ExpressionAttributeNames[name]],
+                input.ExpressionAttributeValues[value],
+              )
+            )
+              conditionFailed();
+          }
+      }
       rows.set(id, structuredClone(input.Item));
       return {};
     }
     if (command === "DeleteItemCommand") {
-      if (
-        input.ConditionExpression &&
-        current?.run !== input.ExpressionAttributeValues[":run"]
-      )
-        conditionFailed();
+      if (input.ConditionExpression) {
+        const condition = input.ConditionExpression;
+        if (condition.startsWith("attribute_not_exists")) {
+          if (current) conditionFailed();
+        } else
+          for (const clause of condition.split(" AND ")) {
+            const [name, value] = clause.split(" = ");
+            if (
+              !isDeepStrictEqual(
+                current?.[input.ExpressionAttributeNames[name]],
+                input.ExpressionAttributeValues[value],
+              )
+            )
+              conditionFailed();
+          }
+      }
       rows.delete(id);
       return {};
     }

@@ -1,3 +1,4 @@
+import { estimateCost } from "../../site/testing/cost";
 import fs from "node:fs/promises";
 import path from "node:path";
 import os from "node:os";
@@ -15,7 +16,10 @@ import type { TypeInfoORMAPIRoutePaths } from "../../src/common/TypeInfoORM";
 import { fixtureManifest, LIVE_LIMITS } from "../../site/testing/fixtures";
 import { ConfirmationReport, equal } from "../../site/testing/report";
 import { runConsumerScenarios } from "../../site/testing/scenarios";
-import type { NativeWork } from "../../site/testing/drivers/fixtureStorage";
+import {
+  emptyNativeWork,
+  type NativeWork,
+} from "../../site/testing/drivers/fixtureStorage";
 
 const exec = promisify(execFile),
   report = new ConfirmationReport();
@@ -23,8 +27,13 @@ export async function main(
   dependencies: {
     supportInvoker?: (event: SupportRequest) => Promise<any>;
     evidenceLabel?: string;
+    now?: () => number;
   } = {},
 ) {
+  report.results = [];
+  report.startedAt = Date.now();
+  const now = dependencies.now ?? Date.now;
+  const startedAt = now();
   const expectedRevision = process.env.VOLTRA_REVISION ?? "";
   const functionName = process.env.VOLTRA_API_FUNCTION ?? "";
   const run =
@@ -64,6 +73,9 @@ export async function main(
         functionName,
         api: origin.origin,
         fixtureCount: m.rows.length,
+        mutationCount: m.mutations.length,
+        inventoryVersion: 2,
+        recoveryRequiresExactRevision: true,
         edgeCount: m.edges.length,
         startedAt: new Date().toISOString(),
       },
@@ -76,18 +88,48 @@ export async function main(
     cleanup = "not started",
     ready = false,
     seeded = false;
-  const native: NativeWork = {
-    requests: 0,
-    attempts: 0,
-    reads: 0,
-    writes: 0,
-    scans: 0,
-    rows: 0,
-    elapsedMs: 0,
-  };
+  const native = emptyNativeWork();
   const workByAction: Record<string, NativeWork> = {};
-  const runtimeDeadline = report.startedAt + LIVE_LIMITS.runtimeMs;
-  let cleanupDeadline = Infinity;
+  const runtimeDeadline = startedAt + LIVE_LIMITS.runtimeMs;
+  let cleanupDeadline = Infinity,
+    cleanupWorkStart = 0,
+    cleanupRequestStart = 0;
+  let unknownRequestAllowance = 0;
+  const accountedNative = () => native.requests + unknownRequestAllowance;
+  const phase: Record<
+    string,
+    { invocations: number; elapsedMs: number; unknownInvocations: number }
+  > = {};
+  const recoveryPositions: string[] = [];
+  const positions: Record<
+    string,
+    { start: number; next?: number; complete?: boolean }
+  > = {};
+  let unidentifiedMutation = false,
+    mutationStopped = false;
+  const capacityMissingByCommand: Record<string, number> = {};
+  let consumerStarted = 0,
+    consumerElapsedMs = 0,
+    consumerHttpStart = 0,
+    consumerHttpRequests = 0;
+  const checkpoint = async () =>
+    fs.writeFile(
+      path.join(output, "progress.json"),
+      JSON.stringify(
+        {
+          run,
+          expectedRevision,
+          recoveryPositions,
+          positions,
+          cleanup,
+          privateInvocations,
+          native,
+          recovery: `VOLTRA_REVISION=${expectedRevision} VOLTRA_API_FUNCTION=${functionName} VOLTRA_TEST_RUN=${run} yarn test:live --cleanup`,
+        },
+        null,
+        2,
+      ),
+    );
   const requestTimeout = () =>
     Math.max(
       1,
@@ -95,15 +137,23 @@ export async function main(
         LIVE_LIMITS.requestMs,
         (cleanupDeadline === Infinity
           ? runtimeDeadline - LIVE_LIMITS.cleanupMs
-          : cleanupDeadline) - Date.now(),
+          : cleanupDeadline) - now(),
       ),
     );
   let smallNativeWork: NativeWork | undefined;
   function withinBudget() {
+    if (cleanupDeadline === Infinity && mutationStopped)
+      throw new Error("MUTATIONS_STOPPED_AFTER_AMBIGUOUS_FAILURE");
     if (cleanupDeadline !== Infinity) {
-      if (Date.now() > cleanupDeadline) throw new Error("CLEANUP_TIME_BUDGET");
+      if (now() > cleanupDeadline) throw new Error("CLEANUP_TIME_BUDGET");
+      if (
+        accountedNative() - cleanupWorkStart >=
+          LIVE_LIMITS.cleanupNativeRequests ||
+        privateInvocations - cleanupRequestStart >= LIVE_LIMITS.cleanupRequests
+      )
+        throw new Error("CLEANUP_WORK_BUDGET");
     } else if (
-      Date.now() - report.startedAt >
+      now() - startedAt >
       LIVE_LIMITS.runtimeMs - LIVE_LIMITS.cleanupMs
     )
       throw new Error("SUITE_TIME_BUDGET");
@@ -114,7 +164,7 @@ export async function main(
     if (
       httpRequests + privateInvocations >=
         LIVE_LIMITS.requests - reserveRequests ||
-      native.requests >= LIVE_LIMITS.nativeRequests - reserveNative
+      accountedNative() >= LIVE_LIMITS.nativeRequests - reserveNative
     )
       throw new Error("RUN_REQUEST_BUDGET");
   }
@@ -133,9 +183,59 @@ export async function main(
       httpRequests++;
       const cleaned = [...args];
       while (cleaned.at(-1) === undefined && cleaned.length) cleaned.pop();
-      return sendServiceRequest(config, route, cleaned, {
-        signal: AbortSignal.timeout(requestTimeout()),
-      });
+      if (route === "create") {
+        const position = m.mutations.findIndex(
+          (r) => r.type === cleaned[0] && r.item.id === cleaned[1]?.id,
+        );
+        if (position < 0) throw new Error("CREATE_OUTSIDE_MUTATION_INVENTORY");
+        await support("absence", position);
+      }
+      let result: any;
+      try {
+        result = await sendServiceRequest(config, route, cleaned, {
+          signal: AbortSignal.timeout(requestTimeout()),
+        });
+      } catch (error) {
+        // Only known pre-IO validation/denial responses permit further test mutations.
+        const codes = new Set([
+          "MISSING_FIELD_VALUE",
+          "INVALID_OPTION",
+          "INVALID_TYPE",
+          "VALUE_BELOW_MINIMUM",
+          "DENIED_TYPE_OPERATION_CREATE",
+          "DENIED_TYPE_OPERATION_UPDATE",
+          "DENIED_TYPE_OPERATION_DELETE",
+        ]);
+        const expectedRejection = (value: any, depth = 0): boolean =>
+          depth <= 6 &&
+          !!value &&
+          (typeof value === "string"
+            ? codes.has(value)
+            : typeof value === "object" &&
+              Object.values(value).some((child) =>
+                expectedRejection(child, depth + 1),
+              ));
+        if (
+          [
+            "create",
+            "update",
+            "delete",
+            "createRelationship",
+            "deleteRelationship",
+          ].includes(route) &&
+          !expectedRejection(error)
+        )
+          mutationStopped = true;
+        throw error;
+      }
+      if (route === "create" && result !== cleaned[1]?.id) {
+        unidentifiedMutation = true;
+        mutationStopped = true;
+        throw new Error(
+          "UNIDENTIFIABLE_CREATE_ID: exact intended target will be cleaned; unknown destination cannot be certified",
+        );
+      }
+      return result;
     };
   }
   const api = new BoundedClient(config);
@@ -193,7 +293,13 @@ export async function main(
       : JSON.parse(text);
   }
   async function support(
-    action: "seed" | "edges" | "diagnostics" | "cleanup",
+    action:
+      | "seed"
+      | "edges"
+      | "diagnostics"
+      | "cleanup"
+      | "absence"
+      | "negativeEvidence",
     start = 0,
   ) {
     withinBudget();
@@ -201,89 +307,163 @@ export async function main(
       cleanupDeadline === Infinity
         ? runtimeDeadline - LIVE_LIMITS.cleanupMs
         : cleanupDeadline;
-    if (actionDeadline - Date.now() < 40000)
+    if (actionDeadline - now() < 40000)
       throw new Error("PRIVATE_ACTION_TIME_RESERVE");
     const actionCeiling = action === "diagnostics" ? 12000 : 2000;
     const reserve =
       cleanupDeadline === Infinity ? LIVE_LIMITS.cleanupNativeRequests : 0;
     if (
-      native.requests + actionCeiling >
+      accountedNative() + actionCeiling >
       LIVE_LIMITS.nativeRequests - reserve
     ) {
       throw new Error("NATIVE_ACTION_RESERVE_BUDGET");
     }
+    if (
+      cleanupDeadline !== Infinity &&
+      accountedNative() - cleanupWorkStart + actionCeiling >
+        LIVE_LIMITS.cleanupNativeRequests
+    )
+      throw new Error("CLEANUP_NATIVE_ACTION_RESERVE");
     privateInvocations++;
-    const payloadPath = path.join(dir, "payload.json"),
-      responsePath = path.join(dir, "response.json");
-    await fs.writeFile(
-      payloadPath,
-      JSON.stringify({
-        voltraLiveE2E: { revision: expectedRevision, run, action, start },
-      }),
-    );
-    // Use the existing AWS CLI/IAM path; credentials never enter files, arguments or reports.
-    let result: any;
-    if (dependencies.supportInvoker) {
-      result = await dependencies.supportInvoker({
-        voltraLiveE2E: { revision: expectedRevision, run, action, start },
-      });
-    } else {
-      const { stdout } = await exec(
-        "aws",
-        [
-          "lambda",
-          "invoke",
-          "--function-name",
-          functionName,
-          "--cli-binary-format",
-          "raw-in-base64-out",
-          "--payload",
-          `fileb://${payloadPath}`,
-          "--cli-connect-timeout",
-          "5",
-          "--cli-read-timeout",
-          "35",
-          responsePath,
-        ],
-        {
-          timeout: 40000,
-          maxBuffer: 1024 * 1024,
-          env: { ...process.env, AWS_MAX_ATTEMPTS: "1", AWS_PAGER: "" },
-        },
+    const actionStarted = now();
+    phase[action] ??= { invocations: 0, elapsedMs: 0, unknownInvocations: 0 };
+    phase[action].invocations++;
+    positions[action] = { start };
+    let receivedWork = false;
+    try {
+      const payloadPath = path.join(dir, "payload.json"),
+        responsePath = path.join(dir, "response.json");
+      await fs.writeFile(
+        payloadPath,
+        JSON.stringify({
+          voltraLiveE2E: { revision: expectedRevision, run, action, start },
+        }),
       );
-      const metadata = JSON.parse(stdout),
-        response = JSON.parse(await fs.readFile(responsePath, "utf8"));
-      if (metadata.FunctionError || response.statusCode !== 200)
-        throw new Error(
-          `Private ${action} failed: ${response.errorType ?? "unexpected response"}; inspect Lambda evidence without logging credentials`,
+      // Use the existing AWS CLI/IAM path; credentials never enter files, arguments or reports.
+      let result: any;
+      if (dependencies.supportInvoker) {
+        result = await dependencies.supportInvoker({
+          voltraLiveE2E: { revision: expectedRevision, run, action, start },
+        });
+      } else {
+        const { stdout } = await exec(
+          "aws",
+          [
+            "lambda",
+            "invoke",
+            "--function-name",
+            functionName,
+            "--cli-binary-format",
+            "raw-in-base64-out",
+            "--payload",
+            `fileb://${payloadPath}`,
+            "--cli-connect-timeout",
+            "5",
+            "--cli-read-timeout",
+            "35",
+            responsePath,
+          ],
+          {
+            timeout: 40000,
+            maxBuffer: 1024 * 1024,
+            env: { ...process.env, AWS_MAX_ATTEMPTS: "1", AWS_PAGER: "" },
+          },
         );
-      result = JSON.parse(response.body);
+        const metadata = JSON.parse(stdout),
+          response = JSON.parse(await fs.readFile(responsePath, "utf8"));
+        if (metadata.FunctionError || response.statusCode !== 200)
+          throw new Error(
+            `Private ${action} failed: ${response.errorType ?? "unexpected response"}; inspect Lambda evidence without logging credentials`,
+          );
+        result = JSON.parse(response.body);
+      }
+      if (
+        !result?.value ||
+        !result.work ||
+        Object.keys(native).some(
+          (key) => !Number.isFinite(result.work[key]) || result.work[key] < 0,
+        ) ||
+        result.work.requests > actionCeiling
+      )
+        throw new Error("INVALID_NATIVE_MEASUREMENT");
+      receivedWork = true;
+      for (const [command, count] of Object.entries(
+        result.capacityMissingByCommand ?? {},
+      ))
+        capacityMissingByCommand[command] =
+          (capacityMissingByCommand[command] ?? 0) + Number(count);
+      workByAction[action] ??= emptyNativeWork();
+      for (const key of Object.keys(native) as (keyof NativeWork)[]) {
+        native[key] += result.work[key];
+        workByAction[action][key] += result.work[key];
+      }
+      if (result.value?.supportError)
+        throw new Error(`Private ${action}: ${result.value.supportError}`);
+      positions[action] = {
+        start,
+        next: result.value.next,
+        complete: result.value.next === undefined,
+      };
+      return { ...result.value, work: result.work };
+    } catch (error) {
+      // A missing response may have committed every permitted operation. Charge its full ceiling.
+      // Returned support errors already include measured work; lost responses reserve unknown work separately.
+      if (!receivedWork) {
+        unknownRequestAllowance += actionCeiling;
+        phase[action].unknownInvocations++;
+        recoveryPositions.push(
+          `${action}:${start}:ambiguous (up to ${actionCeiling} unobserved commands)`,
+        );
+      }
+      if (
+        cleanupDeadline === Infinity &&
+        action !== "absence" &&
+        action !== "negativeEvidence"
+      )
+        mutationStopped = true;
+      throw error;
+    } finally {
+      phase[action].elapsedMs += now() - actionStarted;
+      await checkpoint();
     }
-    workByAction[action] ??= {
-      requests: 0,
-      attempts: 0,
-      reads: 0,
-      writes: 0,
-      scans: 0,
-      rows: 0,
-      elapsedMs: 0,
-    };
-    for (const key of Object.keys(native) as (keyof NativeWork)[]) {
-      native[key] += result.work[key];
-      workByAction[action][key] += result.work[key];
-    }
-    if (result.value?.supportError)
-      throw new Error(`Private ${action}: ${result.value.supportError}`);
-    return { ...result.value, work: result.work };
   }
   async function batches(action: "seed" | "edges" | "cleanup") {
     let start: number | undefined = 0,
       count = 0;
     const residuals: string[] = [];
     while (start !== undefined) {
-      const result = await support(action, start);
+      let result: any;
+      try {
+        result = await support(action, start);
+      } catch (error) {
+        if (action !== "cleanup") throw error;
+        const end = Math.min(
+          start + LIVE_LIMITS.cleanupBatch,
+          m.mutations.length,
+        );
+        residuals.push(
+          `unvisited-or-ambiguous cleanup positions ${start}..${end - 1}: ${error instanceof Error ? error.message : "unknown"}`,
+        );
+        // Never replay an ambiguous mutation. Continue independent exact batches if reserve permits.
+        if (
+          now() + 40000 >= cleanupDeadline ||
+          accountedNative() - cleanupWorkStart + 2000 >
+            LIVE_LIMITS.cleanupNativeRequests
+        ) {
+          if (end < m.mutations.length)
+            residuals.push(
+              `unvisited cleanup positions ${end}..${m.mutations.length - 1}`,
+            );
+          break;
+        }
+        start = end < m.mutations.length ? end : undefined;
+        continue;
+      }
       count += result.count;
       residuals.push(...(result.residuals ?? []));
+      recoveryPositions.push(
+        ...(result.residuals ?? []).map((r: string) => `cleanup:${r}`),
+      );
       if (action === "seed" && result.next === 20) {
         const baseline = await support("diagnostics", 0);
         smallNativeWork = baseline.work;
@@ -298,10 +478,13 @@ export async function main(
         throw new Error("NON_ADVANCING_FIXTURE_BATCH");
       start = result.next;
     }
-    if (residuals.length)
+    if (residuals.length) {
+      recoveryPositions.push(...residuals);
+      await checkpoint();
       throw new Error(
         `Residual resources/foreign conflicts: ${residuals.join(",")}`,
       );
+    }
     return count;
   }
   try {
@@ -373,6 +556,7 @@ export async function main(
             if (!result.results?.length)
               throw new Error("MISSING_REQUIRED_NATIVE_SCENARIO");
             results.push(...result.results);
+            report.results.push(...result.results); // Retain completed observations even if a later invocation is lost.
             total += result.results.length;
             if (start === 0)
               await report.scenario(
@@ -399,13 +583,26 @@ export async function main(
               throw new Error("NON_ADVANCING_DIAGNOSTICS");
             start = result.next;
           }
-          report.results.push(...results);
           if (results.some((r: any) => r.status !== "PASS"))
             throw new Error("REQUIRED_NATIVE_SCENARIO_FAILURE");
           return { scenarios: total };
         },
       );
+      if (mutationStopped)
+        throw new Error("NATIVE_FAILURE_STOPPED_TEST_MUTATIONS");
+      consumerStarted = now();
+      consumerHttpStart = httpRequests;
       await runConsumerScenarios(api, run, report);
+      consumerElapsedMs = now() - consumerStarted;
+      consumerHttpRequests = httpRequests - consumerHttpStart;
+      await report.scenario(
+        "Cleanup safety",
+        "negative mutation targets remain absent",
+        "Invalid and denied targets have no canonical record, even after expected error responses",
+        async () => {
+          equal((await support("negativeEvidence")).absent, true);
+        },
+      );
       await report.scenario(
         "Integration",
         "public hello and HTTP cannot invoke private helper",
@@ -531,9 +728,11 @@ export async function main(
     );
   } finally {
     if (ready && (seeded || recovery)) {
+      cleanupWorkStart = accountedNative();
+      cleanupRequestStart = privateInvocations;
       cleanupDeadline = Math.min(
         runtimeDeadline,
-        Date.now() + LIVE_LIMITS.cleanupMs,
+        now() + LIVE_LIMITS.cleanupMs,
       );
       // Cleanup has its own reserved request/work allowance even after execution budget exhaustion.
       await report.scenario(
@@ -542,6 +741,10 @@ export async function main(
         "All owned canonical rows removed; native incident/index cleanup; tombstones retained",
         async () => {
           const count = await batches("cleanup");
+          if (unidentifiedMutation)
+            throw new Error(
+              "UNIDENTIFIABLE_MUTATION: intended inventory cleaned, unknown write destination requires investigation",
+            );
           cleanup = "complete";
           return {
             recordsChecked: count,
@@ -564,15 +767,33 @@ export async function main(
       run,
       fixtures: m.rows.length,
       edges: m.edges.length,
+      mutationTargets: m.mutations.length,
+      phase,
+      consumerElapsedMs,
+      consumerHttpRequests,
+      capacityMissingByCommand,
+      pessimisticUnknownNativeAllowance: unknownRequestAllowance,
+      clientElapsedMs: now() - startedAt,
+      durationScope: "client elapsed proxies, not Lambda billed duration",
+      recoveryPositions,
+      positions,
       httpRequests,
       privateInvocations,
       nativeWork: native,
       workByAction,
+      ...Object.fromEntries(
+        Object.entries(workByAction).map(([action, work]) => [
+          `${action}NativeWork`,
+          work,
+        ]),
+      ),
+      costEstimate: estimateCost(native, httpRequests, privateInvocations),
       nativeWorkScope:
         "IAM support only; public RPC backend IO is not observable",
       limits: LIVE_LIMITS,
       cleanup,
     };
+    await checkpoint();
     const markdown = report.markdown(metadata);
     console.log(markdown);
     await fs.writeFile(path.join(output, "report.md"), markdown);
@@ -582,7 +803,7 @@ export async function main(
         {
           metadata,
           results: report.results,
-          durationMs: Date.now() - report.startedAt,
+          durationMs: now() - report.startedAt,
         },
         null,
         2,

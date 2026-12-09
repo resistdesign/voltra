@@ -5,14 +5,18 @@ export const LIVE_LIMITS = Object.freeze({
   edges: 96,
   requests: 1400,
   nativeRequests: 60000,
-  cleanupNativeRequests: 20000,
+  cleanupNativeRequests: 30000,
   cleanupRequests: 350,
   pages: 96,
   requestMs: 20000,
-  runtimeMs: 12 * 60 * 1000,
-  cleanupMs: 180000,
+  runtimeMs: 45 * 60 * 1000,
+  cleanupMs: 20 * 60 * 1000,
   readinessAttempts: 12,
   concurrency: 1,
+  seedBatch: 20,
+  edgeBatch: 8,
+  cleanupBatch: 12,
+  batchMs: 18000,
 });
 export type Fixture = { type: string; item: Record<string, any> };
 /** Reconstructible exact manifest, never a prefix deletion or an authorization token. */
@@ -170,11 +174,44 @@ export function fixtureManifest(run: string) {
     edge("CommunityPost", "editor", `000-${String(n).padStart(3, "0")}`, "a!");
   if (rows.length > LIVE_LIMITS.fixtures || edges.length > LIVE_LIMITS.edges)
     throw new Error("FIXTURE_BUDGET");
+  const mutationEdges: BaseItemRelationshipInfo[] = [
+    ...edges,
+    {
+      fromTypeName: "CommunityPost",
+      fromTypeFieldName: "author",
+      fromTypePrimaryFieldValue: id("p0"),
+      toTypePrimaryFieldValue: id("a!"),
+    },
+    {
+      fromTypeName: "CommunityMember",
+      fromTypeFieldName: "sealedFriends",
+      fromTypePrimaryFieldValue: id("a"),
+      toTypePrimaryFieldValue: id("a!"),
+    },
+  ];
   return {
     run,
     id,
     rows,
     edges,
+    mutationEdges,
+    alternateMappings: rows.filter(
+      (r) =>
+        r.type === "CommunityCatalog" ||
+        (r.type === "CommunityPost" &&
+          ["p0", "p2", "p4"].map(id).includes(r.item.id)),
+    ),
+    // Additional possible writes begin absent; reservations never seed them.
+    mutations: [
+      ...rows,
+      { type: "CommunityPost", item: { id: id("invalid"), run } },
+      {
+        type: "CommunityRestricted",
+        item: { id: id("deny"), value: `${run}/restricted` },
+      },
+    ],
+    files: [`${run}/files/confirmation.txt`],
+    healthManifest: `${run}/health-manifest`,
     posts: ["p0", "p1", "p2", "p3", "p4", "p5"].map(id),
   };
 }
@@ -182,6 +219,45 @@ export function fixtureManifest(run: string) {
 /** Ownership evidence is an exact stored value, including schema-valid legacy demo fixtures. */
 export function ownershipEvidence(row: Fixture) {
   const field =
-    row.type === "Car" ? "make" : row.type === "Person" ? "email" : "run";
+    row.type === "Car"
+      ? "make"
+      : row.type === "Person"
+        ? "email"
+        : row.type === "CommunityRestricted"
+          ? "value"
+          : "run";
   return { field, value: row.item[field] };
+}
+
+/** Every deliberately written field variant, including states whose canonical row may be lost. */
+export function mutationSnapshots(
+  row: Fixture,
+  run: string,
+): Record<string, any>[] {
+  const id = (name: string) => `${run}/${name}`;
+  const variants = [row.item];
+  if (row.type === "CommunityPost") {
+    if (row.item.id === id("invalid"))
+      variants.push({
+        ...row.item,
+        title: "invalid",
+        active: true,
+        publishedAt: 1,
+        score: -1,
+      });
+    if (row.item.id === id("p0"))
+      variants.push({
+        ...row.item,
+        title: "Reused post",
+        publishedAt: 1,
+        active: true,
+        tags: [],
+      });
+    if (row.item.id === id("p3"))
+      variants.push({ ...row.item, title: "Phantom witness" });
+    if (row.item.id === id("p5"))
+      for (const score of [1, 2, 3])
+        variants.push({ ...row.item, title: "Updated log", score });
+  }
+  return variants;
 }
