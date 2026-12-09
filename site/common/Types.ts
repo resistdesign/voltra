@@ -86,9 +86,13 @@ export type Person = PersistableItem & {
    * @indexed.exact @indexed.range
    */
   dietaryRestrictions:
-    "Vegan" | "Vegetarian" | "Pescatarian" | "Keto" | "Paleo" | "None";
+    | "Vegan"
+    | "Vegetarian"
+    | "Pescatarian"
+    | "Keto"
+    | "Paleo"
+    | "None";
 };
-
 
 type MCPDemoPagingInput = {
   /**
@@ -102,7 +106,12 @@ type MCPDemoPagingInput = {
 
 export type MCPDemoPerson = Pick<
   Person,
-  "id" | "firstName" | "lastName" | "age" | "dietaryRestrictions" | "likesCheese"
+  | "id"
+  | "firstName"
+  | "lastName"
+  | "age"
+  | "dietaryRestrictions"
+  | "likesCheese"
 >;
 
 export type MCPDemoListPeopleInput = MCPDemoPagingInput;
@@ -126,4 +135,95 @@ export type MCPDemoSearchCarsInput = MCPDemoPagingInput & {
 export type MCPDemoSearchCarsOutput = {
   items: MCPDemoCar[];
   cursor?: string;
+};
+
+/** Shared synthetic community-domain identity; caller-supplied IDs support repeatable imports. */
+type CommunityItem = {
+  /** @primaryField */
+  id: string;
+  /** @indexed.exact */
+  run: string;
+};
+
+/** @persisted */
+export type CommunityMember = CommunityItem & {
+  /** @indexed.exact @indexed.text */
+  displayName: string;
+  /** @indexed.exact */
+  active: boolean;
+  manager?: CommunityMember;
+  mentor?: CommunityMember;
+  friends?: CommunityMember[];
+  /** @deniedOperations.CREATE @deniedOperations.READ @deniedOperations.UPDATE @deniedOperations.DELETE */
+  sealedFriends?: CommunityMember[];
+  /** @deniedOperations.READ */
+  privateNote?: string;
+  /** @deniedOperations.UPDATE */
+  immutableLabel?: string;
+};
+
+/** @persisted */
+export type Community = CommunityItem & {
+  /** @indexed.exact @indexed.text */
+  name: string;
+  members?: CommunityMember[];
+  posts?: CommunityPost[];
+};
+
+/** @persisted */
+export type CommunityPost = CommunityItem & {
+  /** @indexed.exact @indexed.text */
+  title: string;
+  /** @indexed.exact @indexed.range */
+  publishedAt: number;
+  /** @indexed.exact @constraints.defaultValue 0 @constraints.min 0 */
+  score?: number;
+  /** @indexed.exact */
+  active: boolean;
+  /** @indexed.exact */
+  catalogCode?: string;
+  /** @indexed.membership @validation.emptyArrayIsValid */
+  tags?: string[];
+  subtitle?: string;
+  format?: "note" | "article";
+  suggestedLabel?: "featured" | string;
+  author?: CommunityMember;
+  editor?: CommunityMember;
+  comments?: CommunityComment[];
+};
+
+/** @persisted */
+export type CommunityComment = CommunityItem & {
+  /** @indexed.text */
+  body: string;
+  /** @indexed.exact @indexed.range */
+  publishedAt: number;
+  author?: CommunityMember;
+  post?: CommunityPost;
+};
+
+/** @persisted */
+export type CommunityCatalog = CommunityItem & {
+  /** @indexed.exact */
+  code: string;
+  /** @indexed.exact */
+  active: boolean;
+  /** @indexed.exact */
+  ordinal?: number;
+};
+
+/** Numeric identity and deliberately no user indexes. @persisted */
+export type CommunityReceipt = {
+  /** @primaryField */
+  id: number;
+  run: string;
+  value: number;
+  post?: CommunityPost;
+};
+
+/** Static operation restrictions; never populated by public test traffic. @persisted @deniedOperations.CREATE @deniedOperations.READ @deniedOperations.UPDATE @deniedOperations.DELETE */
+export type CommunityRestricted = {
+  /** @primaryField */
+  id: string;
+  value: string;
 };

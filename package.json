@@ -95,7 +95,7 @@
     "doc:dev": "typedoc --watch",
     "doc-to-site": "cp -r ./docs site-dist/app/",
     "prep-dist": "node ./scripts/prep-dist.mjs",
-    "site:build:app": "astro build && yarn finalize-site",
+    "site:build:app": "node site/write-revision.mjs && astro build && yarn finalize-site",
     "site:build:api": "node ./site/build-api.mjs",
     "site:build:iac": "tsx ./site/iac/index.ts",
     "site:build:demo-types": "tsx ./site/build-demo-types.ts",
@@ -104,7 +104,12 @@
     "iac:types:gen": "tsx ./src/iac/types/generate.ts",
     "src:build:api-orm-driver-config-types": "tsx ./scripts/prebuild-api-orm-driver-config-types.ts",
     "seed:demo-db": "tsx ./scripts/seed-demo-db.ts",
-    "rebuild:demo-occupancy": "tsx ./site/api/rebuildStructuredOccupancy.ts"
+    "rebuild:demo-occupancy": "tsx ./site/api/rebuildStructuredOccupancy.ts",
+    "test:live": "tsx scripts/live-e2e/run.ts",
+    "test:live:local": "tsx scripts/live-e2e/local.ts && yarn test:live:native:local && yarn test:live:runner:local",
+    "test:live:types": "tsc --noEmit -p tsconfig.live-e2e.json",
+    "test:live:native:local": "tsx scripts/live-e2e/native-local.ts",
+    "test:live:runner:local": "tsx scripts/live-e2e/runner-local.ts && tsx scripts/live-e2e/runner-local.ts --transport-failure"
   },
   "dependencies": {
     "@aws-sdk/client-dynamodb": "^3.490.0",

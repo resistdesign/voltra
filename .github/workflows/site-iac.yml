@@ -2,6 +2,15 @@ name: Demo Site Deployment
 
 on:
   workflow_dispatch:
+    inputs:
+      confirmation_only:
+        description: "Confirm the explicitly identified existing deployment without deploying"
+        type: boolean
+        default: false
+      deployed_revision:
+        description: "Full deployed SHA for confirmation-only (checkout this same revision)"
+        type: string
+        required: false
   push:
     branches:
       - main
@@ -9,6 +18,7 @@ on:
       - ".github/workflows/site-iac.yml"
       - "public/**"
       - "site/**"
+      - "scripts/live-e2e/**"
       - "src/**"
       - "README.md"
       - "package.json"
@@ -27,6 +37,7 @@ env:
 
 jobs:
   deploy-iac:
+    if: ${{ !inputs.confirmation_only }}
     name: Deploy IaC
     runs-on: ubuntu-latest
 
@@ -215,3 +226,54 @@ jobs:
         uses: JamesIves/github-pages-deploy-action@v4
         with:
           folder: site-dist/app
+
+  confirm-live:
+    name: Confirm deployed cloud behavior
+    needs: [deploy-api, deploy-app]
+    if: ${{ always() && ((needs.deploy-api.result == 'success' && needs.deploy-app.result == 'success') || (github.event_name == 'workflow_dispatch' && inputs.confirmation_only)) }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.confirmation_only && inputs.deployed_revision || github.sha }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20.x
+          cache: yarn
+      - run: yarn install --frozen-lockfile
+        env:
+          CI: true
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          aws-region: ${{ env.AWS_REGION }}
+          role-session-name: voltra-demo-confirmation
+      - name: Resolve explicitly identified deployment
+        env:
+          CONFIRMATION_ONLY: ${{ inputs.confirmation_only }}
+          DEPLOYED_REVISION: ${{ inputs.deployed_revision }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          revision="$GITHUB_SHA"
+          if [[ "$CONFIRMATION_ONLY" == "true" ]]; then
+            revision="$DEPLOYED_REVISION"
+          fi
+          [[ "$revision" =~ ^[a-f0-9]{40}$ ]] || { echo "A full deployed revision is required" >&2; exit 1; }
+          [[ "$(git rev-parse HEAD)" == "$revision" ]] || { echo "Runner checkout differs from expected deployment" >&2; exit 1; }
+          function_name="$(aws cloudformation describe-stacks --stack-name "$AWS_STACK_NAME" --query "Stacks[0].Outputs[?OutputKey=='APIFunctionName'].OutputValue | [0]" --output text)"
+          [[ -n "$function_name" && "$function_name" != "None" ]]
+          echo "VOLTRA_REVISION=$revision" >> "$GITHUB_ENV"
+          echo "VOLTRA_API_FUNCTION=$function_name" >> "$GITHUB_ENV"
+      - name: Run bounded live confirmation
+        run: yarn test:live
+      - name: Preserve readable report and exact recovery manifest
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: voltra-cloud-confirmation
+          path: live-e2e-results/
+          retention-days: 7
+          if-no-files-found: warn

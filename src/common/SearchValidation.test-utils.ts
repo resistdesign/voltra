@@ -199,3 +199,15 @@ export const runSearchValidationValidSearchScenario = () => {
 
   return toLegacyValidationShape(validSearch);
 };
+
+/** Wrong scalar operands retain the validator reason, not an empty NONE descriptor. */
+export const runScalarCriterionErrorReason = () => {
+  const result = validateSearchFields("Book", createTypeInfoMap(), [
+    { fieldName: "rating", operator: ComparisonOperators.EQUALS, value: "0" },
+  ]);
+  return {
+    valid: result.valid,
+    error: result.error.code,
+    field: result.errorMap.rating,
+  };
+};

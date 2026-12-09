@@ -520,5 +520,526 @@
     },
     "tags": {},
     "primaryField": "items"
+  },
+  "CommunityMember": {
+    "fields": {
+      "id": {
+        "type": "string",
+        "array": false,
+        "readonly": false,
+        "optional": false,
+        "tags": {
+          "primaryField": true
+        }
+      },
+      "run": {
+        "type": "string",
+        "array": false,
+        "readonly": false,
+        "optional": false,
+        "tags": {
+          "indexed": {
+            "exact": true
+          }
+        }
+      },
+      "displayName": {
+        "type": "string",
+        "array": false,
+        "readonly": false,
+        "optional": false,
+        "tags": {
+          "indexed": {
+            "exact": true,
+            "text": true
+          }
+        }
+      },
+      "active": {
+        "type": "boolean",
+        "array": false,
+        "readonly": false,
+        "optional": false,
+        "tags": {
+          "indexed": {
+            "exact": true
+          }
+        }
+      },
+      "manager": {
+        "type": "string",
+        "array": false,
+        "readonly": false,
+        "optional": true,
+        "typeReference": "CommunityMember",
+        "tags": {}
+      },
+      "mentor": {
+        "type": "string",
+        "array": false,
+        "readonly": false,
+        "optional": true,
+        "typeReference": "CommunityMember",
+        "tags": {}
+      },
+      "friends": {
+        "type": "string",
+        "array": true,
+        "readonly": false,
+        "optional": true,
+        "typeReference": "CommunityMember",
+        "tags": {}
+      },
+      "sealedFriends": {
+        "type": "string",
+        "array": true,
+        "readonly": false,
+        "optional": true,
+        "typeReference": "CommunityMember",
+        "tags": {
+          "deniedOperations": {
+            "CREATE": true,
+            "READ": true,
+            "UPDATE": true,
+            "DELETE": true
+          }
+        }
+      },
+      "privateNote": {
+        "type": "string",
+        "array": false,
+        "readonly": false,
+        "optional": true,
+        "tags": {
+          "deniedOperations": {
+            "READ": true
+          }
+        }
+      },
+      "immutableLabel": {
+        "type": "string",
+        "array": false,
+        "readonly": false,
+        "optional": true,
+        "tags": {
+          "deniedOperations": {
+            "UPDATE": true
+          }
+        }
+      }
+    },
+    "tags": {
+      "persisted": true
+    },
+    "primaryField": "id"
+  },
+  "Community": {
+    "fields": {
+      "id": {
+        "type": "string",
+        "array": false,
+        "readonly": false,
+        "optional": false,
+        "tags": {
+          "primaryField": true
+        }
+      },
+      "run": {
+        "type": "string",
+        "array": false,
+        "readonly": false,
+        "optional": false,
+        "tags": {
+          "indexed": {
+            "exact": true
+          }
+        }
+      },
+      "name": {
+        "type": "string",
+        "array": false,
+        "readonly": false,
+        "optional": false,
+        "tags": {
+          "indexed": {
+            "exact": true,
+            "text": true
+          }
+        }
+      },
+      "members": {
+        "type": "string",
+        "array": true,
+        "readonly": false,
+        "optional": true,
+        "typeReference": "CommunityMember",
+        "tags": {}
+      },
+      "posts": {
+        "type": "string",
+        "array": true,
+        "readonly": false,
+        "optional": true,
+        "typeReference": "CommunityPost",
+        "tags": {}
+      }
+    },
+    "tags": {
+      "persisted": true
+    },
+    "primaryField": "id"
+  },
+  "CommunityPost": {
+    "fields": {
+      "id": {
+        "type": "string",
+        "array": false,
+        "readonly": false,
+        "optional": false,
+        "tags": {
+          "primaryField": true
+        }
+      },
+      "run": {
+        "type": "string",
+        "array": false,
+        "readonly": false,
+        "optional": false,
+        "tags": {
+          "indexed": {
+            "exact": true
+          }
+        }
+      },
+      "title": {
+        "type": "string",
+        "array": false,
+        "readonly": false,
+        "optional": false,
+        "tags": {
+          "indexed": {
+            "exact": true,
+            "text": true
+          }
+        }
+      },
+      "publishedAt": {
+        "type": "number",
+        "array": false,
+        "readonly": false,
+        "optional": false,
+        "tags": {
+          "indexed": {
+            "exact": true,
+            "range": true
+          }
+        }
+      },
+      "score": {
+        "type": "number",
+        "array": false,
+        "readonly": false,
+        "optional": true,
+        "tags": {
+          "indexed": {
+            "exact": true
+          },
+          "constraints": {
+            "defaultValue": 0,
+            "min": 0
+          }
+        }
+      },
+      "active": {
+        "type": "boolean",
+        "array": false,
+        "readonly": false,
+        "optional": false,
+        "tags": {
+          "indexed": {
+            "exact": true
+          }
+        }
+      },
+      "catalogCode": {
+        "type": "string",
+        "array": false,
+        "readonly": false,
+        "optional": true,
+        "tags": {
+          "indexed": {
+            "exact": true
+          }
+        }
+      },
+      "tags": {
+        "type": "string",
+        "array": true,
+        "readonly": false,
+        "optional": true,
+        "tags": {
+          "indexed": {
+            "membership": true
+          },
+          "validation": {
+            "emptyArrayIsValid": true
+          }
+        }
+      },
+      "subtitle": {
+        "type": "string",
+        "array": false,
+        "readonly": false,
+        "optional": true,
+        "tags": {}
+      },
+      "format": {
+        "type": "string",
+        "array": false,
+        "readonly": false,
+        "optional": true,
+        "possibleValues": [
+          "note",
+          "article"
+        ],
+        "tags": {}
+      },
+      "suggestedLabel": {
+        "type": "string",
+        "array": false,
+        "readonly": false,
+        "optional": true,
+        "possibleValues": [
+          "featured"
+        ],
+        "possibleValuesExhaustive": false,
+        "tags": {}
+      },
+      "author": {
+        "type": "string",
+        "array": false,
+        "readonly": false,
+        "optional": true,
+        "typeReference": "CommunityMember",
+        "tags": {}
+      },
+      "editor": {
+        "type": "string",
+        "array": false,
+        "readonly": false,
+        "optional": true,
+        "typeReference": "CommunityMember",
+        "tags": {}
+      },
+      "comments": {
+        "type": "string",
+        "array": true,
+        "readonly": false,
+        "optional": true,
+        "typeReference": "CommunityComment",
+        "tags": {}
+      }
+    },
+    "tags": {
+      "persisted": true
+    },
+    "primaryField": "id"
+  },
+  "CommunityComment": {
+    "fields": {
+      "id": {
+        "type": "string",
+        "array": false,
+        "readonly": false,
+        "optional": false,
+        "tags": {
+          "primaryField": true
+        }
+      },
+      "run": {
+        "type": "string",
+        "array": false,
+        "readonly": false,
+        "optional": false,
+        "tags": {
+          "indexed": {
+            "exact": true
+          }
+        }
+      },
+      "body": {
+        "type": "string",
+        "array": false,
+        "readonly": false,
+        "optional": false,
+        "tags": {
+          "indexed": {
+            "text": true
+          }
+        }
+      },
+      "publishedAt": {
+        "type": "number",
+        "array": false,
+        "readonly": false,
+        "optional": false,
+        "tags": {
+          "indexed": {
+            "exact": true,
+            "range": true
+          }
+        }
+      },
+      "author": {
+        "type": "string",
+        "array": false,
+        "readonly": false,
+        "optional": true,
+        "typeReference": "CommunityMember",
+        "tags": {}
+      },
+      "post": {
+        "type": "string",
+        "array": false,
+        "readonly": false,
+        "optional": true,
+        "typeReference": "CommunityPost",
+        "tags": {}
+      }
+    },
+    "tags": {
+      "persisted": true
+    },
+    "primaryField": "id"
+  },
+  "CommunityCatalog": {
+    "fields": {
+      "id": {
+        "type": "string",
+        "array": false,
+        "readonly": false,
+        "optional": false,
+        "tags": {
+          "primaryField": true
+        }
+      },
+      "run": {
+        "type": "string",
+        "array": false,
+        "readonly": false,
+        "optional": false,
+        "tags": {
+          "indexed": {
+            "exact": true
+          }
+        }
+      },
+      "code": {
+        "type": "string",
+        "array": false,
+        "readonly": false,
+        "optional": false,
+        "tags": {
+          "indexed": {
+            "exact": true
+          }
+        }
+      },
+      "active": {
+        "type": "boolean",
+        "array": false,
+        "readonly": false,
+        "optional": false,
+        "tags": {
+          "indexed": {
+            "exact": true
+          }
+        }
+      },
+      "ordinal": {
+        "type": "number",
+        "array": false,
+        "readonly": false,
+        "optional": true,
+        "tags": {
+          "indexed": {
+            "exact": true
+          }
+        }
+      }
+    },
+    "tags": {
+      "persisted": true
+    },
+    "primaryField": "id"
+  },
+  "CommunityReceipt": {
+    "fields": {
+      "id": {
+        "type": "number",
+        "array": false,
+        "readonly": false,
+        "optional": false,
+        "tags": {
+          "primaryField": true
+        }
+      },
+      "run": {
+        "type": "string",
+        "array": false,
+        "readonly": false,
+        "optional": false,
+        "tags": {}
+      },
+      "value": {
+        "type": "number",
+        "array": false,
+        "readonly": false,
+        "optional": false,
+        "tags": {}
+      },
+      "post": {
+        "type": "string",
+        "array": false,
+        "readonly": false,
+        "optional": true,
+        "typeReference": "CommunityPost",
+        "tags": {}
+      }
+    },
+    "tags": {
+      "persisted": true
+    },
+    "primaryField": "id"
+  },
+  "CommunityRestricted": {
+    "fields": {
+      "id": {
+        "type": "string",
+        "array": false,
+        "readonly": false,
+        "optional": false,
+        "tags": {
+          "primaryField": true
+        }
+      },
+      "value": {
+        "type": "string",
+        "array": false,
+        "readonly": false,
+        "optional": false,
+        "tags": {}
+      }
+    },
+    "tags": {
+      "persisted": true,
+      "deniedOperations": {
+        "CREATE": true,
+        "READ": true,
+        "UPDATE": true,
+        "DELETE": true
+      }
+    },
+    "primaryField": "id"
   }
 }

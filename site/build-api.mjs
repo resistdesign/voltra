@@ -15,6 +15,11 @@ await build({
   format: "esm",
   outfile: outputFile,
   sourcemap: true,
+  define: {
+    __VOLTRA_DEPLOYED_REVISION__: JSON.stringify(
+      process.env.GITHUB_SHA ?? process.env.VOLTRA_REVISION ?? "local",
+    ),
+  },
   conditions: ["node", "import", "default"],
   mainFields: ["module", "main"],
   plugins: [

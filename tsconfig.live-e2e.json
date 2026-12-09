@@ -1,0 +1,4 @@
+{
+  "extends": "./tsconfig.json",
+  "include": ["scripts/live-e2e/**/*.ts", "site/testing/**/*.ts"]
+}

@@ -1,5 +1,6 @@
 import {
   AWS,
+  IndexQueryErrorCode,
   handleCloudFunctionEvent,
   type CloudFunctionResponse,
 } from "../../src/api";
@@ -9,11 +10,15 @@ import {
   TypeInfoORMServiceError,
 } from "../../src/common";
 import { ROUTE_MAP_WITH_DB } from "./routeMap";
+import { handlePrivateSupport } from "../testing/drivers/nativeSupport";
+import { isPrivateSupportEvent } from "../testing/privateEvent";
+declare const __VOLTRA_DEPLOYED_REVISION__: string;
 
 const allowedErrors = new Set<string>([
   ...Object.values(PRIMITIVE_ERROR_MESSAGE_CONSTANTS),
   ...Object.values(ERROR_MESSAGE_CONSTANTS),
   ...Object.values(TypeInfoORMServiceError),
+  ...Object.values(IndexQueryErrorCode),
 ]);
 
 /**
@@ -26,6 +31,11 @@ const allowClientError = (error: unknown): boolean => {
     }
 
     if (error && typeof error === "object") {
+      if (typeof (error as any).code === "string") return (error as any).code;
+
+      if (typeof (error as any).error?.code === "string")
+        return (error as any).error.code;
+
       if ("error" in error && typeof (error as any).error === "string") {
         return (error as any).error as string;
       }
@@ -44,8 +54,15 @@ const allowClientError = (error: unknown): boolean => {
 /**
  * Cloud function entrypoint that delegates to the shared router and route map.
  */
-export const handler = async (event: any): Promise<CloudFunctionResponse> =>
-  handleCloudFunctionEvent(
+export const handler = async (event: any): Promise<CloudFunctionResponse> => {
+  if (isPrivateSupportEvent(event)) {
+    const result = await handlePrivateSupport(
+      event,
+      __VOLTRA_DEPLOYED_REVISION__,
+    );
+    return { statusCode: 200, headers: {}, body: JSON.stringify(result) };
+  }
+  return handleCloudFunctionEvent(
     event,
     AWS.normalizeCloudFunctionEvent,
     ROUTE_MAP_WITH_DB,
@@ -54,5 +71,6 @@ export const handler = async (event: any): Promise<CloudFunctionResponse> =>
       process.env.DEV_CLIENT_ORIGIN as string,
     ],
     allowClientError,
-    true, // debug
+    false, // Keep fixture values and raw cursor arguments out of cloud logs.
   );
+};

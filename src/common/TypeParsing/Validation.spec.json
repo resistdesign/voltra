@@ -167,9 +167,7 @@
           "age": [
             {
               "code": "VALUE_BELOW_MINIMUM",
-              "values": [
-                "18"
-              ]
+              "values": ["18"]
             }
           ]
         }
@@ -189,9 +187,7 @@
           "age": [
             {
               "code": "VALUE_ABOVE_MAXIMUM",
-              "values": [
-                "65"
-              ]
+              "values": ["65"]
             }
           ]
         }
@@ -377,9 +373,7 @@
         "valid": false,
         "topLevelCode": "INVALID_TYPE",
         "fieldCode": "NOT_A_STRING",
-        "index1Codes": [
-          "NOT_A_STRING"
-        ]
+        "index1Codes": ["NOT_A_STRING"]
       }
     },
     {
@@ -411,6 +405,15 @@
         "validArray": true,
         "invalidArray": false,
         "index1Code": "VALUE_DOES_NOT_MATCH_PATTERN"
+      }
+    },
+    {
+      "export": "runDeniedFieldOperationReason",
+      "conditions": [],
+      "operation": "DEEP_EQUALS",
+      "expectation": {
+        "valid": false,
+        "error": "DENIED_TYPE_OPERATION_UPDATE"
       }
     }
   ]

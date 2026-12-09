@@ -55,3 +55,7 @@ out
 .yarn/build-state.yml
 .yarn/install-state.gz
 .pnp.*
+
+# Generated deployment evidence and local cloud confirmation reports
+/public/revision.json
+/live-e2e-results/

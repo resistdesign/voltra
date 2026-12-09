@@ -71,8 +71,10 @@
       "expectation": {
         "typeName": "Book",
         "valid": false,
-        "error": "",
-        "errorMap": {}
+        "error": "NOT_A_NUMBER",
+        "errorMap": {
+          "rating": ["NOT_A_NUMBER"]
+        }
       }
     },
     {
@@ -84,6 +86,20 @@
         "valid": true,
         "error": "",
         "errorMap": {}
+      }
+    },
+    {
+      "export": "runScalarCriterionErrorReason",
+      "conditions": [],
+      "operation": "DEEP_EQUALS",
+      "expectation": {
+        "valid": false,
+        "error": "NOT_A_NUMBER",
+        "field": [
+          {
+            "code": "NOT_A_NUMBER"
+          }
+        ]
       }
     }
   ]
