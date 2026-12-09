@@ -31,9 +31,20 @@ jobs:
         run: yarn test
 
       - name: Rehearse live confirmation locally (no AWS access)
+        env:
+          VOLTRA_LOCAL_EXAMPLE: ${{ runner.temp }}/voltra-offline-confirmation.md
         run: |
           yarn test:live:types
           yarn test:live:local
+
+      - name: Upload offline confirmation report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: voltra-offline-confirmation
+          path: ${{ runner.temp }}/voltra-offline-confirmation.md
+          retention-days: 7
+          if-no-files-found: ignore
 
       - name: Verify generated demo TypeInfo
         run: |

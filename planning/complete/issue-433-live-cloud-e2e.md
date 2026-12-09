@@ -79,7 +79,7 @@ Regressions cover multi-page expansion completion including empty intermediate p
 
 ### Verified result
 
-After the correction, the native rehearsal with a foreign ambient post observed **45 rows and 16 reads**, down from **565 rows and 53 reads**. Growing from three to 520 unrelated roots leaves reads at **16 → 16**. The latest full offline rehearsal passes **65 scenarios**, including the original 64 and the later negative-target absence check. See the [recorded offline results](../../site/testing/LOCAL_REPORT.md).
+After the correction, the native rehearsal with a foreign ambient post observed **45 rows and 16 reads**, down from **565 rows and 53 reads**. Growing from three to 520 unrelated roots leaves reads at **16 → 16**. The latest full offline rehearsal passes **65 scenarios**, including the original 64 and the later negative-target absence check. See [Final review verification](#final-review-verification--2026-12-09) for the recorded results.
 
 ## GitHub App delivery correction
 
@@ -111,7 +111,7 @@ R3 verification completed locally: core 1,077 + native 58, DBX six; source and r
 - `yarn test:live:local`: **41 memory + 15 native + 65 normal runner/router scenarios pass**, all eight additional runner safety/latency/failure modes and the targeted native safety harness pass. Full final command exits zero in **176 seconds**. Expected injected failures retain nonzero inner runs; no assertion is retried to obtain a pass. Original scalar limits remain unchanged; controlled small/large reads remain **16→16**.
 - Final normal rehearsal: **542 seed rows / 66 edges / 544 possible canonical destinations; 146 HTTP / 106 private invocations; 36,622 support SDK commands (25,005 reads, 11,617 writes, zero scans)**. Preparation 28 invocations, edges nine, diagnostics 16, create-absence six, negative evidence one, cleanup **46**. Cleanup measures **20,590 commands**; all reservations/scoped Health/file artifacts and known owned postings are removed. Empty structured and relationship version evidence and shared cells remain intentionally. The final example is an actual offline rehearsal, with **65 PASS / 0 FAIL / 0 SKIP**, not cloud evidence.
 - Native safety explicitly verifies real synthetic canonical/derived writes, committed response loss, partial seed/mapping/locator/canonical/index states, snapshot CAS refusal, exact foreign denied/Health/numeric/string-zero preservation, original-revision recovery/retry, time-aware returned progress, and capacity aggregation/attempt failures. A separate raw snapshot asserts zero structured term/range/full-text posting/membership/position rows and zero active/pending relationship evidence after the normal run; it does not trust a cleanup boolean.
-- Retained offline storage proxy: **544 structured version rows / 145,053 JSON bytes; 270 relationship version rows / 155,744 bytes; 18 occupancy rows / 5,446 bytes; 28 ordinary Health rows / 11,578 bytes**. Total **317,821 serialized bytes**, about 310 KiB. Thirty such snapshots at the documented $0.25/GB-month rate illustrate **$0.0022/month**, before overhead/retention/reuse; not AWS measurement. README records pricing, command/capacity distinction, $0.02–$0.10 provisional per-run envelope and unsupported/unknown paths. LOCAL_REPORT.md is about 22 KB.
+- Retained offline storage proxy: **544 structured version rows / 145,053 JSON bytes; 270 relationship version rows / 155,744 bytes; 18 occupancy rows / 5,446 bytes; 28 ordinary Health rows / 11,578 bytes**. Total **317,821 serialized bytes**, about 310 KiB. Thirty such snapshots at the documented $0.25/GB-month rate illustrate **$0.0022/month**, before overhead/retention/reuse; not AWS measurement. README records pricing, command/capacity distinction, $0.02–$0.10 provisional per-run envelope and unsupported/unknown paths.
 - Source/runner TypeScript, package build/declarations, exports, consumer smoke, generated TypeInfo/API/app/IaC all pass. Resource comparison preserves **27 old + exactly seven approved canonical tables**. Generated TypeInfo, production planner, IaC and release workflow are unchanged by this review correction. Workflow YAML parses and `git diff --check` passes. The only workflow correction is confirmation-job duration (18→55 minutes); no deployment behavior or release gate was added.
 
 
@@ -119,7 +119,7 @@ R3 verification completed locally: core 1,077 + native 58, DBX six; source and r
 
 The owner performs review and merge. The existing site workflow then deploys the merged revision and runs one standard confirmation after both API and app deployments under the existing concurrency group. Review that run's actual scenario/cleanup results, returned capacity, phase durations and cost assumptions; preserve its report and exact recovery manifest. Failure requires investigation and, when needed, the documented exact original-revision cleanup. Manual confirmation-only execution uses the same explicitly deployed revision and performs no redeployment.
 
-The authoritative execution/recovery instructions and pending-live status remain in site/testing/README.md. LOCAL_REPORT.md is explicitly offline evidence. No additional active implementation plan or pre-merge deployment gate is created for this operational handoff.
+The authoritative execution/recovery instructions and pending-live status remain in site/testing/README.md. The Tests workflow publishes offline rehearsal output as the `voltra-offline-confirmation` artifact. No additional active implementation plan or pre-merge deployment gate is created for this operational handoff.
 
 
 ## Owner-requested documentation follow-up — driver testing one-offs
@@ -136,3 +136,11 @@ Verification: both class JSDoc blocks and the README prominently state testing-o
 - [x] Check source and runner TypeScript, then retain this plan as complete under the owner's existing closure direction.
 
 Verification: `yarn tsc --noEmit -p tsconfig.json` and `yarn test:live:types` both pass. The only source change is the callback return union; runtime behavior is unchanged.
+
+## Generated offline reports
+
+The archived verification summary preserves the review evidence. The Tests workflow
+writes a fresh report to the runner's temporary directory and publishes it as the
+`voltra-offline-confirmation` artifact with seven-day retention. A local run using the
+same report export setting produced all 65 passing scenarios and the retained storage
+summary.
