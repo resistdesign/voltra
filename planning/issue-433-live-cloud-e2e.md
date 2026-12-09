@@ -2,7 +2,7 @@
 
 Source: https://github.com/resistdesign/voltra/issues/433
 Start: 2026-12-08 from main aa229585b. Branch: feat/433-live-cloud-e2e.
-Current status (2026-12-09): **local implementation and engineering verification complete; planner defect corrected**. The token-scope delivery blocker is resolved; draft PR delivery is being reconciled and real cloud confirmation remains pending. No deployment, live mutation, release, review, merge or credential bypass has occurred. Keep this active plan until outstanding acceptance/delivery requirements and owner acceptance are resolved.
+Current status (2026-12-09): **local implementation and engineering verification complete; planner defect corrected**. The token-scope blocker is resolved and draft PR #437 is delivered; real cloud confirmation remains pending. No deployment, live mutation, release, review, merge or credential bypass has occurred. Keep this active plan until outstanding acceptance/delivery requirements and owner acceptance are resolved.
 
 ## Goal and acceptance
 
@@ -73,7 +73,7 @@ Correction commit: **3807dd22e**, `fix: probe bounded semijoins within scoped co
 
 No remote branch/PR was created. No alternate credentials, workflow-stripping workaround, permission changes, deployment or live fixture/fault operation was used. The full focused branch remains committed locally. The prepared current PR description is `/tmp/voltra-433-pr-body.md`; the repo handoff/report/history artifacts are durable in this branch. Outstanding row 8 is external delivery and real cloud acceptance, not an unimplemented planner fix. Keep this active plan and do not claim merge readiness or live verification.
 
-Next: an authorized owner performs the workflow-capable push/PR delivery, then normal owner-approved deployment and the documented cloud confirmation.
+
 
 ## Owner-authorized token-scope correction — 2026-12-09
 
@@ -81,7 +81,7 @@ The owner confirms App registration and installation already grant Workflows rea
 
 - [x] Add the missing host-profile `workflows: write`, preserve private file modes and repository scoping, and add/test explicit cache refresh plus scoped helper regressions.
 - [x] Mint/verify a fresh Voltra-only installation token without printing credential material; retry the scoped push.
-- [ ] Reconcile delivery status and create the one focused PR if the push succeeds; keep real deployment/confirmation pending owner authorization.
+- [x] Reconcile delivery status and create the one focused PR if the push succeeds; keep real deployment/confirmation pending owner authorization.
 
 Host integration changes belong under `/home/rose/.local/lib/github-app-contributor/` and its private host config, never in repository credential files. Record only non-secret permission/repository metadata and actual check outcomes here.
 
@@ -92,3 +92,9 @@ The host project profile omitted `workflows`; token generation correctly copied 
 GitHub’s fresh token response confirmed `workflows: write` and exactly `resistdesign/voltra`; the private credential helper was checked in memory to use that refreshed token. Config/cache remain private; no key/token material was printed or copied into this repository. App registration/installation grants were not changed. The scoped push succeeded and created remote branch `feat/433-live-cloud-e2e`.
 
 Host-only changed files: `github_app_auth.py`, `test_auth.py` and private `config.json` under the established integration locations. Their credential/config contents are intentionally not repository artifacts. The prepared PR description has been reconciled with the successful push; real deployment/live verification remain pending normal owner approval.
+
+### Focused PR delivery
+
+Draft PR **https://github.com/resistdesign/voltra/pull/437** is created on the existing `feat/433-live-cloud-e2e` branch, authored by resistdesign-agents[bot], against main. No human PR was replaced or duplicated. The PR records the complete local engineering evidence, resolved planner defect, successful token-scope correction and outstanding authorized cloud confirmation. No formal review, merge, auto-merge, protection change or deployment was performed. All token-scope correction checklist items are complete; overall row 8 remains partial solely for real cloud acceptance and subsequent owner acceptance/archive.
+
+Next: owner review of draft PR #437, followed by normal owner-approved deployment and the documented real cloud confirmation.
