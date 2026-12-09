@@ -17,10 +17,6 @@ export function estimateCost(work: NativeWork, http: number, invokes: number) {
           work.writeCapacity * rates.writePerMillion) /
         1e6
       : null,
-    privateCommandIllustrationUSD:
-      (work.reads * rates.readPerMillion +
-        work.writes * rates.writePerMillion) /
-      1e6,
     requestIllustrationUSD:
       ((http + invokes) * rates.lambdaPerMillion +
         http * rates.restPerMillion) /
@@ -29,8 +25,7 @@ export function estimateCost(work: NativeWork, http: number, invokes: number) {
       aggregate300Seconds512MB: 300 * 0.5 * rates.lambdaGBSecond,
       aggregate600Seconds512MB: 600 * 0.5 * rates.lambdaGBSecond,
     },
-    planningEnvelopeUSD: [0.02, 0.1],
     caveats:
-      "Before credits; command counts are not capacity. HTTP counts conservatively include static readiness. No billed duration measured. Public RPC capacity, failed/unknown work, S3/logs/retained tombstones/storage are unpriced; envelope is provisional, not a cap or guarantee. Offline capacity is unavailable, not zero cost.",
+      "Before credits; command counts are not capacity. HTTP counts conservatively include static readiness. No billed duration measured. Public RPC capacity, failed/unknown work, S3/logs/retained tombstones/storage are unpriced. Offline rehearsals provide workload counts only. See the testing README for the measured baseline and planning assumptions.",
   };
 }

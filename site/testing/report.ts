@@ -3,11 +3,14 @@ import { isDeepStrictEqual, inspect } from "node:util";
 export type ScenarioResult = {
   group: string;
   name: string;
-  status: "PASS" | "FAIL" | "SKIP";
+  status: "PASS" | "FAIL" | "SKIP" | "BLOCKED";
   expected: string;
   observed: string;
   durationMs: number;
 };
+
+/** Signals that the runner stopped before a required operation could execute. */
+export class BlockedScenarioError extends Error {}
 
 /** Collect safe synthetic evidence; assertions are never retried. */
 export class ConfirmationReport {
@@ -36,7 +39,7 @@ export class ConfirmationReport {
         name,
         expected,
         observed: format(error),
-        status: "FAIL",
+        status: error instanceof BlockedScenarioError ? "BLOCKED" : "FAIL",
         durationMs: Date.now() - start,
       });
     }
@@ -66,7 +69,7 @@ export class ConfirmationReport {
         ([k, v]) => `- **${k}:** ${safe(format(v))}`,
       ),
       `- **Duration:** ${Date.now() - this.startedAt} ms`,
-      `- **Totals:** ${this.results.filter((r) => r.status === "PASS").length} PASS, ${this.results.filter((r) => r.status === "FAIL").length} FAIL, ${this.results.filter((r) => r.status === "SKIP").length} SKIP`,
+      `- **Totals:** ${this.results.filter((r) => r.status === "PASS").length} PASS, ${this.results.filter((r) => r.status === "FAIL").length} FAIL, ${this.results.filter((r) => r.status === "SKIP").length} SKIP, ${this.results.filter((r) => r.status === "BLOCKED").length} BLOCKED`,
       "",
       ...[...new Set(this.results.map((r) => r.group))].flatMap((group) => [
         `## ${safe(group)}`,
@@ -107,6 +110,7 @@ export async function rejects(
   try {
     await run();
   } catch (error) {
+    if (error instanceof BlockedScenarioError) throw error;
     // Compare stable codes, never accept any transport/500 error as a negative pass.
     const values: string[] = [];
     const visit = (v: any, depth = 0) => {

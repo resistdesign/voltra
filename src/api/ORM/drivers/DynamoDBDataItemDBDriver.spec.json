@@ -2,6 +2,12 @@
   "file": "./DynamoDBDataItemDBDriver.test-utils.ts",
   "tests": [
     {
+      "export": "runDynamoDBUpdateExpressionScenario",
+      "conditions": [],
+      "operation": "===",
+      "expectation": true
+    },
+    {
       "export": "runDynamoDBDataItemDriverUndefinedFilterValueScenario",
       "conditions": [],
       "operation": "===",

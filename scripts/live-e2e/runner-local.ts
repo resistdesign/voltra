@@ -216,6 +216,20 @@ try {
       !failures.some((r: any) => r.observed.includes("AFTER_COMMIT"))
     )
       throw new Error("MISSING_COMMITTED_ERROR");
+    if (committed || wrongID) {
+      equal(
+        report.results.some((r: any) => r.status === "BLOCKED"),
+        true,
+      );
+      equal(
+        report.results
+          .filter((r: any) =>
+            r.observed.includes("MUTATIONS_STOPPED_AFTER_AMBIGUOUS_FAILURE"),
+          )
+          .every((r: any) => r.status === "BLOCKED"),
+        true,
+      );
+    }
     if (diagnosticFault) {
       equal(
         report.results.filter(
