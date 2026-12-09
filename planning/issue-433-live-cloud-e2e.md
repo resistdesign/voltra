@@ -26,9 +26,9 @@ The owner explicitly authorized fixing the underlying defect in this branch with
 - [x] Diagnose/correct generic source selection: broad exact scopes previously excluded unordered lazy expansions from competing selectivity probes.
 - [x] Preserve shared-budget bounded probes, prefix replay/seek semantics, selective ordinary drivers and storage-neutral execution. Add adversarial and native regressions.
 - [x] Run unchanged confirmation plus core/native/DBX/types/package/export/consumer/API/app/IaC checks; refresh the actual offline report and reconcile the historical failure record.
-- [~] Commit the correction and complete the owner handoff, recording the scoped delivery result. External workflow permission and authorized real deployment remain blockers; never claim live confirmation or archive prematurely.
+- [x] Commit the correction and complete the owner handoff, recording the scoped delivery result. External workflow permission and authorized real deployment remain blockers; never claim live confirmation or archive prematurely.
 
-The generic bounded expansion source advertises an optional selectivity-probe hint. Conjunction planning admits it as a challenger to ordinary sources, requires terminal completion to establish a small domain, and bounds probes by existing candidate/read/page limits. The already charged prefix is replayed only within the request, respecting requested batch sizes and logical seeks. A singleton/cheap text source still avoids broad expansion. No source receipt, candidate list, anchor or execution state enters public v3 cursors. No query limits, driver contracts, persisted formats, permissions or infrastructure were changed by the correction.
+The generic bounded expansion source advertises an optional selectivity-probe hint. Conjunction planning admits it as a challenger to ordinary sources, requires terminal completion to establish a small domain, and bounds probes by existing candidate/read/page limits. The already charged prefix is replayed only within the request, respecting requested batch sizes and logical seeks. A singleton/cheap text source still avoids broad expansion. No source receipt, candidate list, anchor or execution state enters public v3 cursors. No query limits, storage driver contracts, persisted formats, permissions or infrastructure were changed by the correction.
 
 ## Current verification results
 
@@ -64,4 +64,13 @@ No alternate credentials or workflow-stripping workaround was used. Current corr
 
 Handoff artifacts: site/testing/README.md (coverage, commands, bounds, auth/ownership, costs/limits/recovery), LOCAL_REPORT.md (actual corrected offline evidence), KNOWN_FAILURES.md (resolved regression history), and src/api/ORM/CROSS_TYPE_QUERIES.md (planner behavior and preserved contracts).
 
-Next: commit the verified correction and attempt scoped delivery; record any external permission/deployment blocker without bypassing it.
+
+## Correction delivery result — 2026-12-09
+
+Correction commit: **3807dd22e**, `fix: probe bounded semijoins within scoped conjunctions`, authored through the resistdesign-agents[bot] scoped wrapper. All local engineering checklist requirements are complete, with the historical blocker resolved and the unchanged confirmation assertions passing. A final scoped push was attempted once after the correction and was rejected again:
+
+> refusing to allow a GitHub App to create or update workflow `.github/workflows/site-iac.yml` without `workflows` permission
+
+No remote branch/PR was created. No alternate credentials, workflow-stripping workaround, permission changes, deployment or live fixture/fault operation was used. The full focused branch remains committed locally. The prepared current PR description is `/tmp/voltra-433-pr-body.md`; the repo handoff/report/history artifacts are durable in this branch. Outstanding row 8 is external delivery and real cloud acceptance, not an unimplemented planner fix. Keep this active plan and do not claim merge readiness or live verification.
+
+Next: an authorized owner performs the workflow-capable push/PR delivery, then normal owner-approved deployment and the documented cloud confirmation.
