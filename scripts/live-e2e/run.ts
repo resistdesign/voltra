@@ -14,7 +14,11 @@ import {
 } from "../../src/app/utils/Service";
 import type { TypeInfoORMAPIRoutePaths } from "../../src/common/TypeInfoORM";
 import { fixtureManifest, LIVE_LIMITS } from "../../site/testing/fixtures";
-import { ConfirmationReport, equal } from "../../site/testing/report";
+import {
+  BlockedScenarioError,
+  ConfirmationReport,
+  equal,
+} from "../../site/testing/report";
 import { runConsumerScenarios } from "../../site/testing/scenarios";
 import {
   emptyNativeWork,
@@ -143,7 +147,9 @@ export async function main(
   let smallNativeWork: NativeWork | undefined;
   function withinBudget() {
     if (cleanupDeadline === Infinity && mutationStopped)
-      throw new Error("MUTATIONS_STOPPED_AFTER_AMBIGUOUS_FAILURE");
+      throw new BlockedScenarioError(
+        "MUTATIONS_STOPPED_AFTER_AMBIGUOUS_FAILURE",
+      );
     if (cleanupDeadline !== Infinity) {
       if (now() > cleanupDeadline) throw new Error("CLEANUP_TIME_BUDGET");
       if (
@@ -589,7 +595,7 @@ export async function main(
         },
       );
       if (mutationStopped)
-        throw new Error("NATIVE_FAILURE_STOPPED_TEST_MUTATIONS");
+        throw new BlockedScenarioError("NATIVE_FAILURE_STOPPED_TEST_MUTATIONS");
       consumerStarted = now();
       consumerHttpStart = httpRequests;
       await runConsumerScenarios(api, run, report);
@@ -759,7 +765,7 @@ export async function main(
     const metadata = {
       evidence:
         dependencies.evidenceLabel ??
-        "LIVE cloud requests (required SKIP is failure)",
+        "LIVE cloud requests (required incomplete scenarios fail the run)",
       revision: expectedRevision,
       api: origin.origin,
       app: appOrigin.origin,

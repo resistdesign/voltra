@@ -178,6 +178,18 @@ export function installLocalSdkDouble(client: DynamoDBClient) {
       return {};
     }
     if (command === "UpdateItemCommand") {
+      for (const [label, pattern, bindings] of [
+        ["name", /#[a-zA-Z0-9_]+/g, input.ExpressionAttributeNames],
+        ["value", /:[a-zA-Z0-9_]+/g, input.ExpressionAttributeValues],
+      ] as const) {
+        const references = new Set(input.UpdateExpression.match(pattern));
+        for (const key of Object.keys(bindings ?? {}))
+          if (!references.has(key))
+            throw new Error(`Unused update ${label}: ${key}`);
+        for (const key of references)
+          if (!Object.hasOwn(bindings ?? {}, String(key)))
+            throw new Error(`Missing update ${label}: ${key}`);
+      }
       const row = { ...current, ...input.Key };
       const set = input.UpdateExpression.match(/^SET (.*?)(?: ADD |$)/)?.[1];
       if (set)

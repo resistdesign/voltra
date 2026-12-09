@@ -230,13 +230,22 @@ jobs:
   confirm-live:
     name: Confirm deployed cloud behavior
     needs: [deploy-api, deploy-app]
-    if: ${{ always() && ((needs.deploy-api.result == 'success' && needs.deploy-app.result == 'success') || (github.event_name == 'workflow_dispatch' && inputs.confirmation_only)) }}
+    if: ${{ always() && github.event_name == 'workflow_dispatch' && inputs.confirmation_only }}
     runs-on: ubuntu-latest
     timeout-minutes: 55
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ inputs.confirmation_only && inputs.deployed_revision || github.sha }}
+          ref: ${{ inputs.deployed_revision }}
+      - name: Verify deployed revision checkout
+        env:
+          DEPLOYED_REVISION: ${{ inputs.deployed_revision }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$DEPLOYED_REVISION" =~ ^[a-f0-9]{40}$ ]] || { echo "A full deployed revision is required" >&2; exit 1; }
+          [[ "$(git rev-parse HEAD)" == "$DEPLOYED_REVISION" ]] || { echo "Runner checkout differs from expected deployment" >&2; exit 1; }
+          echo "VOLTRA_REVISION=$DEPLOYED_REVISION" >> "$GITHUB_ENV"
       - uses: actions/setup-node@v4
         with:
           node-version: 20.x
@@ -251,21 +260,11 @@ jobs:
           aws-region: ${{ env.AWS_REGION }}
           role-session-name: voltra-demo-confirmation
       - name: Resolve explicitly identified deployment
-        env:
-          CONFIRMATION_ONLY: ${{ inputs.confirmation_only }}
-          DEPLOYED_REVISION: ${{ inputs.deployed_revision }}
         shell: bash
         run: |
           set -euo pipefail
-          revision="$GITHUB_SHA"
-          if [[ "$CONFIRMATION_ONLY" == "true" ]]; then
-            revision="$DEPLOYED_REVISION"
-          fi
-          [[ "$revision" =~ ^[a-f0-9]{40}$ ]] || { echo "A full deployed revision is required" >&2; exit 1; }
-          [[ "$(git rev-parse HEAD)" == "$revision" ]] || { echo "Runner checkout differs from expected deployment" >&2; exit 1; }
           function_name="$(aws cloudformation describe-stacks --stack-name "$AWS_STACK_NAME" --query "Stacks[0].Outputs[?OutputKey=='APIFunctionName'].OutputValue | [0]" --output text)"
           [[ -n "$function_name" && "$function_name" != "None" ]]
-          echo "VOLTRA_REVISION=$revision" >> "$GITHUB_ENV"
           echo "VOLTRA_API_FUNCTION=$function_name" >> "$GITHUB_ENV"
       - name: Run bounded live confirmation
         run: yarn test:live

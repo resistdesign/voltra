@@ -1,3 +1,5 @@
+import { deepStrictEqual, ok, strictEqual } from "node:assert/strict";
+import { TypeInfoORMUpdateOperators } from "../../../common/TypeInfoORM";
 import {
   DeleteItemCommand,
   GetItemCommand,
@@ -795,3 +797,83 @@ export const runDynamoDBCanonicalBatchScenario = async () => {
     boundedCalls: calls,
   };
 };
+
+/** Verify the SDK command binds every SET and ADD operand exactly once. */
+export async function runDynamoDBUpdateExpressionScenario() {
+  const driver = new DynamoDBDataItemDBDriver<Record<string, unknown>, "id">({
+    tableName: "TestItems",
+    uniquelyIdentifyingFieldName: "id",
+  });
+  let command: unknown;
+  (driver as any).dynamoDBClient.send = async (input: unknown) => {
+    command = input;
+    return { Attributes: {} };
+  };
+  const { INCREMENT, DECREMENT } = TypeInfoORMUpdateOperators.NUMBER;
+  await driver.updateItem(
+    "original",
+    {
+      id: "replacement",
+      omitted: undefined,
+      score: 2,
+      score_decrement: "literal",
+      up: 3,
+      upZero: 0,
+      upNegative: -4,
+      downZero: 0,
+      downNegative: -5,
+    },
+    {
+      fieldOperators: {
+        score: DECREMENT,
+        up: INCREMENT,
+        upZero: INCREMENT,
+        upNegative: INCREMENT,
+        downZero: DECREMENT,
+        downNegative: DECREMENT,
+      },
+    },
+  );
+  ok(command instanceof UpdateItemCommand);
+  const {
+    Key,
+    UpdateExpression,
+    ExpressionAttributeNames,
+    ExpressionAttributeValues,
+  } = command.input;
+  deepStrictEqual(Key, { id: { S: "original" } });
+  ok(UpdateExpression && ExpressionAttributeNames && ExpressionAttributeValues);
+  const names = UpdateExpression.match(/#[a-zA-Z0-9_]+/g)!;
+  const values = UpdateExpression.match(/:[a-zA-Z0-9_]+/g)!;
+  deepStrictEqual(
+    names.slice().sort(),
+    Object.keys(ExpressionAttributeNames).sort(),
+  );
+  deepStrictEqual(
+    values.slice().sort(),
+    Object.keys(ExpressionAttributeValues).sort(),
+  );
+  const [set, add] = UpdateExpression.split(" ADD ");
+  ok(set.startsWith("SET "));
+  const bound = (pairs: string) =>
+    Object.fromEntries(
+      pairs.split(", ").map((pair) => {
+        const [name, value] = pair.split(/ = | /);
+        return [
+          ExpressionAttributeNames[name],
+          ExpressionAttributeValues[value],
+        ];
+      }),
+    );
+  deepStrictEqual(bound(set.slice(4)), { score_decrement: { S: "literal" } });
+  deepStrictEqual(bound(add), {
+    score: { N: "-2" },
+    up: { N: "3" },
+    upZero: { N: "0" },
+    upNegative: { N: "-4" },
+    downZero: { N: "0" },
+    downNegative: { N: "5" },
+  });
+  strictEqual(command.input.ReturnValues, "ALL_NEW");
+  return true;
+}

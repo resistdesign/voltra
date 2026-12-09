@@ -100,40 +100,25 @@ const buildUpdateExpression = (
   const attributeNames: Record<string, string> = {};
   const attributeValues: Record<string, any> = {};
 
-  for (const f in updatedItem) {
-    const value = updatedItem[f];
+  for (const [field, value] of Object.entries(updatedItem)) {
+    if (field === uniquelyIdentifyingFieldName || value === undefined) continue;
 
-    // IMPORTANT: DO NOT use the `uniquelyIdentifyingFieldName`.
-    if (f !== uniquelyIdentifyingFieldName && typeof value !== "undefined") {
-      const placeholderName = `#${f}`;
-      const placeholderValue = `:${f}`;
-      const operator = updateConfig?.fieldOperators?.[f];
+    const index = setExpressionParts.length + addExpressionParts.length;
+    const name = `#field${index}`;
+    const operand = `:value${index}`;
+    const operator = updateConfig?.fieldOperators?.[field];
+    const decrement = operator === TypeInfoORMUpdateOperators.NUMBER.DECREMENT;
 
-      attributeNames[placeholderName] = f;
-      attributeValues[placeholderValue] = convertToAttr(
-        value,
-        DYNAMODB_MARSHALL_OPTIONS,
-      );
+    attributeNames[name] = field;
+    attributeValues[operand] = convertToAttr(
+      decrement ? -(value as number) : value,
+      DYNAMODB_MARSHALL_OPTIONS,
+    );
 
-      if (operator === TypeInfoORMUpdateOperators.NUMBER.INCREMENT) {
-        addExpressionParts.push(`${placeholderName} ${placeholderValue}`);
-        continue;
-      }
-
-      if (operator === TypeInfoORMUpdateOperators.NUMBER.DECREMENT) {
-        const decrementPlaceholderValue = `:${f}_decrement`;
-
-        addExpressionParts.push(
-          `${placeholderName} ${decrementPlaceholderValue}`,
-        );
-        attributeValues[decrementPlaceholderValue] = convertToAttr(
-          -(value as number),
-          DYNAMODB_MARSHALL_OPTIONS,
-        );
-        continue;
-      }
-
-      setExpressionParts.push(`${placeholderName} = ${placeholderValue}`);
+    if (decrement || operator === TypeInfoORMUpdateOperators.NUMBER.INCREMENT) {
+      addExpressionParts.push(`${name} ${operand}`);
+    } else {
+      setExpressionParts.push(`${name} = ${operand}`);
     }
   }
 
