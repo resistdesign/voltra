@@ -57,7 +57,7 @@ export type DataItemDBDriverConfig<
   /**
    * Optional identifier generator for new items.
    */
-  generateUniqueIdentifier?: (targetItem: ItemType) => string;
+  generateUniqueIdentifier?: (targetItem: ItemType) => string | number;
   /**
    * Optional DB-specific configuration payload.
    */

@@ -74,3 +74,11 @@ The authoritative execution/recovery instructions and pending-live status remain
 - [x] Verify comments/docs only, record the result, and return this plan to complete under the owner's existing plan-closure direction.
 
 Verification: both class JSDoc blocks and the README prominently state testing-only one-offs and explicitly reject this subclass/protected-client pattern as recommended driver usage. Source comparison excluding JSDoc and empty lines confirms executable TypeScript is unchanged; documentation links and whitespace checks pass. No behavior or test expectations changed.
+
+
+## Owner-requested identifier typing follow-up
+
+- [x] Widen only generateUniqueIdentifier's return type to string | number.
+- [x] Check source and runner TypeScript, then retain this plan as complete under the owner's existing closure direction.
+
+Verification: `yarn tsc --noEmit -p tsconfig.json` and `yarn test:live:types` both pass. The only source change is the callback return union; runtime behavior is unchanged.
