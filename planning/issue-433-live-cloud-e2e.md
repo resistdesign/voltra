@@ -45,3 +45,15 @@ One focused confirmation suite covers the complete shipped #428–#431 initiativ
 - site/testing/KNOWN_FAILURES.md: owner-review reproduction and native work evidence.
 
 Next: collect final checks and delivery result, then owner review of the blocking planner reproduction and normal owner-controlled workflow/deployment handoff. Do not mark merge readiness or archive this plan.
+
+## Final delivery and verification record
+
+Implementation commit: `7dacee7e7` (`test: add bounded live cloud confirmation suite`), authored by resistdesign-agents[bot]. No existing #433 PR was found. The scoped push was attempted once with `/home/rose/.local/lib/github-app-contributor/bin/git push --set-upstream origin HEAD` and rejected:
+
+> refusing to allow a GitHub App to create or update workflow `.github/workflows/site-iac.yml` without `workflows` permission
+
+No remote branch/PR was created, no alternate credentials were used, and no workaround stripping required workflow changes was attempted. The whole focused implementation remains on local `feat/433-live-cloud-e2e` for owner review/push. A follow-up local handoff commit records this result and removes a trailing blank line from the sample report; it does not change the required failing assertion.
+
+Final checked results: 1,071 core + 58 native + 6 DBX pass; full-source and runner TypeScript pass; package/declarations, export and consumer checks pass; demo TypeInfo/API/app/IaC builds pass; generated main resource comparison preserves all 27 existing resources and adds only the seven approved canonical tables; workflow YAML parses. The 41-case memory rehearsal passes. The offline native probe remains 14 PASS/1 FAIL and the full router/client rehearsal remains 61 PASS/3 FAIL due to the documented selectivity violation; exact fixture cleanup completes. The local example records 145 HTTP and 305 private invocations, 31,072 support SDK commands and ~22 seconds **with doubles**; these are not AWS usage/timing/cost measurements. Its per-action cleanup proxy is 16,065 commands, so the finite reserve is 20,000 support commands and three minutes, within the 60,000-command / 12-minute total bounds. Production query budgets are unchanged.
+
+Required next action: owner review/direction for the planner correction in site/testing/KNOWN_FAILURES.md. Owner-controlled workflow push and an authorized real deployment/confirmation remain pending. This task is not represented as fully accepted, merge-ready, live-verified or archived.

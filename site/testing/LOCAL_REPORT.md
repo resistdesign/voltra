@@ -168,4 +168,3 @@ This is an offline rehearsal with SDK/HTTP doubles. It is not live AWS confirmat
 | Scenario | Result | Expected | Observed | ms |
 |---|---|---|---|---:|
 | exact manifest teardown | PASS | All owned canonical rows removed; native incident/index cleanup; tombstones retained | { recordsChecked: 542, retained: 'versioned authority tombstones; ordinary Health telemetry retention' } | 4220 |
-

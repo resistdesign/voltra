@@ -65,7 +65,8 @@ try {
     await fs.writeFile(
       process.env.VOLTRA_LOCAL_EXAMPLE,
       "This is an offline rehearsal with SDK/HTTP doubles. It is not live AWS confirmation.\n\n" +
-        markdown,
+        markdown.trimEnd() +
+        "\n",
     );
   }
   const failures = report.results.filter((r: any) => r.status !== "PASS");
