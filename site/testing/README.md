@@ -2,7 +2,7 @@
 
 `yarn test:live` verifies an explicitly identified **already deployed** demo. It never deploys, migrates shared data, publishes a package or makes a release decision. A passing local rehearsal is not cloud evidence. Read `live-e2e-results/report.md` (also printed and appended to the Actions summary); required failures/skips give a nonzero exit. The JSON report retains individual expectations/observations and measured work.
 
-**Current acceptance blocker:** the isolated semijoin cost probe correctly fails: 565 native rows and 21→53 read growth. See [KNOWN_FAILURES.md](./KNOWN_FAILURES.md) and the [offline report](./LOCAL_REPORT.md). No real cloud run has been performed.
+**Planner regression resolved:** the unchanged isolated semijoin probe now uses 16 reads with 45 rows in the native rehearsal, and small/large work stays 16→16 reads. The complete offline runner passes 64 scenarios. See [regression history and correction](./KNOWN_FAILURES.md) and the [offline report](./LOCAL_REPORT.md). Real cloud confirmation and workflow-capable delivery remain pending.
 
 ## Execution
 
@@ -89,3 +89,5 @@ This visits only the reconstructed exact manifest and durable Health manifest, p
 ## Validation defects discovered by this suite
 
 Local rehearsal initially produced 34 PASS/2 FAIL: numeric-primary comparison with a string returned `{valid:false,error:{code:"NONE"},errorMap:{}}`, and an update of `CommunityMember.immutableLabel` returned INVALID_TYPE after losing the denial reason. The focused fixes preserve scalar validation descriptors in `validateSearchFields` and propagate the first denied field operation in `validateTypeOperationAllowed`. They do not allow previously denied requests or change query strategies. Nearby JSON regressions retain these reproductions for owner review. The runner/router rehearsal additionally found that the demo error filter hid typed cursor/order codes; it now exposes only known IndexQueryErrorCode values. These are diagnostic corrections, not an authorization or query-planning refactor. Final local results are recorded in the active plan. No cloud execution is implied by this record.
+
+The owner-authorized planner correction admits bounded lazy expansions to conjunction selectivity probes instead of automatically letting a broad exact scope win. It preserves selective singleton/text drivers, shared budgets, bounded replay and logical positions. The regression assertions and fixture size were not changed; see KNOWN_FAILURES.md for the original evidence and added native/generic coverage.

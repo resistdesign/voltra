@@ -126,6 +126,17 @@
         "allDenied": true,
         "sharedBudget": true
       }
+    },
+    {
+      "export": "runScopedScalarConjunctionCost",
+      "conditions": [],
+      "operation": "DEEP_EQUALS",
+      "expectation": {
+        "memory": true,
+        "dynamo": true,
+        "s3": true,
+        "canonical": true
+      }
     }
   ]
 }

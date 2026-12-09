@@ -125,7 +125,14 @@ for the public predicate. Logical-to-physical field mappings apply on both sides
 Null/missing, wrong-schema and non-finite scalar values cannot provide witnesses;
 non-primary empty strings, numeric zero and false retain strict scalar equality.
 
-Both expansions use the same bounded request-local source utility. A bounded
+Both expansions use the same bounded request-local source utility. Conjunction
+planning lets these bounded expansions compete with ordinary sources through
+shared-budget selectivity probes, so a broad exact outer scope does not
+systematically hide a sparse semijoin. A complete small domain can drive;
+intermediate empty/small pages do not prove completion. Selective ordinary
+singleton/text sources still avoid broader expansions. Only a bounded prefix is
+replayed within the request, respecting batch limits and logical seeks; public
+positions never include planning receipts or probe buffers. A bounded
 recent-projection set avoids repeated scalar expansions; root results deduplicate
 through the common planner. Individual child order does not establish a global
 root order for a multi-value expansion. Small independent candidate domains use bounded exact sorting;

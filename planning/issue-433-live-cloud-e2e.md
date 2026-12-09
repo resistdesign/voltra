@@ -1,59 +1,67 @@
 # Issue #433 — Live cloud E2E confirmation
 
 Source: https://github.com/resistdesign/voltra/issues/433
-Start: 2026-12-08, current main aa229585b. Dedicated branch: feat/433-live-cloud-e2e.
-Status: implementation prepared; **blocked acceptance / not merge-ready**. Preserve the required failing selectivity assertion. No deployment, live mutation, release, review or merge has been performed.
+Start: 2026-12-08 from main aa229585b. Branch: feat/433-live-cloud-e2e.
+Current status (2026-12-09): **local implementation and engineering verification complete; planner defect corrected**. PR delivery and real cloud confirmation remain external blockers. No deployment, live mutation, release, review, merge or credential bypass has occurred. Keep this active plan until outstanding acceptance/delivery requirements and owner acceptance are resolved.
 
 ## Goal and acceptance
 
-One focused confirmation suite covers the complete shipped #428–#431 initiative using generated persisted TypeInfo, existing canonical/IaC/driver infrastructure, independent expectations, bounded isolated fixtures, readable reports and post-deployment execution. No DAC, cursor buffers/secrets, new indexing infrastructure, release gates, unauthorized deployment or shared-data rebuild. A local report is never cloud evidence. Close/archive only after all requirements are met and owner acceptance, per AGENTS.md.
+One focused suite covers shipped #428–#431 through generated persisted TypeInfo, existing canonical/IaC/driver infrastructure, independent expectations, isolated bounded fixtures, readable reports and post-deployment execution. Preserve storage isolation, stateless position-only cursors, application-owned authorization, typed canonical relationships and bounded lifecycle/Health behavior. No DAC, cursor/result buffers across requests, cursor secrets, new indexing infrastructure, release gates or shared-data rebuild. Local evidence is never cloud evidence.
 
 ## Ordered checklist
 
-- [x] 1. Inspect shipped contracts, completed initiative/#430/#431 records, query guide, demo routes, provisioning, diagnostics and workflows; define coverage, isolation and finite budgets.
+- [x] 1. Inspect shipped contracts, completed initiative/#430/#431 records, query guide, demo routes, provisioning, diagnostics and workflows; define coverage, isolation and budgets.
 - [x] 2. Add generated community/member/post/comment/catalog/restricted collections and numeric index-free receipts; preserve Person/Car, persisted scope and existing resources.
-- [x] 3. Implement exact conditional fixtures, IAM-only support, bounded client/revision readiness, report collection/grouping, recovery manifests, independent cleanup and explicit failures.
-- [x] 4. Implement core/schema/CRUD/field/text/Boolean/set/scalar/pagination/relationship/restriction/MCP/S3 scenarios with independent exact results, including string/numeric zero, self/typed endpoints, strict scalars and live position behavior.
-- [x] 5. Implement protected native selectivity/controlled growth/Health preview+apply/identity/text/structured/mirror/locator/orphan/schema/CAS scenarios through existing services/drivers. Required selectivity assertions intentionally expose a framework failure; do not count them as passing.
-- [x] 6. Integrate post-deploy/manual workflow, API/app revision markers, local-only PR checks, grouped job summary/artifacts, documented coverage/cost/limits/recovery. release-npm.yml unchanged.
-- [~] 7. Verify implementation and reconcile acceptance. Existing core/native/DBX/types/build/export/consumer/app/API/IaC checks pass; new local runner fails the required planner cost assertion. No acceptance claim until owner-directed correction is implemented and verified.
-- [~] 8. Commit/deliver one focused PR, retain explicit framework/live/delivery blockers and exact confirmation command. No owner-authorized deployment or real cloud report exists. Configured App lacks workflow-write capability; do not bypass it with human credentials. Delivery result follows below.
+- [x] 3. Implement exact conditional fixtures, IAM-only support, bounded client/revision readiness, grouped reports, recovery manifests, independent cleanup and explicit failures.
+- [x] 4. Implement schema/CRUD/field/text/Boolean/set/scalar/pagination/relationship/restriction/MCP/S3 scenarios with independent exact results, typed zero/self endpoints, strict scalars and live position behavior.
+- [x] 5. Implement native selectivity/controlled growth/Health preview+apply/identity/text/structured/mirror/locator/orphan/schema/CAS scenarios through existing services/drivers. Correct the discovered selectivity defect under explicit owner authorization; all unchanged assertions pass locally.
+- [x] 6. Integrate post-deploy/manual workflow, API/app revision markers, local PR checks, job summary/artifacts, coverage/cost/limits/recovery docs. release-npm.yml unchanged.
+- [x] 7. Verify implementation and reconcile acceptance: core/native/DBX/types/build/export/consumer/app/API/IaC plus unchanged local confirmation checks pass. This is engineering verification, not live confirmation.
+- [~] 8. Deliver one focused PR and real cloud report through normal owner-approved paths. The scoped App lacks workflow-write permission; do not bypass it with human credentials or strip required workflow changes. No authorized deployment/cloud run exists. Exact pending steps and delivery results are below.
 
-## Actual engineering evidence
+## Owner-authorized planner correction — 2026-12-09
 
-- `NODE_AUTH_TOKEN='' yarn test`: **1,071 core + 58 native**, no failures.
+The owner explicitly authorized fixing the underlying defect in this branch without weakening tests, increasing budgets or adding infrastructure; consult before a substantial architectural change. The correction fits the existing CandidateSource/set planner and needs no new architecture.
+
+- [x] Diagnose/correct generic source selection: broad exact scopes previously excluded unordered lazy expansions from competing selectivity probes.
+- [x] Preserve shared-budget bounded probes, prefix replay/seek semantics, selective ordinary drivers and storage-neutral execution. Add adversarial and native regressions.
+- [x] Run unchanged confirmation plus core/native/DBX/types/package/export/consumer/API/app/IaC checks; refresh the actual offline report and reconcile the historical failure record.
+- [~] Commit the correction and complete the owner handoff, recording the scoped delivery result. External workflow permission and authorized real deployment remain blockers; never claim live confirmation or archive prematurely.
+
+The generic bounded expansion source advertises an optional selectivity-probe hint. Conjunction planning admits it as a challenger to ordinary sources, requires terminal completion to establish a small domain, and bounds probes by existing candidate/read/page limits. The already charged prefix is replayed only within the request, respecting requested batch sizes and logical seeks. A singleton/cheap text source still avoids broad expansion. No source receipt, candidate list, anchor or execution state enters public v3 cursors. No query limits, driver contracts, persisted formats, permissions or infrastructure were changed by the correction.
+
+## Current verification results
+
+All Yarn checks used `NODE_AUTH_TOKEN=''` solely for existing config expansion; no credentials were read or persisted.
+
+- `yarn test`: **1,077 core + 58 native pass** (includes five new generic probe regressions and one native conjunction regression across memory/DynamoDB/S3/canonical adapters).
 - `yarn test:dbx:med`: **6 pass**.
-- Full-source TypeScript, runner TypeScript, package/declarations build, export validation, consumer smoke, generated demo TypeInfo, demo API, Astro/TypeDoc app and IaC builds pass at checkpoints. Final reconciliation reruns are recorded below.
-- Consumer/scoped Health/mapped/root-first/plan-change memory rehearsal: **41 pass**. This is local evidence only.
-- Native SDK rehearsal: required isolated semijoin performance probe returns correct p0,p2,p4 but examines **565 rows/candidates, 53 reads**, versus the 100-row expectation. Controlled small/large reads grow **21 → 53** (allowed +5). Standalone native: **14 PASS / 1 FAIL**. Full router/client runner: **61 PASS / 3 FAIL** including the growth assertion and required-native wrapper. All owned fixtures clean up; a foreign ambient post and foreign numeric-zero conflict survive the offline ownership/recovery rehearsal.
-- Before adding the stronger isolation guard, the full offline runner had 64 passing scenarios and an injected transport-failure rehearsal demonstrated nonzero failure plus complete finally cleanup. Those historical passes do not supersede the final blocking selectivity evidence.
-- Exact fixture scope: **542 canonical rows / 66 edges**. Native actions run sequentially except one two-write contention scenario. Counts and duration in the sample report are local SDK/HTTP-double measurements, not actual AWS requests, capacity or dollar costs.
-- Generated IaC comparison: **all 27 existing resources preserved**, only seven PAY_PER_REQUEST canonical tables added, receipt primary key N, other keys S; no new index/GSI/bucket/queue/service/scheduler. API function changes are only generated collection environment refs. Lambda timeout/memory/IAM resources unchanged. Comparison script: scripts/live-e2e/check-iac.mjs with a generated main baseline.
-- Focused diagnostic defects discovered and corrected with nearby JSON specs: scalar validation reasons were discarded; denied field operation reason was lost; demo RPC error filtering hid typed cursor/order codes. These narrow diagnostics corrections do not change permissions or query strategies.
-- Startup without full deployed SHA/function fails visibly before mutations. Workflow YAML parses and diff whitespace checks pass. No release workflow changes.
+- Focused planner + cross-type review JSON specs: **15 pass**. Cover sparse/multi-page/empty probes, replay sizing and continuation, selective singleton/text drivers, broad fallback, non-advancement/oversized pages/hard budget errors, 1,000 unrelated scoped roots, foreign isolation, compound order, overlap/deduplication and fresh/deleted-boundary positions.
+- `yarn test:live:local`: **41 memory**, **15 native SDK-double**, **64 full client/router normal-run scenarios pass**. The deliberate transport-failure run retains its expected single FAIL/nonzero result and proves complete finally cleanup; its enclosing failure-path harness passes. Required scenarios were not skipped, weakened or retried to obtain success.
+- The original native cost assertion remains **100 rows/reads**, with the original fixture and bounds unchanged. Native rehearsal with a foreign ambient row observes **45 rows / 16 reads**, versus historical 565 / 53. The full runner observes **44 rows / 16 reads**; controlled growth from 3 to 520 unrelated roots stays **16 → 16 reads** (allowed growth +5). Zero scans/writes during the query. The correct p0,p2,p4 result remains unchanged.
+- `yarn tsc --noEmit -p tsconfig.json`, `yarn test:live:types`, `yarn build` (package/declarations), `yarn test:exports`, `yarn test:consumer`, `yarn site:build:demo-types`, `yarn site:build:api`, `yarn site:build:app` (Astro/TypeDoc), `yarn site:build:iac` pass. Regenerated TypeInfo matches the committed schema.
+- Generated IaC comparison preserves **all 27 existing resources** and adds exactly seven approved PAY_PER_REQUEST canonical tables, one numeric receipt primary; no new index/GSI/bucket/queue/service/scheduler. Correction adds no resource changes. API function changes relative to main are only collection environment refs; timeout, memory and IAM resources unchanged. The main baseline comparison uses scripts/live-e2e/check-iac.mjs.
+- Workflow YAML parses; whitespace and release-workflow preservation checks pass. Startup without full deployed SHA/function fails visibly before mutations.
+- Exact fixture scope: **542 rows / 66 edges**, original limits unchanged. The corrected sample records 145 HTTP / 305 private invocations, 30,963 support SDK commands and ~17 seconds **with doubles**, complete cleanup. This is not measured AWS timing, capacity, cost or billing. Existing 20,000-command / three-minute cleanup reserve stays within 60,000 support commands / 12-minute total bounds; production query budgets are untouched.
 
-## Required blockers and remaining work
+## Historical discovery and delivery context
 
-1. **Framework selectivity:** preserve the run-scoped AND + scalar semijoin assertion; source-first native expansion must avoid a root-domain walk. Exact reproduction, independent expectations, measured evidence and investigation boundary: site/testing/KNOWN_FAILURES.md. Per issue #433, record for owner review rather than silently expanding this suite into a major planner refactor or weakening tests. Owner direction is required for the correction; keep acceptance incomplete.
-2. **Real deployment:** none is authorized/performed. After owner-approved deployment of this exact revision (API and app), the normal site workflow automatically runs the suite once after both deploy jobs. Manual equivalent: `VOLTRA_REVISION=<full-deployed-sha> VOLTRA_API_FUNCTION=<deployed-demo-function> AWS_REGION=us-east-1 yarn test:live`. Confirmation-only dispatch of site-iac.yml accepts the same deployed SHA without redeployment. Readiness must match both revision markers; do not certify a stale API/site. Live work/duration/cost calibration remains outstanding. Do not invoke the suite against shared AWS resources without authorization.
-3. **PR delivery:** scoped GitHub App only; workflow-file push capability is not granted by the host integration. Never fall back to human credentials, alter protections, merge, or enable auto-merge. Keep this active plan until actual delivery/acceptance resolves the blockers.
+Before owner-authorized correction, the native rehearsal had 14 PASS/1 FAIL and full runner 61 PASS/3 FAIL: correct IDs but 565 examined rows and read growth 21→53. The prior failed evidence was recorded for owner review rather than weakening isolation or limits. site/testing/KNOWN_FAILURES.md now records the resolved cause and regression history; LOCAL_REPORT.md is the corrected actual offline sample.
 
-## Handoff artifacts
+The suite also found narrowly corrected diagnostic propagation bugs: scalar validation reasons were discarded, denied field operation reasons were lost, and the demo filter hid typed cursor/order codes. Nearby JSON specs cover them; they do not change permissions or query strategies.
 
-- site/testing/README.md: full coverage matrix, commands, ownership/auth boundary, finite budgets, observation limits, cost assumptions and abandoned-fixture recovery.
-- site/testing/LOCAL_REPORT.md: grouped **offline** report with expected/actual outcomes and the required failure.
-- site/testing/KNOWN_FAILURES.md: owner-review reproduction and native work evidence.
-
-Next: collect final checks and delivery result, then owner review of the blocking planner reproduction and normal owner-controlled workflow/deployment handoff. Do not mark merge readiness or archive this plan.
-
-## Final delivery and verification record
-
-Implementation commit: `7dacee7e7` (`test: add bounded live cloud confirmation suite`), authored by resistdesign-agents[bot]. No existing #433 PR was found. The scoped push was attempted once with `/home/rose/.local/lib/github-app-contributor/bin/git push --set-upstream origin HEAD` and rejected:
+Initial implementation commits: 7dacee7e7 (suite) and f95ff84dc (handoff), authored by resistdesign-agents[bot]. No #433 PR was found in either delivery audit. The original scoped push was rejected:
 
 > refusing to allow a GitHub App to create or update workflow `.github/workflows/site-iac.yml` without `workflows` permission
 
-No remote branch/PR was created, no alternate credentials were used, and no workaround stripping required workflow changes was attempted. The whole focused implementation remains on local `feat/433-live-cloud-e2e` for owner review/push. A follow-up local handoff commit records this result and removes a trailing blank line from the sample report; it does not change the required failing assertion.
+No alternate credentials or workflow-stripping workaround was used. Current correction delivery is recorded after the final scoped attempt below.
 
-Final checked results: 1,071 core + 58 native + 6 DBX pass; full-source and runner TypeScript pass; package/declarations, export and consumer checks pass; demo TypeInfo/API/app/IaC builds pass; generated main resource comparison preserves all 27 existing resources and adds only the seven approved canonical tables; workflow YAML parses. The 41-case memory rehearsal passes. The offline native probe remains 14 PASS/1 FAIL and the full router/client rehearsal remains 61 PASS/3 FAIL due to the documented selectivity violation; exact fixture cleanup completes. The local example records 145 HTTP and 305 private invocations, 31,072 support SDK commands and ~22 seconds **with doubles**; these are not AWS usage/timing/cost measurements. Its per-action cleanup proxy is 16,065 commands, so the finite reserve is 20,000 support commands and three minutes, within the 60,000-command / 12-minute total bounds. Production query budgets are unchanged.
+## External acceptance requirements
 
-Required next action: owner review/direction for the planner correction in site/testing/KNOWN_FAILURES.md. Owner-controlled workflow push and an authorized real deployment/confirmation remain pending. This task is not represented as fully accepted, merge-ready, live-verified or archived.
+- **Workflow-capable owner delivery:** the whole focused branch includes required workflow changes. If the scoped App rejection persists, an authorized owner must push it and create the single PR. No agent formal review, merge, auto-merge, protections/admin changes or human-credential fallback is permitted.
+- **Authorized cloud confirmation:** after owner-approved deployment of this exact revision (API and app), the site workflow confirms it once after both deploy jobs. Manual equivalent: `VOLTRA_REVISION=<full-deployed-sha> VOLTRA_API_FUNCTION=<deployed-demo-function> AWS_REGION=us-east-1 yarn test:live`. Confirmation-only dispatch of site-iac.yml uses the same deployed SHA without redeployment. Both revision markers must match. Actual cloud duration/work/cost calibration and readable cloud report remain outstanding; do not run privileged fixture/fault actions without authorization.
+- **Owner acceptance/archive:** leave this plan active until assigned requirements are met and the owner agrees. No merge readiness or actual AWS behavior is claimed from offline checks.
+
+Handoff artifacts: site/testing/README.md (coverage, commands, bounds, auth/ownership, costs/limits/recovery), LOCAL_REPORT.md (actual corrected offline evidence), KNOWN_FAILURES.md (resolved regression history), and src/api/ORM/CROSS_TYPE_QUERIES.md (planner behavior and preserved contracts).
+
+Next: commit the verified correction and attempt scoped delivery; record any external permission/deployment blocker without bypassing it.

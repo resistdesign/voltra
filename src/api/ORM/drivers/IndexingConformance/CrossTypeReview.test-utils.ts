@@ -1083,3 +1083,133 @@ export const runScalarPreIOAndBudget = async () => {
     sharedBudget: codes.every((code) => code === "INDEX_QUERY_BUDGET_EXCEEDED"),
   };
 };
+
+/** Broad exact outer scopes must not hide a sparse scalar expansion; verify native work and fresh-page positions. */
+export const runScopedScalarConjunctionCost = async () => {
+  const results = [];
+  for (const kind of kinds) {
+    const samples = [];
+    for (const unrelated of [0, 1000]) {
+      const f = await scalarFixture(kind);
+      f.map.Car.fields!.scope = scalarField("string");
+      reconfigure(f);
+      f.config.indexing.limits = {
+        ...f.config.indexing.limits,
+        maxBackendPages: 48,
+        maxCandidates: 80,
+        maxSortCandidates: 4,
+      };
+      await f
+        .orm()
+        .create("Contact", {
+          id: "catalog-z",
+          rank: 0,
+          code: "needle",
+          flag: true,
+        });
+      for (const [id, scope, rank] of [
+        ["zz-1", "own", 1],
+        ["zz-2", "own", 1],
+        ["zz-3", "own", 2],
+        ["foreign", "other", 1],
+      ] as const)
+        await f.orm().create("Car", { id, scope, rank, code: "needle" });
+      for (let n = 0; n < unrelated; n++)
+        await f
+          .orm()
+          .create("Car", {
+            id: `a-${String(n).padStart(4, "0")}`,
+            scope: "own",
+            rank: 0,
+            code: "unrelated",
+          });
+      let rows = 0,
+        rootWalks = 0;
+      const terms = f.config.indexing.backend.values.terms,
+        query = terms.query.bind(terms);
+      terms.query = async (field, mode, value, paging) => {
+        if (field === typeIdentityField("Car")) rootWalks++;
+        const page = await query(field, mode, value, paging);
+        rows += page.candidateIds.length;
+        return page;
+      };
+      for (const method of ["all", "between", "gte", "lte"] as const) {
+        const ranges = f.config.indexing.backend.values.ranges as any,
+          read = ranges[method].bind(ranges);
+        ranges[method] = async (field: string, ...args: any[]) => {
+          if (field === qualifyIndexField("Car", "rank")) rootWalks++;
+          return read(field, ...args);
+        };
+      }
+      for (const type of ["Contact", "Car"]) {
+        f.drivers[type].listItems = async () => {
+          throw new Error("Scoped scalar used a canonical scan");
+        };
+        f.drivers[type].listItemsByIdentity = async () => {
+          throw new Error("Scoped scalar walked canonical identities");
+        };
+      }
+      f.reset();
+      const criteria: SearchCriteria = {
+        and: [eq("scope", "own"), scalarQuery()],
+      };
+      const identity = await collect(f, "Car", { criteria }, 2);
+      const compound = await collect(
+        f,
+        "Car",
+        {
+          criteria,
+          sortFields: [{ field: "rank", reverse: true }, { field: "code" }],
+        },
+        2,
+      );
+      const bounded = rows < 96 && rootWalks === 0 && f.metrics.writes === 0;
+      await f.orm().delete("Car", "foreign");
+      const overlap = await collect(
+        f,
+        "Car",
+        {
+          criteria: {
+            or: [criteria, { and: [eq("scope", "own"), eq("id", "zz-2")] }],
+          },
+        },
+        1,
+      );
+      const first = await f
+        .orm()
+        .list("Car", { criteria, itemsPerPage: 1 }, ["id"]);
+      await f.orm().delete("Car", "zz-1");
+      const resumed = await collect(
+        f,
+        "Car",
+        { criteria, cursor: first.cursor },
+        1,
+      );
+      samples.push({
+        bounded,
+        overlap: overlap.ids.join() === "zz-1,zz-2,zz-3",
+        exact:
+          identity.ids.join() === "zz-1,zz-2,zz-3" &&
+          compound.ids.join() === "zz-3,zz-2,zz-1",
+        position:
+          first.items[0]?.id === "zz-1" && resumed.ids.join() === "zz-2,zz-3",
+        logical: [...identity.tokens, ...compound.tokens].every((token) => {
+          const value = JSON.parse(token);
+          return (
+            value.version === 3 &&
+            Object.keys(value).sort().join() === "after,query,version"
+          );
+        }),
+      });
+    }
+    results.push(
+      samples.every((sample) => Object.values(sample).every(Boolean)),
+    );
+  }
+  return {
+    memory: results[0],
+    dynamo: results[1],
+    s3: results[2],
+    canonical: results[3],
+  };
+};

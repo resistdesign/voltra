@@ -41,6 +41,7 @@ export const boundedExpansionSource = <Anchor>(config: {
   return {
     key: config.key,
     kind: "boolean",
+    probeForSelectivity: true,
     read: async (paging, budget) => {
       if (!paging.cursor) {
         upstream = await config.upstream(budget);
