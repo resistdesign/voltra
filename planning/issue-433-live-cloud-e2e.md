@@ -105,7 +105,7 @@ The previous local-completion statement is superseded by this review. Preserve a
 
 - [x] R1. Complete deterministic mutation inventory, pre-mutation exact reservations, owned/absent/conflict handling, trusted denied-type cleanup, alternate mapping/fault recovery, guarded canonical deletion and focused derived verification. Add accepted-negative, committed-error, interrupted/retried cleanup and foreign-zero regressions.
 - [x] R2. Time/work-aware phase batches, realistic isolated teardown reserve, ambiguous-work accounting, incremental observations/recovery positions, per-phase timing/capacity and documented AWS estimates. Add injected-clock/slow/failed-transport tests.
-- [~] R3. Rehearse normal and failure paths, run relevant core/native/DBX/types/package/consumer/demo/IaC checks, refresh reports/docs and update this existing draft PR. Real cloud calibration remains pending owner-approved deployment.
+- [x] R3. Rehearse normal and failure paths, run relevant core/native/DBX/types/package/consumer/demo/IaC checks, refresh reports/docs and update this existing draft PR. Real cloud calibration remains pending owner-approved deployment.
 
 
 ### Review implementation evidence
@@ -116,7 +116,7 @@ Targeted native SDK-double tests exercise interrupted seed at a time-aware bound
 
 R2 keeps 60,000 private commands total and production budgets unchanged, with 30,000 / 350 invocations reserved for cleanup. Suite duration is 45 minutes including 20-minute cleanup; workflow ceiling is 55 minutes. Batches are at most 20 seed rows / eight edges / 12 cleanup rows, return exact progress at soft 18 seconds / 1,600 commands, and retain existing 2,000/12,000 invocation command ceilings and 30-second Lambda timeout. No dependency, service, resource, cloud memory or production timeout was added or enlarged; no required fixture cardinality or meaningful assertion was reduced. Private capacity requests/aggregation, failures/retries/unknown allowance, per-phase duration/invocations, consumer requests, progress and cost arithmetic are reported without inventing billed duration. README links official 2026-12-09 pricing and explains the provisional $0.02–$0.10 envelope, public-runner policy, retention and cross-store concurrency/recovery limitations.
 
-R3 verification completed locally: core 1,077 + native 58, DBX six; source and runner TypeScript; package/declarations/exports/consumer; generated TypeInfo/API/app/IaC all pass. Resource comparison again preserves 27 old resources + exactly seven approved canonical tables. The full local suite passes after the additional denied-evidence assertion; delivery is the remaining R3 action. Real AWS deployment/calibration and owner acceptance remain pending; this plan remains active.
+R3 verification completed locally: core 1,077 + native 58, DBX six; source and runner TypeScript; package/declarations/exports/consumer; generated TypeInfo/API/app/IaC all pass. Resource comparison again preserves 27 old resources + exactly seven approved canonical tables. The full local suite passes after the additional denied-evidence assertion; the scoped push and existing PR update are recorded below. Real AWS deployment/calibration and owner acceptance remain pending; this plan remains active.
 
 
 ### Final review verification — 2026-12-09
@@ -129,3 +129,10 @@ R3 verification completed locally: core 1,077 + native 58, DBX six; source and r
 - Source/runner TypeScript, package build/declarations, exports, consumer smoke, generated TypeInfo/API/app/IaC all pass. Resource comparison preserves **27 old + exactly seven approved canonical tables**. Generated TypeInfo, production planner, IaC and release workflow are unchanged by this review correction. Workflow YAML parses and `git diff --check` passes. The only workflow correction is confirmation-job duration (18→55 minutes); no deployment behavior or release gate was added.
 
 Recommendation after owner review: use one normal owner-approved deployment of the reviewed revision, allow its existing single post-deploy confirmation job to run after both deployments, then review the actual capacity/phase-duration/cleanup report before changing any provisional estimate. No cloud confirmation is claimed and no deployment is performed here. Overall plan row 8 remains incomplete for that evidence and owner acceptance. R3 delivery is recorded below after the scoped push/PR update.
+
+
+### Review correction delivery
+
+Implementation commit **3728e1e41**, `test: make live fixture recovery failure-safe and measurable`, was pushed successfully through the scoped GitHub App to the existing branch and **draft PR #437**. The existing PR description now maps review 6265826363 to the exact corrections, normal/safety evidence, measured local workload/storage, pricing assumptions and pending real cloud acceptance. No competing PR, formal review, merge, deployment or infrastructure change was made. R1–R3 are complete for this review response. Overall row 8 remains incomplete solely for owner-approved live confirmation/calibration and owner acceptance/archive; no merge readiness is claimed.
+
+Next: owner review of PR #437's corrections, then the normal owner-approved deployment and one real confirmation report.
