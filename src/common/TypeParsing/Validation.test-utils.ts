@@ -776,3 +776,28 @@ export const runNonExhaustiveArrayPatternScenario = () => {
     index1Code: itemErrorMap[1]?.[0]?.code ?? null,
   };
 };
+
+/** A denied field update reports its actual restriction before field value validation. */
+export const runDeniedFieldOperationReason = () => {
+  const result = validateTypeInfoValue(
+    { value: "changed" },
+    "Restricted",
+    {
+      Restricted: {
+        fields: {
+          value: {
+            type: "string",
+            array: false,
+            readonly: false,
+            optional: false,
+            tags: { deniedOperations: { UPDATE: true } },
+          },
+        },
+      },
+    },
+    true,
+    undefined,
+    TypeOperation.UPDATE,
+  );
+  return { valid: result.valid, error: result.error.code };
+};

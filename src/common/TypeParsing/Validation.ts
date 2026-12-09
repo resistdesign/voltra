@@ -749,6 +749,9 @@ export const validateTypeOperationAllowed = (
       results.valid = getValidityValue(results.valid, vFValid);
 
       if (!vFValid) {
+        if (results.error.code === ERROR_MESSAGE_CONSTANTS.NONE) {
+          results.error = vFError;
+        }
         results.errorMap[vF] = [vFError];
       }
     }

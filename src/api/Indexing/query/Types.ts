@@ -248,6 +248,9 @@ export type CandidateSource = {
   kind: "term" | "range" | "text" | "all" | "boolean";
   ordering?: IndexOrderBy[];
   estimate?: { upperBound?: number; expected?: number };
+  /** Admit a bounded lazy source to selectivity probes alongside exact sources.
+   * This is a planning hint, never a cardinality or ordering guarantee. */
+  probeForSelectivity?: true;
   read(
     options: { limit: number; cursor?: string; after?: VerifiedIndexCandidate },
     budget: CandidateExecutionBudget,

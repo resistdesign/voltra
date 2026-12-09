@@ -111,23 +111,32 @@ export const validateSearchFields = (
               : [value];
 
             for (const tVO of targetValueOptions) {
-              const { valid: valueIsValid, errorMap: valueErrorMap } =
-                validateTypeInfoFieldValue(
-                  tVO,
-                  tIF,
-                  typeInfoMap,
-                  true,
-                  true,
-                  customValidators,
-                  TypeOperation.READ,
-                  disallowRelationalFields
-                    ? RelationshipValidationType.STRICT_EXCLUDE
-                    : RelationshipValidationType.INCLUDE,
-                  true,
-                );
+              const {
+                valid: valueIsValid,
+                error: valueError,
+                errorMap: valueErrorMap,
+              } = validateTypeInfoFieldValue(
+                tVO,
+                tIF,
+                typeInfoMap,
+                true,
+                true,
+                customValidators,
+                TypeOperation.READ,
+                disallowRelationalFields
+                  ? RelationshipValidationType.STRICT_EXCLUDE
+                  : RelationshipValidationType.INCLUDE,
+                true,
+              );
 
               if (!valueIsValid) {
                 results.valid = false;
+                // Scalar validators report their reason directly, without a nested map.
+                // Preserve it so RPC consumers can distinguish validation from transport errors.
+                if (valueError.code !== "NONE") {
+                  results.error = valueError;
+                  results.errorMap[fieldName] = [valueError];
+                }
 
                 for (const fE in valueErrorMap) {
                   results.errorMap[getPathString([fieldName, fE])] =

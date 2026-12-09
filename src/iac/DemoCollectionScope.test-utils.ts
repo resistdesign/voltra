@@ -74,7 +74,21 @@ export const runDemoCollectionScope = async () => {
         );
       }
     }),
-    fullSchemasRetained: Object.keys(DemoTypeInfoMap).length === 9,
+    fullSchemasRetained: Object.keys(DemoTypeInfoMap).length === 16,
+    primaryKeySchemasMatch: DEMO_COLLECTION_TYPE_NAMES.every((name) => {
+      const primary = DemoCollectionTypeInfoMap[name].primaryField!;
+      const table: any = resources[`${name}Table`];
+      const expected =
+        DemoCollectionTypeInfoMap[name].fields?.[primary]?.type === "number"
+          ? "N"
+          : "S";
+      return (
+        table.Properties.AttributeDefinitions.some(
+          (a: any) =>
+            a.AttributeName === primary && a.AttributeType === expected,
+        ) && table.Properties.BillingMode === "PAY_PER_REQUEST"
+      );
+    }),
     inheritedProjectionCollectionsRetained:
       DemoCollectionTypeInfoMap.MCPDemoPerson.tags?.persisted === true &&
       DemoCollectionTypeInfoMap.MCPDemoCar.tags?.persisted === true,

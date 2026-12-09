@@ -107,7 +107,11 @@ export const IaC = new SimpleCFT({
       cft.applyPack(addDatabase, {
         tableId: `${typeName}Table`,
         attributes: {
-          [primaryField]: "S",
+          [primaryField]:
+            DemoCollectionTypeInfoMap[typeName].fields?.[primaryField]?.type ===
+            "number"
+              ? "N"
+              : "S",
         },
         keys: {
           [primaryField]: "HASH",

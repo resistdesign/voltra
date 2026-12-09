@@ -1,5 +1,5 @@
+import { DemoDataItemDriver } from "./drivers/DemoDataItemDriver";
 import {
-  DynamoDBDataItemDBDriver,
   addRouteMapToRouteMap,
   addRoutesToRouteMap,
   getTypeInfoORMIndexingConfigFromTypeInfoMap,
@@ -25,7 +25,25 @@ import { addDemoMCPToRouteMap } from "./mcp";
 /**
  * Base route map containing lightweight demo routes that do not rely on DynamoDB.
  */
+declare const __VOLTRA_DEPLOYED_REVISION__: string;
+
 export const ROUTE_MAP: RouteMap = addRoutesToRouteMap({}, [
+  {
+    path: "/revision",
+    authConfig: { public: true },
+    handler: () => ({
+      revision:
+        typeof __VOLTRA_DEPLOYED_REVISION__ === "undefined"
+          ? "local"
+          : __VOLTRA_DEPLOYED_REVISION__,
+      contract: "set-orm-v3-authority-locator",
+    }),
+  },
+  {
+    path: "/confirmation-protected",
+    authConfig: { anyAuthorized: true },
+    handler: () => "authenticated",
+  },
   {
     path: "/hello",
     /**
@@ -56,10 +74,15 @@ export const DEMO_ORM_CONFIG = {
       const tableName =
         process.env[`TABLE_${typeName.toUpperCase()}`] ?? typeName;
 
-      return new DynamoDBDataItemDBDriver({
+      // Required mutable primaries accept imports; existing optional readonly
+      // Person/Car primaries retain ordinary UUID generation.
+      const primaryInfo =
+        DemoCollectionTypeInfoMap[typeName].fields?.[primaryField];
+      return new DemoDataItemDriver(
         tableName,
-        uniquelyIdentifyingFieldName: primaryField,
-      });
+        primaryField,
+        primaryInfo?.optional === false && primaryInfo?.readonly === false,
+      );
     }
 
     throw new Error("Invalid type.");

@@ -1,0 +1,57 @@
+{
+  "file": "./planSetExecution.test-utils.ts",
+  "tests": [
+    {
+      "export": "runConjunctionExpansionProbe",
+      "conditions": [],
+      "operation": "DEEP_EQUALS",
+      "expectation": {
+        "ids": ["z-a", "z-b", "z-c"],
+        "selectedExpansion": true,
+        "unordered": true,
+        "noDuplicateReads": true,
+        "sawEmptyChild": true
+      }
+    },
+    {
+      "export": "runConjunctionSingletonDriver",
+      "conditions": [],
+      "operation": "DEEP_EQUALS",
+      "expectation": {
+        "ordinary": true,
+        "after": [],
+        "calls": ["scope", "scope"]
+      }
+    },
+    {
+      "export": "runConjunctionBroadExpansionFallback",
+      "conditions": [],
+      "operation": "DEEP_EQUALS",
+      "expectation": {
+        "ordinary": true,
+        "boundedProbe": true,
+        "allRoots": true,
+        "actualWorkCharged": true
+      }
+    },
+    {
+      "export": "runConjunctionProbeFailures",
+      "conditions": [],
+      "operation": "DEEP_EQUALS",
+      "expectation": [
+        "INDEX_QUERY_NON_ADVANCING_SOURCE",
+        "INDEX_QUERY_BUDGET_EXCEEDED",
+        "INDEX_QUERY_BUDGET_EXCEEDED"
+      ]
+    },
+    {
+      "export": "runConjunctionSelectiveTextDriver",
+      "conditions": [],
+      "operation": "DEEP_EQUALS",
+      "expectation": {
+        "text": true,
+        "ids": ["z-a"]
+      }
+    }
+  ]
+}
