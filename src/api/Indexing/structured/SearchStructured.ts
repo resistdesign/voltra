@@ -293,7 +293,15 @@ export async function searchStructured(
     cursor: options.cursor,
     sourcePageSize: options.backendPageSize,
     occupancyFields: options.occupancyFields,
-    orderBy: sort ? [{ ...sort, valueType }] : undefined,
+    orderBy: sort
+      ? [
+          {
+            ...sort,
+            valueType,
+            ...(sort.optional ? {} : { includeMissing: false }),
+          },
+        ]
+      : undefined,
     verifyCandidates: async (ids, execution) => {
       if (!needsFields) return ids.map((id) => ({ id, order: [] }));
       execution.read(dependencies.documents?.getMany ? 1 : ids.length);

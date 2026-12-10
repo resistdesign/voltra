@@ -19,8 +19,8 @@ import {
   type IndexSearchOptions,
 } from "./Types";
 
-/** Selected traversal and its complete-order strategy. */
-export type SetExecutionPlan = {
+/** One traversal capable of proving the requested page. */
+export type SetTraversal = {
   source: CandidateSource;
   strategy: "stream" | "exact";
   native: boolean;
@@ -30,6 +30,11 @@ export type SetExecutionPlan = {
     | "boundedExact"
     | "driverStream";
 };
+/** An incomplete sample can leave both exact and ordered traversal viable. */
+export type SetExecutionPlan = SetTraversal & {
+  orderedAlternative?: SetTraversal;
+};
+
 // Keep cheap native drivers first; bounded expansions compete through probes.
 const priority = (source: CandidateSource): number =>
   source.probeForSelectivity
@@ -206,14 +211,16 @@ export const planSetExecution = async (
   const sameOrder =
     domain.ordering !== undefined &&
     stableStringify(domain.ordering) === stableStringify(order);
-  const occupancy = conjunctiveLeaves(expression).some(
-    (leaf) =>
-      "field" in leaf &&
-      ((leaf.type === "term" && leaf.mode === "eq") ||
-        leaf.type === "between") &&
-      leaf.field !== order[0]?.field &&
-      options.occupancyFields?.[leaf.field],
-  );
+  const occupancy =
+    !!(generation && backend.values.occupancy) &&
+    conjunctiveLeaves(expression).some(
+      (leaf) =>
+        "field" in leaf &&
+        ((leaf.type === "term" && leaf.mode === "eq") ||
+          leaf.type === "between") &&
+        leaf.field !== order[0]?.field &&
+        options.occupancyFields?.[leaf.field],
+    );
   if (
     rawOrdered &&
     (domain.kind === "all" ||
@@ -235,34 +242,33 @@ export const planSetExecution = async (
       executionStrategy:
         domain.kind === "all" ? "driverStream" : "membershipFirst",
     };
-  // Prefer a selective domain if a bounded sample proves it is small.
-  // If there is no native ordering, stream the entire domain into exact selection.
-  if (ordered) {
-    const sample = await probeSource(
-      domain,
-      execution,
-      8,
-      Math.min(options.sourcePageSize ?? QUERY_SOURCE_PAGE_SIZE, 8),
-    );
-    if (sample.cursor === undefined)
-      return {
-        source: replayProbe(domain, sample),
-        strategy: "exact",
-        native: false,
-        executionStrategy: "boundedExact",
-      };
-    return {
-      source: ordered,
-      strategy: "stream",
-      native: order.length > 0,
-      executionStrategy: order.length ? "orderedIndexFirst" : "driverStream",
-    };
-  }
+  // A complete small sample can be replayed directly. An incomplete sample
+  // leaves both paths viable: completion, rather than a threshold, chooses the page.
+  const sample = ordered
+    ? await probeSource(
+        domain,
+        execution,
+        8,
+        Math.min(options.sourcePageSize ?? QUERY_SOURCE_PAGE_SIZE, 8),
+      )
+    : undefined;
   return {
-    source: domain,
+    source: sample ? replayProbe(domain, sample) : domain,
     strategy: "exact",
     native: false,
     executionStrategy: "boundedExact",
+    ...(ordered && sample?.cursor !== undefined
+      ? {
+          orderedAlternative: {
+            source: ordered,
+            strategy: "stream",
+            native: order.length > 0,
+            executionStrategy: order.length
+              ? "orderedIndexFirst"
+              : "driverStream",
+          },
+        }
+      : {}),
   };
 };
 

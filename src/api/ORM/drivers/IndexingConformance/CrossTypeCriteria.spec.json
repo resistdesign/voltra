@@ -150,6 +150,31 @@
         "dynamo": true,
         "s3": true
       }
+    },
+    {
+      "export": "runOrderedSparseDomainCost",
+      "conditions": [],
+      "operation": "DEEP_EQUALS",
+      "expectation": {
+        "indexed": {
+          "related": true,
+          "term": true,
+          "compound": true,
+          "smallOrderedWork": true,
+          "selectivity": true,
+          "dense": true,
+          "orderedWon": true
+        },
+        "canonical": {
+          "related": true,
+          "term": true,
+          "compound": true,
+          "smallOrderedWork": true,
+          "selectivity": true,
+          "dense": true,
+          "orderedWon": true
+        }
+      }
     }
   ]
 }

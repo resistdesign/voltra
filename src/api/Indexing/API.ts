@@ -746,40 +746,64 @@ const validateTextPageSize = (limit: number | undefined): void => {
     throw new Error("Requested page must be a positive safe integer.");
 };
 
-async function hasExactPhrase(
+async function loadExactPositionBatch(
   reader: IndexReader,
   indexField: string,
-  docId: DocId,
-  phrase: string[],
-  distinct: string[],
+  ids: DocId[],
+  tokens: string[],
   trace?: SearchTrace,
-): Promise<boolean> {
-  const positions = new Map<string, Set<number>>();
+): Promise<Map<DocId, Map<string, Set<number>>>> {
+  const byDocument = new Map<DocId, Map<string, Set<number>>>();
   const load = reader.batchLoadExactPositions?.bind(reader);
-  for (let start = 0; start < distinct.length; start += TEXT_BATCH_SIZE) {
-    const tokens = distinct.slice(start, start + TEXT_BATCH_SIZE);
+  const keyCount = ids.length * tokens.length;
+  const keyBatchSize = load ? 100 : TEXT_BATCH_SIZE;
+  for (let start = 0; start < keyCount; start += keyBatchSize) {
+    const keys = Array.from(
+      { length: Math.min(keyBatchSize, keyCount - start) },
+      (_, offset) => {
+        const index = start + offset;
+        return {
+          docId: ids[Math.floor(index / tokens.length)],
+          indexField,
+          token: tokens[index % tokens.length],
+        };
+      },
+    );
     if (load && trace) {
       trace.batchGetCalls++;
-      trace.batchGetKeys += tokens.length;
+      trace.batchGetKeys += keys.length;
     }
-    const batch = load
-      ? await load(tokens.map((token) => ({ token, indexField, docId })))
+    const positions = load
+      ? await load(keys)
       : await Promise.all(
-          tokens.map((token) =>
+          keys.map(({ docId, token }) =>
             reader.loadExactPositions(token, indexField, docId),
           ),
         );
-    if (batch.length !== tokens.length)
+    if (positions.length !== keys.length)
       throw new Error("Text positions batch returned misaligned results.");
-    for (const [index, token] of tokens.entries()) {
-      const offsets = batch[index];
-      if (!offsets?.length) return false;
-      positions.set(token, new Set(offsets));
+    for (const [index, offsets] of positions.entries()) {
+      if (!offsets?.length) continue;
+      const { docId, token } = keys[index];
+      let document = byDocument.get(docId);
+      if (!document) {
+        document = new Map();
+        byDocument.set(docId, document);
+      }
+      document.set(token, new Set(offsets));
     }
   }
-  for (const start of positions.get(phrase[0])!)
+  return byDocument;
+}
+
+function hasExactPhrase(
+  positions: Map<string, Set<number>> | undefined,
+  phrase: string[],
+): boolean {
+  if (!positions) return false;
+  for (const start of positions.get(phrase[0]) ?? [])
     if (
-      phrase.every((token, offset) => positions.get(token)!.has(start + offset))
+      phrase.every((token, offset) => positions.get(token)?.has(start + offset))
     )
       return true;
   return false;
@@ -826,19 +850,16 @@ export async function searchExact({
         indexField,
         trace,
       );
+      const positions = await loadExactPositionBatch(
+        reader,
+        indexField,
+        eligible,
+        distinct,
+        trace,
+      );
       for (const id of eligible) {
         if (trace) trace.candidatesVerified++;
-        if (
-          !(await hasExactPhrase(
-            reader,
-            indexField,
-            id,
-            tokens,
-            distinct,
-            trace,
-          ))
-        )
-          continue;
+        if (!hasExactPhrase(positions.get(id), tokens)) continue;
         if (docIds.length === limit)
           return {
             normalized,

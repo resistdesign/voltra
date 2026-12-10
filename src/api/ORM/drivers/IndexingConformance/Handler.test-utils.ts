@@ -1,9 +1,5 @@
 import { createSearchTrace } from "../../../Indexing/Trace";
 import { tokenize } from "../../../Indexing/tokenize";
-import type {
-  TextIndexBackend,
-  LossyPagingReader,
-} from "../../../Indexing/Types";
 import { FullTextMemoryBackend } from "../InMemoryDataItemDBDriver/Indexing/FullTextMemoryBackend";
 import {
   indexDocument,
@@ -126,9 +122,11 @@ export const runLargeTextTraversal = async () => {
   const id = (value: number) => String(value).padStart(4, "0");
   const firstMatch = 300;
   const trace = createSearchTrace();
-  const backend = {
+  const backend = Object.assign(new FullTextMemoryBackend(), {
     loadTokenStats: async () => undefined,
     hasDocToken: async () => true,
+    batchHasDocTokens: async (keys) => keys.map(() => true),
+    batchLoadExactPositions: undefined,
     queryLossyPostingsPage: async (_token, _field, options) => {
       const start = Number(options?.exclusiveStartDocId ?? -1) + 1;
       if (start === 0) return { docIds: [], lastEvaluatedDocId: id(0) };
@@ -140,13 +138,13 @@ export const runLargeTextTraversal = async () => {
         lastEvaluatedDocId: end < size ? id(end - 1) : undefined,
       };
     },
-    loadExactPositions: async (token: string, _field: string, docId: string) =>
+    loadExactPositions: async (token, _field, docId) =>
       Number(docId) >= firstMatch && Number(docId) <= firstMatch + 1
         ? [tokens.indexOf(token)]
         : [0],
-  } satisfies Partial<TextIndexBackend & LossyPagingReader>;
+  } satisfies Partial<FullTextMemoryBackend>);
   const options = {
-    backend: backend as TextIndexBackend,
+    backend,
     query,
     indexField: "text",
     trace,
@@ -163,13 +161,12 @@ export const runLargeTextTraversal = async () => {
   try {
     await searchLossy({
       ...options,
-      backend: {
-        ...backend,
+      backend: Object.assign(new FullTextMemoryBackend(), {
         queryLossyPostingsPage: async () => ({
           docIds: [],
           lastEvaluatedDocId: id(0),
         }),
-      } as TextIndexBackend,
+      }),
     });
   } catch (error: any) {
     nonAdvancing =
@@ -183,5 +180,37 @@ export const runLargeTextTraversal = async () => {
     lossySize: lossy.docIds.length,
     lossyNext: !!lossy.nextCursor,
     nonAdvancing,
+  };
+};
+
+/** Dense phrase matches share position reads at the physical key-batch boundary. */
+export const runExactPositionBatches = async () => {
+  const backend = new FullTextMemoryBackend();
+  for (let id = 0; id < 32; id++)
+    await indexDocument({
+      document: { id, text: "alpha beta gamma delta" },
+      primaryField: "id",
+      indexField: "text",
+      backend,
+    });
+  const batches: number[] = [];
+  const load = backend.batchLoadExactPositions.bind(backend);
+  backend.batchLoadExactPositions = async (keys) => {
+    batches.push(keys.length);
+    return load(keys);
+  };
+  const search = (query: string) =>
+    searchExact({ backend, query, indexField: "text", limit: 32 });
+  const three = await search("alpha beta gamma");
+  const threeKeys = batches.splice(0);
+  const four = await search("alpha beta gamma delta");
+  return {
+    threeKeys,
+    fourKeys: batches,
+    complete:
+      three.docIds.length === 32 &&
+      !three.nextCursor &&
+      four.docIds.join() === three.docIds.join() &&
+      !four.nextCursor,
   };
 };

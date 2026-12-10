@@ -397,8 +397,6 @@ export const runRelationshipSourceBoundary = async () => {
     await import("../api/ORM/TypeInfoORMService/relationshipMaintenance");
   const { QueryExecutionContext } =
     await import("../api/Indexing/query/QueryExecutionContext");
-  const { DEFAULT_INDEX_SEARCH_LIMITS } =
-    await import("../api/Indexing/query/Types");
   const h = build(new InMemoryRelationalIndexStorage()),
     orm = h.orm();
   h.map.Source.fields!.id.type = "number";
@@ -425,13 +423,10 @@ export const runRelationshipSourceBoundary = async () => {
       direction: "out",
       entityId: 0,
     });
-  const page = await source().read(
-    { limit: 2 },
-    new QueryExecutionContext(DEFAULT_INDEX_SEARCH_LIMITS),
-  );
+  const page = await source().read({ limit: 2 }, new QueryExecutionContext());
   const members = await source().contains!(
     [0, "0", 1],
-    new QueryExecutionContext(DEFAULT_INDEX_SEARCH_LIMITS),
+    new QueryExecutionContext(),
   );
   const typedZero =
     page.candidates.length === 1 &&
@@ -448,12 +443,7 @@ export const runRelationshipSourceBoundary = async () => {
   h.map.Source.fields!.targets.tags = {};
   await h.drivers.Target.deleteItem(0);
   const hidden =
-    (
-      await source().contains!(
-        [0],
-        new QueryExecutionContext(DEFAULT_INDEX_SEARCH_LIMITS),
-      )
-    ).length === 0;
+    (await source().contains!([0], new QueryExecutionContext())).length === 0;
   const backend = h.backend!;
   const key = {
     from: "external-source",

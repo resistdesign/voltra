@@ -150,7 +150,7 @@ export const runStructuredOccupancyRebuiltCursorScenario = async () => {
     occupancyFields,
   });
   await backend.beginOccupancyRebuild("g2");
-  const documents = await backend.documents.list!({ limit: 20 });
+  const documents = await backend.documents!.list!({ limit: 20 });
   for (const document of documents.documents)
     await backend.occupancyMaintenance.backfillDocument({
       docId: document.docId,
@@ -592,4 +592,40 @@ export const runStructuredInMemoryDynamoParityScenario = async () => {
       ],
     },
   };
+};
+
+/** Standalone ordering includes the missing tail only when explicitly requested. */
+export const runStandaloneOptionalOrderParity = async () => {
+  const backend = await seed();
+  await backend.write(
+    "explicit-null",
+    { age: 27, name: null },
+    { occupancyFields },
+  );
+  const results = [];
+  for (const dependencies of [
+    backend,
+    { ...backend, supportsSeek: undefined },
+  ]) {
+    const variants = [];
+    for (const optional of [undefined, false, true]) {
+      let cursor: string | undefined;
+      const ids: Array<string | number> = [];
+      let strategy: string | undefined;
+      do {
+        const page = await searchStructured(dependencies, ageRange, {
+          limit: 2,
+          cursor,
+          orderBy: { field: "name", optional },
+          occupancyFields,
+        });
+        ids.push(...page.candidateIds);
+        cursor = page.cursor;
+        strategy ??= page.diagnostics?.strategy;
+      } while (cursor);
+      variants.push({ ids, strategy });
+    }
+    results.push(variants);
+  }
+  return { native: results[0], exact: results[1] };
 };

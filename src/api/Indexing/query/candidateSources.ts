@@ -434,7 +434,11 @@ export const orderedFieldSource = (
       const state = current;
       let page: BackendCandidatePage = { candidateIds: [] };
       const candidates: IndexCandidate[] = [];
-      const missingEligible = !direct && generation && backend.values.missing;
+      const missingEligible =
+        order.includeMissing !== false &&
+        !direct &&
+        generation &&
+        backend.values.missing;
       if (state.phase === "present") {
         if (
           state.useOccupancy &&
@@ -611,7 +615,8 @@ export const orderedFieldSource = (
         return { candidates, cursor: `field-read-${++revision}` };
       }
       execution.read();
-      page = await backend.values.missing!.all(generation!, order.field, {
+      if (!missingEligible) return { candidates };
+      page = await missingEligible.all(generation!, order.field, {
         limit,
         cursor: state.range,
         reverse: order.reverse,

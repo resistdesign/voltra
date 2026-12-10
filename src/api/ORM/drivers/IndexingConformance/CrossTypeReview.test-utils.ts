@@ -556,7 +556,13 @@ export const runSelectiveScalarCost = async () => {
 
 /** Broad projections use a bounded expansion probe then native root ordering; selective outer AND still drives. */
 export const runBroadScalarPlanSelection = async () => {
-  const results = [];
+  const results: Array<{
+    boundedFallback: boolean;
+    outerDrives: boolean;
+    scanCostFallback: boolean;
+    stillSupported: boolean;
+    compound: unknown[];
+  }> = [];
   for (const kind of kinds) {
     const f = await scalarFixture(kind);
 
@@ -674,7 +680,7 @@ export const runBroadScalarPlanSelection = async () => {
 
 /** Native mapped scalar expansion uses verified projections with strict types, primary points, false/zero/empty and Unicode equality. */
 export const runScalarProjectionEvidence = async () => {
-  const results = [];
+  const results: Array<Record<string, boolean>> = [];
   for (const kind of kinds) {
     const f = await scalarFixture(kind);
 
@@ -850,7 +856,7 @@ export const runScalarProjectionEvidence = async () => {
 
 /** Exact-to-ordered re-planning and large fan-out retain only emitted logical positions across fresh requests. */
 export const runScalarPlanChangePositions = async () => {
-  const results = [];
+  const results: Array<Record<string, boolean>> = [];
   for (const kind of kinds) {
     const f = await scalarFixture(kind);
 
@@ -909,8 +915,8 @@ export const runScalarPlanChangePositions = async () => {
         cursor: first.cursor,
       }),
     );
-    // A narrow projected set can still have a large root fan-out: root ordering
-    // is required once the independent result domain exceeds its explicit bound.
+    // A narrow projected set can still have a large root fan-out.
+    // Native ordering can finish the page while expansion is still incomplete.
     const big = await scalarFixture(kind);
 
     await big
@@ -1027,7 +1033,7 @@ export const runScalarPreIOAndNestedQueries = async () => {
     ),
   );
   const allDenied = denied.every(Boolean) && io === 0;
-  const pages = [];
+  const pages: unknown[][] = [];
   for (const kind of kinds) {
     const other = await scalarFixture(kind);
 

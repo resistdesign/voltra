@@ -295,6 +295,29 @@
           "strategies": ["occupancy", "occupancy"]
         }
       }
+    },
+    {
+      "export": "runStandaloneOptionalOrderParity",
+      "conditions": [],
+      "operation": "DEEP_EQUALS",
+      "expectation": {
+        "native": [
+          { "ids": ["2", "5", "1", "7"], "strategy": "occupancy" },
+          { "ids": ["2", "5", "1", "7"], "strategy": "occupancy" },
+          {
+            "ids": ["2", "5", "1", "7", "6", "explicit-null"],
+            "strategy": "occupancy"
+          }
+        ],
+        "exact": [
+          { "ids": ["2", "5", "1", "7"], "strategy": "baseline" },
+          { "ids": ["2", "5", "1", "7"], "strategy": "baseline" },
+          {
+            "ids": ["2", "5", "1", "7", "6", "explicit-null"],
+            "strategy": "baseline"
+          }
+        ]
+      }
     }
   ]
 }

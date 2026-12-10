@@ -164,7 +164,9 @@ one lookahead strictly after the complete keyset. The ORM retains the verified
 records only while they can still win a place on the page. Each request repeats
 this selection against current data. Memory scales with the requested page and
 physical batch size, while work scales with the domain. Planning probes are
-bounded samples used solely to choose a strategy.
+bounded samples. If a sample leaves both an exact domain and a native ordered
+source viable, the planner alternates bounded reads until one of them can prove
+the requested page.
 
 ### Complete order and default listing
 

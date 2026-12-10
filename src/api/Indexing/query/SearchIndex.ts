@@ -21,12 +21,13 @@ import {
   normalizeOrderValue,
   sameOrderTuple,
 } from "./ordering";
-import { planSetExecution } from "./planSetExecution";
+import { planSetExecution, type SetTraversal } from "./planSetExecution";
 import { QueryExecutionContext } from "./QueryExecutionContext";
 import {
   QUERY_SOURCE_PAGE_SIZE,
   IndexQueryError,
   IndexQueryErrorCode,
+  type CandidateSource,
   type IndexBackend,
   type IndexCandidatePage,
   type IndexExpression,
@@ -190,115 +191,136 @@ export const searchIndex = async (
     return [...unique.values()];
   };
   const order = options.orderBy ?? [];
-  const emitted: VerifiedIndexCandidate[] = [];
-  let next: IndexSearchCursorEnvelope | undefined;
   let bufferedCandidates = 0;
-  const position = (
-    after: VerifiedIndexCandidate,
-  ): IndexSearchCursorEnvelope => ({
-    version: INDEX_SEARCH_CURSOR_VERSION,
-    query,
-    after: { id: after.id, order: after.order },
-  });
-  const progress = new SourceProgress(() => {
-    throw new IndexQueryError(
-      IndexQueryErrorCode.NON_ADVANCING_SOURCE,
-      "Query source did not advance.",
+  const openingPosition = incoming?.after;
+  const includesOrder = (candidate: VerifiedIndexCandidate) =>
+    candidate.order.every(
+      (value, index) => value !== null || order[index].includeMissing !== false,
     );
-  });
-  let sourceCursor: string | undefined;
-  const read = async (after?: VerifiedIndexCandidate, size = batchSize) => {
-    const page = await plan.source.read(
-      { limit: size, cursor: sourceCursor, after },
-      execution,
-    );
-    progress.advance(sourceCursor, page.cursor);
-    sourceCursor = page.cursor;
-    if (page.candidates.length > size)
+  const compare = (a: VerifiedIndexCandidate, b: VerifiedIndexCandidate) =>
+    compareOrderedCandidates(a, b, order);
+
+  const batchReader = (
+    source: CandidateSource,
+    after?: VerifiedIndexCandidate,
+  ) => {
+    const progress = new SourceProgress(() => {
       throw new IndexQueryError(
-        IndexQueryErrorCode.INVALID_SOURCE_PAGE,
-        "Source exceeded its requested batch.",
+        IndexQueryErrorCode.NON_ADVANCING_SOURCE,
+        "Query source did not advance.",
       );
-    for (const candidate of page.candidates)
-      normalizeDocId(candidate.id, "query source");
-    return page.candidates;
+    });
+    let cursor: string | undefined;
+    return async (size: number) => {
+      const page = await source.read({ limit: size, cursor, after }, execution);
+      progress.advance(cursor, page.cursor);
+      cursor = page.cursor;
+      if (page.candidates.length > size)
+        throw new IndexQueryError(
+          IndexQueryErrorCode.INVALID_SOURCE_PAGE,
+          "Source exceeded its requested batch.",
+        );
+      for (const candidate of page.candidates)
+        normalizeDocId(candidate.id, "query source");
+      return { candidates: page.candidates, hasMore: cursor !== undefined };
+    };
   };
 
-  if (plan.strategy === "exact") {
-    const compare = (a: VerifiedIndexCandidate, b: VerifiedIndexCandidate) =>
-      compareOrderedCandidates(a, b, order);
+  async function* selectExact(traversal: SetTraversal) {
+    const read = batchReader(traversal.source);
     const selection = new OrderedPageSelection(limit, compare);
-    do {
-      const batch = await read();
-      if (!batch.length) continue;
-      for (const candidate of await verify(batch.map(({ id }) => id))) {
-        if (!incoming || compare(candidate, incoming.after) > 0)
-          selection.add(candidate);
+    while (true) {
+      const { candidates, hasMore } = await read(batchSize);
+      if (candidates.length) {
+        for (const candidate of await verify(candidates.map(({ id }) => id))) {
+          if (
+            includesOrder(candidate) &&
+            (!openingPosition || compare(candidate, openingPosition) > 0)
+          )
+            selection.add(candidate);
+        }
       }
       bufferedCandidates = Math.max(
         bufferedCandidates,
-        batch.length + selection.size,
+        candidates.length + selection.size,
       );
-    } while (sourceCursor !== undefined);
-    const winners = selection.sorted();
-    const hasLookahead = winners.length > limit;
-    if (hasLookahead) winners.pop();
-    for (const winner of winners) emitted.push(winner);
-    if (hasLookahead) next = position(emitted[emitted.length - 1]);
-  } else {
-    let after = incoming?.after;
+      if (!hasMore) break;
+      yield;
+    }
+    const emitted = selection.sorted();
+    const hasLookahead = emitted.length > limit;
+    if (hasLookahead) emitted.pop();
+    return { emitted, hasLookahead, traversal };
+  }
+
+  async function* selectOrdered(traversal: SetTraversal) {
+    const read = batchReader(traversal.source, openingPosition);
+    const emitted: VerifiedIndexCandidate[] = [];
+    let after = openingPosition;
     let size =
       options.sourcePageSize === undefined
         ? Math.min(batchSize, Math.max(8, limit + 1))
         : batchSize;
-    do {
-      const batch = await read(incoming?.after, size);
-      bufferedCandidates = Math.max(bufferedCandidates, batch.length);
-      if (!batch.length) {
-        size = batchSize;
-        continue;
-      }
-      const verified = await verify(batch.map((candidate) => candidate.id));
+    while (true) {
+      const { candidates, hasMore } = await read(size);
+      bufferedCandidates = Math.max(bufferedCandidates, candidates.length);
+      const verified = candidates.length
+        ? await verify(candidates.map((candidate) => candidate.id))
+        : [];
       const byId = new Map(
         verified.map((candidate) => [candidate.id, candidate]),
       );
-      let hasLookahead = false;
-      for (const physical of batch) {
+      for (const physical of candidates) {
         const candidate = byId.get(physical.id);
-        if (!candidate) {
-          continue;
-        }
+        if (!candidate) continue;
         if (
-          plan.native &&
+          traversal.native &&
           (!physical.order || !sameOrderTuple(physical.order, candidate.order))
         )
           throw new IndexQueryError(
             IndexQueryErrorCode.STALE_ORDER,
             "Authorized canonical sort values disagree with their physical traversal. Repair/reindex the affected data and restart.",
           );
-        if (
-          after &&
-          plan.source.ordering !== undefined &&
-          compareOrderedCandidates(candidate, after, order) <= 0
-        )
+        if (!includesOrder(candidate)) continue;
+        if (after && compare(candidate, after) <= 0)
           throw new IndexQueryError(
             IndexQueryErrorCode.STALE_ORDER,
             "Source failed its strict tuple/identity ordering contract; restart after index repair.",
           );
-        if (emitted.length === limit) {
-          hasLookahead = true;
-          break;
-        }
+        if (emitted.length === limit)
+          return { emitted, hasLookahead: true, traversal };
         emitted.push(candidate);
         after = candidate;
       }
+      if (!hasMore) return { emitted, hasLookahead: false, traversal };
       if (!verified.length) size = batchSize;
-      if (hasLookahead) {
-        next = position(emitted[emitted.length - 1]);
-        break;
-      }
-    } while (sourceCursor !== undefined);
+      yield;
+    }
   }
+
+  // With both plans available, alternate bounded reads until either path can
+  // prove the page. A sparse domain need not walk a huge global order, and a
+  // dense ordered page need not exhaust the candidate domain. Only the winner emits.
+  const selections = plan.orderedAlternative
+    ? [selectOrdered(plan.orderedAlternative), selectExact(plan)]
+    : [plan.strategy === "exact" ? selectExact(plan) : selectOrdered(plan)];
+  const select = async () => {
+    while (true)
+      for (const selection of selections) {
+        const result = await selection.next();
+        if (result.done) return result.value;
+      }
+  };
+  const { emitted, hasLookahead, traversal } = await select();
+  const last = emitted.at(-1);
+  const next: IndexSearchCursorEnvelope | undefined =
+    hasLookahead && last
+      ? {
+          version: INDEX_SEARCH_CURSOR_VERSION,
+          query,
+          after: { id: last.id, order: last.order },
+        }
+      : undefined;
   const kinds = expressionKinds;
   const cursor = next ? encodeIndexSearchCursor(next) : undefined;
   for (const candidate of emitted) {
@@ -312,9 +334,9 @@ export const searchIndex = async (
     diagnostics: {
       expressionKinds: kinds,
       driverKind:
-        plan.source.kind === "range"
+        traversal.source.kind === "range"
           ? "range"
-          : plan.source.kind === "text"
+          : traversal.source.kind === "text"
             ? "text"
             : "term",
       mixed:
@@ -327,11 +349,11 @@ export const searchIndex = async (
           : "or" in expression
             ? "candidateUnion"
             : "singleLeaf",
-      executionStrategy: plan.executionStrategy,
+      executionStrategy: traversal.executionStrategy,
       candidatesExamined: execution.candidatesExamined,
       backendPagesRead: execution.backendPagesRead,
       bufferedCandidates,
-      ...(plan.source.usedOccupancy?.() ? { usedOccupancy: true } : {}),
+      ...(traversal.source.usedOccupancy?.() ? { usedOccupancy: true } : {}),
     },
   };
 };

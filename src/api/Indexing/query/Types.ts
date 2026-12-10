@@ -120,6 +120,8 @@ export type IndexOrderBy = {
   valueType?: "string" | "number" | "boolean";
   reverse?: boolean;
   optional?: boolean;
+  /** Exclude rows with a missing value instead of sorting them last. */
+  includeMissing?: false;
 };
 
 /** Physical batch size for request-local source reads and canonical verification. */

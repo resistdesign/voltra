@@ -418,8 +418,7 @@ export const runCrossTypePositionsAndDeepCriteria = async () => {
     isolated: any[];
     shape: boolean;
     wrong: boolean;
-    bounded: boolean;
-    recursion: boolean;
+    deep: ReturnType<typeof ids>;
   }> = [];
   for (const kind of kinds) {
     const f = await make(kind);
@@ -898,3 +897,96 @@ export const runCrossTypeBatchMembership = async () => {
 
 /** Shared full native index/relationship fixture for focused review regressions. */
 export { make as createCrossTypeFixture };
+
+/** An unfinished source sample must keep sparse native relationship and term candidates viable. */
+export const runOrderedSparseDomainCost = async () => {
+  const results = [];
+  for (const kind of ["memory", "canonical"] as const) {
+    const f = await make(kind);
+    const orm = f.orm();
+    await orm.create("Contact", { id: "selected-owner", rank: 0 });
+    for (let index = 0; index < 1_500; index++)
+      await orm.create("Car", {
+        id: `unrelated-${index}`,
+        rank: 100 + index,
+        code: "dense",
+      });
+    for (let index = 0; index < 100; index++) {
+      const id = `selected-${String(index).padStart(3, "0")}`;
+      await orm.create("Car", { id, rank: 2_000 + index, code: "sparse" });
+      await orm.createRelationship(relation("selected-owner", "cars", id));
+    }
+    // Exercise the planner when the provider can seek by rank but has no occupancy pruning.
+    f.config.indexing.backend.values.occupancy = undefined;
+    let orderedRows = 0;
+    const { ranges, terms } = f.config.indexing.backend.values;
+    const read = ranges.all.bind(ranges);
+    ranges.all = async (field, options) => {
+      const page = await read(field, options);
+      if (field === qualifyIndexField("Car", "rank"))
+        orderedRows += page.candidateIds.length;
+      return page;
+    };
+    let denseRows = 0;
+    const readTerm = terms.query.bind(terms);
+    terms.query = async (field, mode, value, options) => {
+      const page = await readTerm(field, mode, value, options);
+      if (field === qualifyIndexField("Car", "code") && value === "dense")
+        denseRows += page.candidateIds.length;
+      return page;
+    };
+    const strategies: string[] = [];
+    f.config.indexing.observability = {
+      onListRoutingDecision: ({ plan }) => {
+        if (plan) strategies.push(plan.executionStrategy);
+      },
+    };
+    const sortFields = [{ field: "rank" }];
+    const scan = async (criteria: SearchCriteria, sort = sortFields) => {
+      const query = { criteria, sortFields: sort, itemsPerPage: 4 };
+      const first = await orm.list("Car", query, ["id"]);
+      const next = await orm.list("Car", { ...query, cursor: first.cursor }, [
+        "id",
+      ]);
+      return [...first.items, ...next.items].map((item) => item.id);
+    };
+    const expected = Array.from(
+      { length: 8 },
+      (_, index) => `selected-00${index}`,
+    ).join();
+    const relationship = related("Contact", "cars", "in", "selected-owner");
+    const relatedIds = await scan(relationship);
+    const termIds = await scan(eq("code", "sparse"));
+    const compoundIds = await scan(relationship, [
+      ...sortFields,
+      { field: "code" },
+    ]);
+    const smallOrderedWork = orderedRows > 0 && orderedRows < 300;
+    const expectedStrategies = [
+      "boundedExact",
+      "orderedIndexFirst", // Relationship page, then cheap seek from its cursor.
+      "boundedExact",
+      "orderedIndexFirst", // Term page, then cheap seek from its cursor.
+      "boundedExact",
+      "boundedExact", // Compound ordering has no native source.
+    ];
+    const selectivity = strategies.join() === expectedStrategies.join();
+    strategies.length = 0;
+    const denseIds = await scan(eq("code", "dense"));
+    results.push({
+      related: relatedIds.join() === expected,
+      term: termIds.join() === expected,
+      compound: compoundIds.join() === expected,
+      smallOrderedWork,
+      selectivity,
+      dense:
+        denseIds.join() ===
+        Array.from({ length: 8 }, (_, index) => `unrelated-${index}`).join(),
+      orderedWon:
+        denseRows < 200 &&
+        strategies.length === 2 &&
+        strategies.every((strategy) => strategy === "orderedIndexFirst"),
+    });
+  }
+  return { indexed: results[0], canonical: results[1] };
+};

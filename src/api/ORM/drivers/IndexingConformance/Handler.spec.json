@@ -93,6 +93,16 @@
         "lossyNext": true,
         "nonAdvancing": true
       }
+    },
+    {
+      "export": "runExactPositionBatches",
+      "conditions": [],
+      "operation": "DEEP_EQUALS",
+      "expectation": {
+        "threeKeys": [96],
+        "fourKeys": [100, 28],
+        "complete": true
+      }
     }
   ]
 }
