@@ -175,7 +175,7 @@ export type IndexSearchDiagnostics = {
     | "orderedIndexFirst"
     | "boundedExact"
     | "driverStream";
-  /** Maximum top-level candidate buffer; composed source heads are bounded within the request. */
+  /** Peak combined active source batch and retained candidates across top-level traversals. */
   bufferedCandidates: number;
   /** The selected ordered source used occupancy cells for traversal. */
   usedOccupancy?: true;

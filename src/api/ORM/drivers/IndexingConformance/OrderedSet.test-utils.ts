@@ -147,7 +147,7 @@ export const runDenseOrderedResume = async () => {
     bounded: result.pages.every(
       (page) =>
         page.diagnostics.candidatesExamined <= 32 &&
-        page.diagnostics.bufferedCandidates <= 16,
+        page.diagnostics.bufferedCandidates <= 16 + 17,
     ),
     terminal: !result.pages.at(-1)!.cursor,
   };
@@ -173,7 +173,7 @@ export const runDenseBooleanUnion = async () => {
       (page) => page.diagnostics.executionStrategy === "membershipFirst",
     ),
     bounded: result.pages.every(
-      (page) => page.diagnostics.bufferedCandidates <= 16,
+      (page) => page.diagnostics.bufferedCandidates <= 16 + 23,
     ),
   };
 };
@@ -849,5 +849,29 @@ export const runLargeExactSelection = async () => {
     verifiedDomain: first.diagnostics.candidatesExamined === domainSize,
     reads: first.diagnostics.backendPagesRead > 256,
     bounded: first.diagnostics.bufferedCandidates <= 36,
+  };
+};
+
+/** The ordered batch, staged ordered page, and paused exact heap overlap. */
+export const runInterleavedCandidateBufferPeak = async () => {
+  const { backend } = await fixture(100);
+  const expression = eq("group", "even");
+  const options: IndexSearchOptions = {
+    limit: 5,
+    orderBy: [{ field: "score", valueType: "number" }],
+    sourcePageSize: 8,
+  };
+  const page = await searchIndex(backend, expression, options);
+  const next = await searchIndex(backend, expression, {
+    ...options,
+    cursor: page.cursor,
+  });
+  return {
+    // The winning ordered read holds eight raw candidates and five staged
+    // results while the exact heap retains six (five winners and a lookahead).
+    peak: page.diagnostics.bufferedCandidates,
+    strategy: page.diagnostics.executionStrategy,
+    first: page.candidateIds,
+    next: next.candidateIds,
   };
 };

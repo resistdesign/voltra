@@ -192,6 +192,14 @@ export const searchIndex = async (
   };
   const order = options.orderBy ?? [];
   let bufferedCandidates = 0;
+  let exactRetained = 0;
+  let orderedRetained = 0;
+  const recordBuffer = (batchSize: number) => {
+    bufferedCandidates = Math.max(
+      bufferedCandidates,
+      batchSize + exactRetained + orderedRetained,
+    );
+  };
   const openingPosition = incoming?.after;
   const includesOrder = (candidate: VerifiedIndexCandidate) =>
     candidate.order.every(
@@ -240,10 +248,8 @@ export const searchIndex = async (
             selection.add(candidate);
         }
       }
-      bufferedCandidates = Math.max(
-        bufferedCandidates,
-        candidates.length + selection.size,
-      );
+      exactRetained = selection.size;
+      recordBuffer(candidates.length);
       if (!hasMore) break;
       yield;
     }
@@ -263,13 +269,13 @@ export const searchIndex = async (
         : batchSize;
     while (true) {
       const { candidates, hasMore } = await read(size);
-      bufferedCandidates = Math.max(bufferedCandidates, candidates.length);
       const verified = candidates.length
         ? await verify(candidates.map((candidate) => candidate.id))
         : [];
       const byId = new Map(
         verified.map((candidate) => [candidate.id, candidate]),
       );
+      let hasLookahead = false;
       for (const physical of candidates) {
         const candidate = byId.get(physical.id);
         if (!candidate) continue;
@@ -287,12 +293,16 @@ export const searchIndex = async (
             IndexQueryErrorCode.STALE_ORDER,
             "Source failed its strict tuple/identity ordering contract; restart after index repair.",
           );
-        if (emitted.length === limit)
-          return { emitted, hasLookahead: true, traversal };
+        if (emitted.length === limit) {
+          hasLookahead = true;
+          break;
+        }
         emitted.push(candidate);
         after = candidate;
       }
-      if (!hasMore) return { emitted, hasLookahead: false, traversal };
+      orderedRetained = emitted.length;
+      recordBuffer(candidates.length);
+      if (hasLookahead || !hasMore) return { emitted, hasLookahead, traversal };
       if (!verified.length) size = batchSize;
       yield;
     }

@@ -226,6 +226,17 @@
         "reads": true,
         "bounded": true
       }
+    },
+    {
+      "export": "runInterleavedCandidateBufferPeak",
+      "conditions": [],
+      "operation": "DEEP_EQUALS",
+      "expectation": {
+        "peak": 19,
+        "strategy": "orderedIndexFirst",
+        "first": ["id0000", "id0002", "id0004", "id0006", "id0008"],
+        "next": ["id0010", "id0012", "id0014", "id0016", "id0018"]
+      }
     }
   ]
 }
