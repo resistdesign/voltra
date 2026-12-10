@@ -1,3 +1,4 @@
+import { mapTree } from "../../../common/mapTree";
 /**
  * @packageDocumentation
  *
@@ -14,10 +15,6 @@ import { TypeInfoORMServiceError } from "../../../common/TypeInfoORM";
 import { qualifyIndexField } from "../../Indexing/fieldQualification";
 import {
   stableStringify,
-  DEFAULT_INDEX_SEARCH_LIMITS,
-  IndexQueryError,
-  IndexQueryErrorCode,
-  type IndexSearchLimits,
   type IndexedFieldCapabilities,
   type IndexExpression,
   type IndexQueryValue,
@@ -71,7 +68,6 @@ const compileCriterion = (
   typeName: string,
   criterion: FieldCriterion,
   capabilities: Record<string, IndexedFieldCapabilities>,
-  limits: Pick<IndexSearchLimits, "maxOrBranches" | "maxLeafCount">,
 ): IndexExpression => {
   const capability = capabilities[criterion.fieldName];
   if (!capability) {
@@ -120,14 +116,6 @@ const compileCriterion = (
       ) {
         return unsupported(criterion);
       }
-      if (
-        criterion.valueOptions.length >
-        Math.min(limits.maxOrBranches, limits.maxLeafCount)
-      )
-        throw new IndexQueryError(
-          IndexQueryErrorCode.BUDGET_EXCEEDED,
-          "IN options exceed the configured bounded branch/leaf limit.",
-        );
       const values = criterion.valueOptions.map((value) =>
         scalar(value, criterion),
       );
@@ -183,31 +171,24 @@ export const criteriaToIndexExpression = (
   typeName: string,
   criteria: SearchCriteria | undefined,
   capabilities: Record<string, IndexedFieldCapabilities> | undefined,
-  limits: Partial<IndexSearchLimits> = {},
 ): IndexExpression | undefined => {
   if (criteria === undefined) return undefined;
-  validateSearchCriteria(criteria, {
-    maxDepth: limits.maxExpressionDepth ?? 16,
-    maxLeaves: limits.maxLeafCount ?? 64,
-    maxOrBranches: limits.maxOrBranches ?? 32,
-  });
-  const compile = (node: SearchCriteria): IndexExpression => {
-    // Negation requires canonical values in the complete authorized universe;
-    // approximate index postings can never be complemented.
-    if ("related" in node || "inQuery" in node)
-      return { type: "canonical", criteria: node };
-    if ("not" in node) return { type: "canonical", criteria: node };
-    if ("and" in node || "or" in node) {
-      const children = normalizedChildren(
-        ("and" in node ? node.and! : node.or!).map(compile),
-      );
-      if (children.length === 1) return children[0];
-      return "and" in node ? { and: children } : { or: children };
-    }
-    return compileCriterion(typeName, node, capabilities ?? {}, {
-      ...DEFAULT_INDEX_SEARCH_LIMITS,
-      ...limits,
-    });
-  };
-  return compile(criteria);
+  validateSearchCriteria(criteria);
+  return mapTree(
+    criteria,
+    (node) => ("and" in node ? node.and! : "or" in node ? node.or! : []),
+    (node, compiled: IndexExpression[]): IndexExpression => {
+      // Negation requires canonical values in the complete authorized universe;
+      // approximate index postings can never be complemented.
+      if ("related" in node || "inQuery" in node)
+        return { type: "canonical", criteria: node };
+      if ("not" in node) return { type: "canonical", criteria: node };
+      if ("and" in node || "or" in node) {
+        const children = normalizedChildren(compiled);
+        if (children.length === 1) return children[0];
+        return "and" in node ? { and: children } : { or: children };
+      }
+      return compileCriterion(typeName, node, capabilities ?? {});
+    },
+  );
 };

@@ -66,16 +66,14 @@
       }
     },
     {
-      "export": "runEligibilityAndBudgets",
+      "export": "runEligibilityAndSourceFailures",
       "conditions": [],
       "operation": "DEEP_EQUALS",
       "expectation": {
         "first": ["id0500", "id0501", "id0502"],
         "next": ["id0503", "id0504", "id0505"],
         "refilled": true,
-        "rejectedBudget": "INDEX_QUERY_BUDGET_EXCEEDED",
-        "nestedBudget": "INDEX_QUERY_BUDGET_EXCEEDED",
-        "compoundBound": "INDEX_QUERY_UNSUPPORTED_ORDER",
+        "compound": ["id0000"],
         "nonAdvancing": "INDEX_QUERY_NON_ADVANCING_SOURCE",
         "staleOrder": "INDEX_QUERY_STALE_ORDER"
       }
@@ -160,7 +158,7 @@
       "operation": "DEEP_EQUALS",
       "expectation": {
         "unicode": ["upper", "lower", "accent", "private", "emoji"],
-        "error": "INDEX_QUERY_BUDGET_EXCEEDED",
+        "error": "verification failed",
         "emissions": 0
       }
     },
@@ -212,6 +210,21 @@
         ],
         "terminal": true,
         "unique": true
+      }
+    },
+    {
+      "export": "runLargeExactSelection",
+      "conditions": [],
+      "operation": "DEEP_EQUALS",
+      "expectation": {
+        "first": [5279, 5278, 5277],
+        "next": [5276, 5275, 5274],
+        "wide": 1025,
+        "distinct": 1025,
+        "longPosition": true,
+        "verifiedDomain": true,
+        "reads": true,
+        "bounded": true
       }
     }
   ]

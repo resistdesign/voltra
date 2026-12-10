@@ -5,7 +5,7 @@ import { normalizeDocId } from "../../Indexing/docId";
 import {
   IndexQueryError,
   IndexQueryErrorCode,
-  type CandidateExecutionBudget,
+  type CandidateExecutionContext,
   type CandidateSource,
   type IndexBackend,
 } from "../../Indexing/query";
@@ -46,14 +46,19 @@ export const createCanonicalSource = (
   key: `canonical:${typeName}`,
   kind: "all",
   ordering: driver.listItemsByIdentity ? [] : undefined,
-  read: async ({ limit, cursor, after }, budget) => {
-    budget.read();
+  read: async ({ limit, cursor, after }, execution) => {
+    execution.read();
     const native = driver.listItemsByIdentity
       ? await driver.listItemsByIdentity({
           limit,
           after: cursor ? JSON.parse(cursor) : after?.id,
         })
       : undefined;
+    if (native?.hasMore && !native.items.length)
+      throw new IndexQueryError(
+        IndexQueryErrorCode.NON_ADVANCING_SOURCE,
+        "Canonical identity source did not provide a position.",
+      );
     const page = native
       ? {
           items: native.items,
@@ -62,7 +67,12 @@ export const createCanonicalSource = (
             : undefined,
         }
       : await driver.listItems({ itemsPerPage: limit, cursor });
-    budget.examine(page.items.length);
+    if (page.items.length > limit)
+      throw new IndexQueryError(
+        IndexQueryErrorCode.INVALID_SOURCE_PAGE,
+        "Canonical source exceeded its requested batch.",
+      );
+    execution.examine(page.items.length);
     cache.clear();
     return {
       candidates: page.items.map((item) => {
@@ -80,7 +90,7 @@ export const readCanonicalBatch = async (
   driver: DataItemDBDriver<any, any>,
   ids: DocId[],
   cache: Map<DocId, Partial<TypeInfoDataItem>>,
-  budget: CandidateExecutionBudget,
+  execution: CandidateExecutionContext,
 ): Promise<Map<DocId, Partial<TypeInfoDataItem>>> => {
   const output = new Map<DocId, Partial<TypeInfoDataItem>>();
   const missing: DocId[] = [];
@@ -90,17 +100,17 @@ export const readCanonicalBatch = async (
     else missing.push(id);
   }
   if (driver.readItems && missing.length) {
-    budget.read();
+    execution.read();
     let reads = 0;
     for (const [id, item] of await driver.readItems(missing, {
       onRead: () => {
-        if (reads++ > 0) budget.read();
+        if (reads++ > 0) execution.read();
       },
     }))
       output.set(id, item);
   } else
     for (const id of missing) {
-      budget.read();
+      execution.read();
       try {
         output.set(id, await driver.readItem(id));
       } catch (error: any) {

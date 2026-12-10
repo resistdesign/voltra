@@ -15,7 +15,6 @@ export type IndexMutationScope = {
   run<T>(operation: () => Promise<T>): Promise<T>;
 };
 
-
 /**
  * Generic document record stored in the index.
  */
@@ -39,11 +38,12 @@ export type LossyReader = {
  */
 export type LossyPostingsPage = {
   /**
-   * Document ids in the page.
+   * Document ids in strict typed document order, after the requested boundary.
    */
   docIds: DocId[];
   /**
-   * Doc id used to resume paging, if more results exist.
+   * Doc id used to resume paging, if more records remain. It advances even when
+   * the page contains no document ids.
    */
   lastEvaluatedDocId?: DocId;
 };

@@ -1,3 +1,9 @@
+import { createSearchTrace } from "../../../Indexing/Trace";
+import { tokenize } from "../../../Indexing/tokenize";
+import type {
+  TextIndexBackend,
+  LossyPagingReader,
+} from "../../../Indexing/Types";
 import { FullTextMemoryBackend } from "../InMemoryDataItemDBDriver/Indexing/FullTextMemoryBackend";
 import {
   indexDocument,
@@ -111,3 +117,71 @@ export const runIndexingHandlerHandlerLossyScenario = async () =>
 
 export const runIndexingHandlerApiLossyAfterRemoveScenario = async () =>
   (await runIndexingHandlerScenario()).apiLossyAfterRemove;
+
+/** Standalone text queries continue across empty pages and long phrases. */
+export const runLargeTextTraversal = async () => {
+  const query = "one two three four five six seven eight nine ten";
+  const { tokens } = tokenize(query);
+  const size = 1_100;
+  const id = (value: number) => String(value).padStart(4, "0");
+  const firstMatch = 300;
+  const trace = createSearchTrace();
+  const backend = {
+    loadTokenStats: async () => undefined,
+    hasDocToken: async () => true,
+    queryLossyPostingsPage: async (_token, _field, options) => {
+      const start = Number(options?.exclusiveStartDocId ?? -1) + 1;
+      if (start === 0) return { docIds: [], lastEvaluatedDocId: id(0) };
+      const end = Math.min(start + (options?.limit ?? 32), size);
+      return {
+        docIds: Array.from({ length: end - start }, (_, index) =>
+          id(start + index),
+        ),
+        lastEvaluatedDocId: end < size ? id(end - 1) : undefined,
+      };
+    },
+    loadExactPositions: async (token: string, _field: string, docId: string) =>
+      Number(docId) >= firstMatch && Number(docId) <= firstMatch + 1
+        ? [tokens.indexOf(token)]
+        : [0],
+  } satisfies Partial<TextIndexBackend & LossyPagingReader>;
+  const options = {
+    backend: backend as TextIndexBackend,
+    query,
+    indexField: "text",
+    trace,
+  };
+  const first = await searchExact({ ...options, limit: 1 });
+  const verified = trace.candidatesVerified;
+  const next = await searchExact({
+    ...options,
+    limit: 1,
+    cursor: first.nextCursor,
+  });
+  const lossy = await searchLossy({ ...options, limit: 1_025 });
+  let nonAdvancing = false;
+  try {
+    await searchLossy({
+      ...options,
+      backend: {
+        ...backend,
+        queryLossyPostingsPage: async () => ({
+          docIds: [],
+          lastEvaluatedDocId: id(0),
+        }),
+      } as TextIndexBackend,
+    });
+  } catch (error: any) {
+    nonAdvancing =
+      error.message === "Text postings did not advance in document order.";
+  }
+  return {
+    first: first.docIds,
+    next: next.docIds,
+    exactTerminal: !next.nextCursor,
+    verifiedMany: verified > 200,
+    lossySize: lossy.docIds.length,
+    lossyNext: !!lossy.nextCursor,
+    nonAdvancing,
+  };
+};

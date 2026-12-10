@@ -395,8 +395,8 @@ export const runRelationshipTypeDrift = async () => {
 export const runRelationshipSourceBoundary = async () => {
   const { createRelationshipCandidateSource } =
     await import("../api/ORM/TypeInfoORMService/relationshipMaintenance");
-  const { QueryExecutionBudget } =
-    await import("../api/Indexing/query/QueryExecutionBudget");
+  const { QueryExecutionContext } =
+    await import("../api/Indexing/query/QueryExecutionContext");
   const { DEFAULT_INDEX_SEARCH_LIMITS } =
     await import("../api/Indexing/query/Types");
   const h = build(new InMemoryRelationalIndexStorage()),
@@ -427,11 +427,11 @@ export const runRelationshipSourceBoundary = async () => {
     });
   const page = await source().read(
     { limit: 2 },
-    new QueryExecutionBudget(DEFAULT_INDEX_SEARCH_LIMITS),
+    new QueryExecutionContext(DEFAULT_INDEX_SEARCH_LIMITS),
   );
   const members = await source().contains!(
     [0, "0", 1],
-    new QueryExecutionBudget(DEFAULT_INDEX_SEARCH_LIMITS),
+    new QueryExecutionContext(DEFAULT_INDEX_SEARCH_LIMITS),
   );
   const typedZero =
     page.candidates.length === 1 &&
@@ -451,7 +451,7 @@ export const runRelationshipSourceBoundary = async () => {
     (
       await source().contains!(
         [0],
-        new QueryExecutionBudget(DEFAULT_INDEX_SEARCH_LIMITS),
+        new QueryExecutionContext(DEFAULT_INDEX_SEARCH_LIMITS),
       )
     ).length === 0;
   const backend = h.backend!;
@@ -481,12 +481,7 @@ export const runRelationshipSourceBoundary = async () => {
 export const runCanonicalRelationshipSeek = async () => {
   const h = build(undefined),
     orm = h.orm();
-  h.config.indexing.limits = {
-    sourcePageSize: 16,
-    maxSortCandidates: 2,
-    maxBackendPages: 128,
-    maxCandidates: 128,
-  };
+
   await orm.create("Source", { id: "s" });
   await orm.create("Source", { id: "other" });
   const { compareDocId } = await import("../api/Indexing/docId");

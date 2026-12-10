@@ -17,21 +17,13 @@
       "export": "runDynamoDBDataItemDriverUndefinedCreateKeysScenario",
       "conditions": [],
       "operation": "ARRAY_EQUALS",
-      "expectation": [
-        "age",
-        "id",
-        "name"
-      ]
+      "expectation": ["age", "id", "name"]
     },
     {
       "export": "runDynamoDBDataItemDriverCreatedIdsScenario",
       "conditions": [],
       "operation": "ARRAY_EQUALS",
-      "expectation": [
-        "item-1",
-        "item-2",
-        "item-3"
-      ]
+      "expectation": ["item-1", "item-2", "item-3"]
     },
     {
       "export": "runDynamoDBDataItemDriverReadSelectedScenario",
@@ -49,10 +41,7 @@
       "expectation": {
         "name": "Alpha+",
         "age": 35,
-        "tags": [
-          "friendly",
-          "quiet"
-        ],
+        "tags": ["friendly", "quiet"],
         "metadata": {
           "label": "kept"
         }
@@ -62,43 +51,25 @@
       "export": "runDynamoDBDataItemDriverFilteredIdsScenario",
       "conditions": [],
       "operation": "ARRAY_EQUALS",
-      "expectation": [
-        "item-1",
-        "item-3"
-      ]
+      "expectation": ["item-1", "item-3"]
     },
     {
       "export": "runDynamoDBDataItemDriverPage1IdsScenario",
       "conditions": [],
       "operation": "ARRAY_EQUALS",
-      "expectation": [
-        "item-1",
-        "item-2"
-      ]
+      "expectation": ["item-1", "item-2"]
     },
     {
       "export": "runDynamoDBDataItemDriverPage2IdsScenario",
       "conditions": [],
       "operation": "ARRAY_EQUALS",
-      "expectation": [
-        "item-3"
-      ]
+      "expectation": ["item-3"]
     },
     {
       "export": "runDynamoDBDataItemDriverListSelectedKeysScenario",
       "conditions": [],
       "operation": "ARRAY_EQUALS",
-      "expectation": [
-        [
-          "id"
-        ],
-        [
-          "id"
-        ],
-        [
-          "id"
-        ]
-      ]
+      "expectation": [["id"], ["id"], ["id"]]
     },
     {
       "export": "runDynamoDBDataItemDriverDeleteResultScenario",
@@ -137,21 +108,13 @@
       "export": "runDynamoDBDataItemDriverInMemorySortedAscIdsScenario",
       "conditions": [],
       "operation": "ARRAY_EQUALS",
-      "expectation": [
-        "item-3",
-        "item-2",
-        "item-1"
-      ]
+      "expectation": ["item-3", "item-2", "item-1"]
     },
     {
       "export": "runDynamoDBDataItemDriverInMemorySortedDescIdsScenario",
       "conditions": [],
       "operation": "ARRAY_EQUALS",
-      "expectation": [
-        "item-3",
-        "item-1",
-        "item-2"
-      ]
+      "expectation": ["item-3", "item-1", "item-2"]
     },
     {
       "export": "runDynamoDBDataItemDriverInMemorySortQueryInputUsedScenario",
@@ -169,21 +132,13 @@
       "export": "runDynamoDBDataItemDriverQuerySortedAscIdsScenario",
       "conditions": [],
       "operation": "ARRAY_EQUALS",
-      "expectation": [
-        "item-2",
-        "item-1",
-        "item-3"
-      ]
+      "expectation": ["item-2", "item-1", "item-3"]
     },
     {
       "export": "runDynamoDBDataItemDriverQuerySortedDescIdsScenario",
       "conditions": [],
       "operation": "ARRAY_EQUALS",
-      "expectation": [
-        "item-3",
-        "item-1",
-        "item-2"
-      ]
+      "expectation": ["item-3", "item-1", "item-2"]
     },
     {
       "export": "runDynamoDBDataItemDriverQueryIndexNameScenario",
@@ -235,11 +190,7 @@
       "export": "runDynamoDBDataItemDriverInCanonicalIdsScenario",
       "conditions": [],
       "operation": "ARRAY_EQUALS",
-      "expectation": [
-        "item-1",
-        "item-2",
-        "item-3"
-      ]
+      "expectation": ["item-1", "item-2", "item-3"]
     },
     {
       "export": "runDynamoDBDataItemDriverInCombinedExpressionScenario",
@@ -250,10 +201,7 @@
       "export": "runDynamoDBDataItemDriverInCombinedIdsScenario",
       "conditions": [],
       "operation": "ARRAY_EQUALS",
-      "expectation": [
-        "item-1",
-        "item-3"
-      ]
+      "expectation": ["item-1", "item-3"]
     },
     {
       "export": "runDynamoDBDataItemDriverInEmptyCandidatesErrorScenario",
@@ -281,17 +229,12 @@
         "count": 220,
         "calls": 4,
         "callbacks": 4,
-        "sizes": [
-          100,
-          1,
-          100,
-          21
-        ],
+        "sizes": [100, 1, 100, 21],
         "missing": true,
         "exhausted": "CANONICAL_BATCH_READ_RETRIES_EXHAUSTED",
         "exhaustedCalls": 5,
-        "bounded": "INDEX_QUERY_BUDGET_EXCEEDED",
-        "boundedCalls": 2
+        "accountedError": "CANONICAL_BATCH_READ_RETRIES_EXHAUSTED",
+        "accountedReads": 5
       }
     }
   ]

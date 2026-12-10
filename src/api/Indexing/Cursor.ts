@@ -1,129 +1,9 @@
 import type { DocId } from "./Types";
 
-/**
- * The supported ordering strategy for cursors.
- * */
-export type SortingStrategy = "docIdAsc";
+/** The public position in a document-ordered full-text query. */
+export type TextSearchPosition = { lastDocId: DocId; query: string };
 
-/**
- * Cursor planner metadata used to resume searches efficiently.
- * */
-export type PlannerMetadata = {
-  /**
-   * Token selected as the primary postings list for paging.
-   */
-  primaryToken: string;
-  /**
-   * Optional token stats version used to validate planner choice.
-   */
-  statsVersion?: number;
-  /**
-   * Sorting strategy applied to doc id traversal.
-   */
-  sorting?: SortingStrategy;
-};
-
-/**
- * Cursor state for lossy search pagination.
- * */
-export type LossyCursorState = {
-  /**
-   * Last document id returned in the previous page.
-   */
-  lastDocId?: DocId;
-  /**
-   * Planner metadata used to resume efficient paging.
-   */
-  plan?: PlannerMetadata;
-};
-
-/**
- * Cursor state for exact search pagination, including lossy and verification phases.
- * */
-export type ExactCursorState = {
-  /**
-   * Lossy phase cursor state for candidate retrieval.
-   */
-  lossy?: LossyCursorState;
-  /**
-   * Verification phase cursor state for exact phrase checks.
-   */
-  verification?: {
-    /**
-     * Last verified document id in the verification phase.
-     */
-    lastDocId?: DocId;
-    /**
-     * Pending candidates to continue verifying.
-     */
-    pendingCandidates?: DocId[];
-    /**
-     * Offset into the pending candidates list.
-     */
-    pendingOffset?: number;
-  };
-  /**
-   * Planner metadata used to resume efficient paging.
-   */
-  plan?: PlannerMetadata;
-};
-
-type PlannerPayload = {
-  p?: string;
-  sv?: number;
-  s?: SortingStrategy;
-};
-
-type LossyCursorPayloadV1 = {
-  v: 1;
-  t: "lossy";
-  lastDocId?: string | number;
-};
-
-type LossyCursorPayloadV2 = {
-  v: 2;
-  t: "lossy";
-  lastDocId?: string | number;
-  plan?: PlannerPayload;
-};
-
-type LossyCursorPayloadV3 = {
-  v: 3;
-  t: "lossy";
-  lastDocId?: string | number;
-  plan?: PlannerPayload;
-};
-
-type ExactCursorPayloadV1 = {
-  v: 1;
-  t: "exact";
-  lossyLastDocId?: string | number;
-  verificationLastDocId?: string | number;
-};
-
-type ExactCursorPayloadV2 = {
-  v: 2;
-  t: "exact";
-  lossyLastDocId?: string | number;
-  verificationLastDocId?: string | number;
-  plan?: PlannerPayload;
-};
-
-type ExactCursorPayloadV3 = {
-  v: 3;
-  t: "exact";
-  lossyLastDocId?: string | number;
-  verificationLastDocId?: string | number;
-  verificationPending?: Array<string | number>;
-  verificationOffset?: number;
-  plan?: PlannerPayload;
-};
-
-type LossyCursorPayload =
-  LossyCursorPayloadV1 | LossyCursorPayloadV2 | LossyCursorPayloadV3;
-type ExactCursorPayload =
-  ExactCursorPayloadV1 | ExactCursorPayloadV2 | ExactCursorPayloadV3;
-type CursorPayload = LossyCursorPayload | ExactCursorPayload;
+type TextSearchMode = "lossy" | "exact";
 
 const textEncoder = new TextEncoder();
 const textDecoder = new TextDecoder();
@@ -165,241 +45,61 @@ function bytesFromBase64Url(input: string): Uint8Array {
   return bytes;
 }
 
-function encodeCursor(payload: CursorPayload): string {
-  const json = JSON.stringify(payload);
-  const bytes = textEncoder.encode(json);
-
-  return base64UrlFromBytes(bytes);
+function encode(mode: TextSearchMode, position: TextSearchPosition): string {
+  const { query, lastDocId } = position;
+  return base64UrlFromBytes(
+    textEncoder.encode(JSON.stringify({ v: 4, mode, query, lastDocId })),
+  );
 }
 
-function decodeCursor(cursor: string): CursorPayload {
+function decode(
+  mode: TextSearchMode,
+  cursor?: string,
+  expectedQuery?: string,
+): TextSearchPosition | undefined {
+  if (cursor === undefined) return undefined;
+  let payload;
   try {
-    const bytes = bytesFromBase64Url(cursor);
-    const decoded = textDecoder.decode(bytes);
-
-    return JSON.parse(decoded) as CursorPayload;
+    if (typeof cursor !== "string" || !/^[a-zA-Z0-9_-]+$/.test(cursor))
+      throw new Error();
+    payload = JSON.parse(textDecoder.decode(bytesFromBase64Url(cursor)));
   } catch {
-    // tests expect this message for *both* invalid base64 and invalid JSON
     throw new Error("Invalid cursor payload.");
   }
-}
-
-function encodePayload(payload: CursorPayload): string {
-  return encodeCursor(payload);
-}
-
-function decodePayload(cursor: string): CursorPayload {
-  const parsed = decodeCursor(cursor);
-
   if (
-    (parsed.v !== 1 && parsed.v !== 2 && parsed.v !== 3) ||
-    (parsed.t !== "lossy" && parsed.t !== "exact")
-  ) {
-    throw new Error("Unsupported cursor payload.");
-  }
-
-  return parsed;
+    !payload ||
+    Array.isArray(payload) ||
+    Object.keys(payload).length !== 4 ||
+    payload.v !== 4 ||
+    payload.mode !== mode ||
+    typeof payload.query !== "string" ||
+    !/^[a-z0-9]{1,7}$/.test(payload.query) ||
+    !(
+      (typeof payload.lastDocId === "string" && payload.lastDocId.length > 0) ||
+      (typeof payload.lastDocId === "number" &&
+        Number.isFinite(payload.lastDocId) &&
+        !Object.is(payload.lastDocId, -0))
+    )
+  )
+    throw new Error("Invalid cursor payload.");
+  if (expectedQuery !== undefined && payload.query !== expectedQuery)
+    throw new Error("Cursor does not match the requested text query.");
+  return { query: payload.query, lastDocId: payload.lastDocId };
 }
 
-function encodePlanner(plan?: PlannerMetadata): PlannerPayload | undefined {
-  if (!plan) {
-    return undefined;
-  }
-
-  return { p: plan.primaryToken, sv: plan.statsVersion, s: plan.sorting };
-}
-
-function decodePlanner(payload?: PlannerPayload): PlannerMetadata | undefined {
-  if (!payload?.p) {
-    return undefined;
-  }
-
-  return {
-    primaryToken: payload.p,
-    statsVersion: payload.sv,
-    sorting: payload.s ?? "docIdAsc",
-  };
-}
-
-function normalizeDocId(value: string | number | undefined): DocId | undefined {
-  if (value === undefined || value === null) {
-    return undefined;
-  }
-
-  if (
-    (typeof value !== "string" && typeof value !== "number") ||
-    (typeof value === "number" && !Number.isFinite(value))
-  ) {
-    throw new Error("Invalid document identity in cursor payload.");
-  }
-
-  return Object.is(value, -0) ? 0 : value;
-}
-
-function normalizeDocIdList(
-  values?: Array<string | number>,
-): DocId[] | undefined {
-  if (!values) {
-    return undefined;
-  }
-
-  return values.map((value) => normalizeDocId(value) as DocId);
-}
-
-/**
- * Encode a lossy cursor state into a URL-safe string.
- * @returns URL-safe cursor string, or undefined when there is no state to encode.
- * */
-export function encodeLossyCursor(
-  /**
-   * Lossy cursor state to encode.
-   */
-  state?: LossyCursorState,
-): string | undefined {
-  if (!state || (state.lastDocId === undefined && !state.plan)) {
-    return undefined;
-  }
-
-  const plan = encodePlanner(state.plan);
-
-  if (!plan) {
-    return encodePayload({ v: 1, t: "lossy", lastDocId: state.lastDocId });
-  }
-
-  return encodePayload({
-    v: 3,
-    t: "lossy",
-    lastDocId: state.lastDocId,
-    plan,
-  });
-}
-
-/**
- * Decode a lossy cursor string back into state.
- * @returns Parsed lossy cursor state, or undefined when cursor is missing.
- * */
-export function decodeLossyCursor(
-  /**
-   * Cursor string to decode.
-   */
+/** Encode the last emitted lossy match. */
+export const encodeLossyCursor = (position: TextSearchPosition): string =>
+  encode("lossy", position);
+/** Validate a lossy text position. */
+export const decodeLossyCursor = (
   cursor?: string,
-): LossyCursorState | undefined {
-  if (!cursor) {
-    return undefined;
-  }
-
-  const payload = decodePayload(cursor);
-
-  if (payload.t !== "lossy") {
-    throw new Error("Expected lossy cursor payload.");
-  }
-
-  return {
-    lastDocId: normalizeDocId(payload.lastDocId),
-    plan: decodePlanner((payload as LossyCursorPayloadV2).plan),
-  };
-}
-
-/**
- * Encode an exact cursor state into a URL-safe string.
- * @returns URL-safe cursor string, or undefined when there is no state to encode.
- * */
-export function encodeExactCursor(
-  /**
-   * Exact cursor state to encode.
-   */
-  state?: ExactCursorState,
-): string | undefined {
-  if (!state) {
-    return undefined;
-  }
-
-  const lossyLastDocId = state.lossy?.lastDocId;
-  const verificationLastDocId = state.verification?.lastDocId;
-  const verificationPending = state.verification?.pendingCandidates;
-  const verificationOffset = state.verification?.pendingOffset;
-
-  if (
-    lossyLastDocId === undefined &&
-    verificationLastDocId === undefined &&
-    verificationPending === undefined &&
-    verificationOffset === undefined &&
-    !state.plan
-  ) {
-    return undefined;
-  }
-
-  const plan = encodePlanner(state.plan);
-
-  if (
-    !plan &&
-    verificationPending === undefined &&
-    verificationOffset === undefined
-  ) {
-    return encodePayload({
-      v: 1,
-      t: "exact",
-      lossyLastDocId,
-      verificationLastDocId,
-    });
-  }
-
-  return encodePayload({
-    v: 3,
-    t: "exact",
-    lossyLastDocId,
-    verificationLastDocId,
-    verificationPending,
-    verificationOffset,
-    plan,
-  });
-}
-
-/**
- * Decode an exact cursor string back into state.
- * @returns Parsed exact cursor state, or undefined when cursor is missing.
- * */
-export function decodeExactCursor(
-  /**
-   * Cursor string to decode.
-   */
+  query?: string,
+): TextSearchPosition | undefined => decode("lossy", cursor, query);
+/** Encode the last emitted exact phrase match. */
+export const encodeExactCursor = (position: TextSearchPosition): string =>
+  encode("exact", position);
+/** Validate an exact text position. */
+export const decodeExactCursor = (
   cursor?: string,
-): ExactCursorState | undefined {
-  if (!cursor) {
-    return undefined;
-  }
-
-  const payload = decodePayload(cursor);
-
-  if (payload.t !== "exact") {
-    throw new Error("Expected exact cursor payload.");
-  }
-
-  const payloadV3 = payload as ExactCursorPayloadV3;
-
-  const normalizedVerificationPending = normalizeDocIdList(
-    payloadV3.verificationPending,
-  );
-
-  return {
-    lossy:
-      payload.lossyLastDocId === undefined
-        ? undefined
-        : { lastDocId: normalizeDocId(payload.lossyLastDocId) },
-    verification:
-      payload.verificationLastDocId === undefined
-        ? normalizedVerificationPending ||
-          payloadV3.verificationOffset !== undefined
-          ? {
-              pendingCandidates: normalizedVerificationPending,
-              pendingOffset: payloadV3.verificationOffset,
-            }
-          : undefined
-        : {
-            lastDocId: normalizeDocId(payload.verificationLastDocId),
-            pendingCandidates: normalizedVerificationPending,
-            pendingOffset: payloadV3.verificationOffset,
-          },
-    plan: decodePlanner((payload as ExactCursorPayloadV2).plan),
-  };
-}
+  query?: string,
+): TextSearchPosition | undefined => decode("exact", cursor, query);

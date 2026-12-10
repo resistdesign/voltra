@@ -70,15 +70,15 @@ Successful ordinary deletion permits sequential primary ID reuse. Incomplete
 cleanup must be retried, including after canonical data is already absent;
 concurrent reuse across stores requires application lifecycle serialization.
 Health repairs exceptional discovery-index damage from surviving authority.
-See the [complete relationship contract](../Indexing/rel/README.md) for limits,
+See the [complete relationship contract](../Indexing/rel/README.md) for batching,
 capabilities, write ordering and the alpha clean rebuild using existing storage.
 
 Cross-type item criteria use the same planner through request-local canonical set
-sources and shared budgets. See [cross-TypeInfo queries](CROSS_TYPE_QUERIES.md)
+sources and passive execution diagnostics. See [cross-TypeInfo queries](CROSS_TYPE_QUERIES.md)
 for `related`, explicit `inQuery` projections, nested examples, security and adoption.
 `listRelatedItems` delegates to ordinary `list`; edge listing remains distinct.
 
 Canonical inverse queries use scoped opposite-ID seeks rather than authority-record
 order. Scalar semijoins support selective source-first exact/primary expansion
-and bounded root-first fallback through the same planner and global budget.
+and root-first fallback through the same planner in bounded batches.
 Neither strategy changes public criteria, v3 positions or cloud index formats.

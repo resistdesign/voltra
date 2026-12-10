@@ -128,7 +128,7 @@ export async function rootFirstScalarScenario(
   return result.items.map((i) => i.id);
 }
 
-/** Execution limits may change the chosen plan without changing the emitted logical position. */
+/** Native seek capability may change the chosen plan without changing the emitted logical position. */
 export async function planChangeScenario(
   config: TypeInfoORMServiceConfig,
   run: string,
@@ -155,13 +155,17 @@ export async function planChangeScenario(
       },
     ],
   };
-  const first = new TypeInfoORMService({
-    ...config,
-    indexing: { ...config.indexing!, limits: { maxSortCandidates: 16 } },
-  });
+  const first = new TypeInfoORMService(config);
+  const indexing = config.indexing!;
   const second = new TypeInfoORMService({
     ...config,
-    indexing: { ...config.indexing!, limits: { maxSortCandidates: 1 } },
+    indexing: {
+      ...indexing,
+      backend: {
+        ...indexing.backend,
+        values: { ...indexing.backend.values, supportsSeek: undefined },
+      },
+    },
   });
   const query = {
     criteria,

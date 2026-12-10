@@ -60,11 +60,6 @@ const build = async (indexed = true, count = 24) => {
             valueWriter: values,
             text: new FullTextMemoryBackend(),
           },
-          limits: {
-            sourcePageSize: 4,
-            maxSortCandidates: 8,
-            maxBackendPages: 100,
-          },
         })
       : undefined,
   };
@@ -406,5 +401,28 @@ export const runNecessaryCanonicalReads = async () => {
     updated: projected.score,
     nullPreserved: current.rank === null,
     snapshotReads,
+  };
+};
+
+/** Early winners survive later verification batches in both ORM source paths. */
+export const runLargeORMCompoundWinners = async () => {
+  const cases = [];
+  for (const indexed of [false, true]) {
+    const { writer } = await build(indexed, 640);
+    const query = {
+      sortFields: [{ field: "score" }, { field: "rank", reverse: true }],
+      itemsPerPage: 3,
+    };
+    const first = await writer.list("Record", query, ["id", "rank"]);
+    const next = await writer.list(
+      "Record",
+      { ...query, cursor: first.cursor },
+      ["id", "rank"],
+    );
+    cases.push({ first: first.items, next: next.items });
+  }
+  return {
+    parity: JSON.stringify(cases[0]) === JSON.stringify(cases[1]),
+    ...cases[0],
   };
 };

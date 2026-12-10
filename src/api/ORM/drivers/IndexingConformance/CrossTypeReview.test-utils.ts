@@ -120,7 +120,7 @@ export const runCanonicalLogicalMemberOrder = async () => {
       await f.orm().create("Numeric", { id });
       await f.orm().createRelationship(edge(id, "M", "manager", "Numeric"));
     }
-    // Larger than maxSortCandidates: a claimed ordered inverse source must
+    // Across several physical batches, a claimed ordered inverse source must
     // genuinely seek its members, rather than fall back to a root-domain walk.
     const terms = f.config.indexing.backend.values.terms,
       termQuery = terms.query.bind(terms);
@@ -377,7 +377,7 @@ export const runCanonicalMemberPlanComposition = async () => {
       1,
     );
     let custom = true,
-      unsupported = true;
+      unorderedCompound = true;
     if (kind === "canonical") {
       (f.canonical as any).listRelationshipMembers = undefined;
       const fallback = await collect(
@@ -387,18 +387,22 @@ export const runCanonicalMemberPlanComposition = async () => {
         1,
       );
       custom = fallback.ids.join() === "a,a!,aa";
-      unsupported = await rejected(() =>
-        f.orm().list("Contact", {
+      const sorted = await collect(
+        f,
+        "Contact",
+        {
           criteria: rel("Contact", "manager", "M"),
           sortFields: [{ field: "rank" }, { field: "code" }],
-        }),
+        },
+        1,
       );
+      unorderedCompound = sorted.ids.join() === "a,a!,aa";
     }
     results.push(
       nested.ids.join() === "a,a!,aa" &&
         compound.ids.join() === "a!,a" &&
         custom &&
-        unsupported,
+        unorderedCompound,
     );
   }
   return {
@@ -441,12 +445,7 @@ export const runSelectiveScalarCost = async () => {
     const samples = [];
     for (const unrelated of [0, 1000]) {
       const f = await scalarFixture(kind);
-      f.config.indexing.limits = {
-        ...f.config.indexing.limits,
-        maxBackendPages: 48,
-        maxCandidates: 80,
-        maxSortCandidates: 4,
-      };
+
       await f.orm().create("Contact", {
         id: "catalog-z",
         rank: 0,
@@ -557,15 +556,10 @@ export const runSelectiveScalarCost = async () => {
 
 /** Broad projections use a bounded expansion probe then native root ordering; selective outer AND still drives. */
 export const runBroadScalarPlanSelection = async () => {
-  const results: Array<Record<string, boolean>> = [];
+  const results = [];
   for (const kind of kinds) {
     const f = await scalarFixture(kind);
-    f.config.indexing.limits = {
-      ...f.config.indexing.limits,
-      maxBackendPages: 80,
-      maxCandidates: 256,
-      maxSortCandidates: 4,
-    };
+
     for (let i = 0; i < 1001; i++)
       await f.orm().create("Contact", {
         id: `catalog-${String(i).padStart(4, "0")}`,
@@ -658,31 +652,16 @@ export const runBroadScalarPlanSelection = async () => {
       1,
     );
     const stillSupported = noRootIndex.ids.join() === "zz-2,zz-1";
-    const limited = new TypeInfoORMService({
-      ...f.config,
-      indexing: {
-        ...f.config.indexing,
-        limits: { ...f.config.indexing.limits, maxBackendPages: 1 },
-      },
+    const compound = await f.orm().list("Car", {
+      criteria: scalarQuery(),
+      sortFields: [{ field: "rank" }, { field: "code" }],
     });
-    const exhaustion =
-      (await failureCode(() =>
-        limited.list("Car", { criteria: scalarQuery() }),
-      )) === "INDEX_QUERY_BUDGET_EXCEEDED";
-    const unsupported =
-      (await failureCode(() =>
-        f.orm().list("Car", {
-          criteria: scalarQuery(),
-          sortFields: [{ field: "rank" }, { field: "code" }],
-        }),
-      )) === "INDEX_QUERY_UNSUPPORTED_ORDER";
     results.push({
       boundedFallback,
       outerDrives,
       scanCostFallback,
       stillSupported,
-      exhaustion,
-      unsupported,
+      compound: compound.items.map((item) => item.id),
     });
   }
   return {
@@ -695,13 +674,10 @@ export const runBroadScalarPlanSelection = async () => {
 
 /** Native mapped scalar expansion uses verified projections with strict types, primary points, false/zero/empty and Unicode equality. */
 export const runScalarProjectionEvidence = async () => {
-  const results: Array<Record<string, boolean>> = [];
+  const results = [];
   for (const kind of kinds) {
     const f = await scalarFixture(kind);
-    f.config.indexing.limits = {
-      ...f.config.indexing.limits,
-      maxSortCandidates: 32,
-    };
+
     f.config.indexing.fieldsByType!.Car.code.field = "alias/external.code";
     f.config.indexing.fieldsByType!.Contact.code.field = "alias/catalog.code";
     // Adopt the changed physical mapping through the ordinary index writer.
@@ -874,15 +850,10 @@ export const runScalarProjectionEvidence = async () => {
 
 /** Exact-to-ordered re-planning and large fan-out retain only emitted logical positions across fresh requests. */
 export const runScalarPlanChangePositions = async () => {
-  const results: Array<Record<string, boolean>> = [];
+  const results = [];
   for (const kind of kinds) {
     const f = await scalarFixture(kind);
-    f.config.indexing.limits = {
-      ...f.config.indexing.limits,
-      maxSortCandidates: 4,
-      maxBackendPages: 64,
-      maxCandidates: 256,
-    };
+
     const strategies: string[] = [];
     f.config.indexing.observability = {
       onListRoutingDecision: (event) => {
@@ -941,12 +912,7 @@ export const runScalarPlanChangePositions = async () => {
     // A narrow projected set can still have a large root fan-out: root ordering
     // is required once the independent result domain exceeds its explicit bound.
     const big = await scalarFixture(kind);
-    big.config.indexing.limits = {
-      ...big.config.indexing.limits,
-      maxSortCandidates: 4,
-      maxBackendPages: 64,
-      maxCandidates: 256,
-    };
+
     await big
       .orm()
       .create("Contact", { id: "catalog", code: "fan", flag: true, rank: 0 });
@@ -1003,8 +969,8 @@ const failureCode = async (action: () => Promise<unknown>) => {
     return error.code ?? error.message;
   }
 };
-/** Whole-tree TypeInfo checks precede either semijoin strategy; recursive failures share the same request budget. */
-export const runScalarPreIOAndBudget = async () => {
+/** Whole-tree TypeInfo checks precede either semijoin strategy. Nested semijoins complete on every driver. */
+export const runScalarPreIOAndNestedQueries = async () => {
   const f = await scalarFixture("memory");
   let io = 0;
   for (const driver of Object.values(f.drivers))
@@ -1061,26 +1027,24 @@ export const runScalarPreIOAndBudget = async () => {
     ),
   );
   const allDenied = denied.every(Boolean) && io === 0;
-  const codes = [];
+  const pages = [];
   for (const kind of kinds) {
     const other = await scalarFixture(kind);
-    other.config.indexing.limits = {
-      ...other.config.indexing.limits,
-      maxBackendPages: 8,
-      maxSortCandidates: 2,
-    };
+
     const nested = scalarQuery(
       "code",
       "code",
       scalarQuery("code", "code", eq("rank", 1), "Car"),
     );
-    codes.push(
-      await failureCode(() => other.orm().list("Car", { criteria: nested })),
-    );
+    const page = await other.orm().list("Car", { criteria: nested });
+    pages.push(page.items.map((item) => item.id));
   }
   return {
     allDenied,
-    sharedBudget: codes.every((code) => code === "INDEX_QUERY_BUDGET_EXCEEDED"),
+    matches: pages[0],
+    parity: pages.every(
+      (page) => JSON.stringify(page) === JSON.stringify(pages[0]),
+    ),
   };
 };
 
@@ -1093,20 +1057,13 @@ export const runScopedScalarConjunctionCost = async () => {
       const f = await scalarFixture(kind);
       f.map.Car.fields!.scope = scalarField("string");
       reconfigure(f);
-      f.config.indexing.limits = {
-        ...f.config.indexing.limits,
-        maxBackendPages: 48,
-        maxCandidates: 80,
-        maxSortCandidates: 4,
-      };
-      await f
-        .orm()
-        .create("Contact", {
-          id: "catalog-z",
-          rank: 0,
-          code: "needle",
-          flag: true,
-        });
+
+      await f.orm().create("Contact", {
+        id: "catalog-z",
+        rank: 0,
+        code: "needle",
+        flag: true,
+      });
       for (const [id, scope, rank] of [
         ["zz-1", "own", 1],
         ["zz-2", "own", 1],
@@ -1115,14 +1072,12 @@ export const runScopedScalarConjunctionCost = async () => {
       ] as const)
         await f.orm().create("Car", { id, scope, rank, code: "needle" });
       for (let n = 0; n < unrelated; n++)
-        await f
-          .orm()
-          .create("Car", {
-            id: `a-${String(n).padStart(4, "0")}`,
-            scope: "own",
-            rank: 0,
-            code: "unrelated",
-          });
+        await f.orm().create("Car", {
+          id: `a-${String(n).padStart(4, "0")}`,
+          scope: "own",
+          rank: 0,
+          code: "unrelated",
+        });
       let rows = 0,
         rootWalks = 0;
       const terms = f.config.indexing.backend.values.terms,

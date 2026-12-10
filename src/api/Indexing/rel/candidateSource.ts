@@ -46,7 +46,7 @@ export const relationalCandidateSource = (config: {
     },
     kind: "term",
     ordering: [],
-    read: async (options, budget) => {
+    read: async (options, execution) => {
       const page = await (config.direction === "out"
         ? config.backend.getOutgoing(config.entityId, config.relation, {
             limit: options.limit,
@@ -66,8 +66,8 @@ export const relationalCandidateSource = (config: {
           }));
       // Each physical row may require one authority read. Endpoint verification uses two canonical reads.
       const examined = page.evaluatedCount ?? page.edges.length;
-      budget.read(page.readCount ?? 1 + examined);
-      budget.examine(examined);
+      execution.read(page.readCount ?? 1 + examined);
+      execution.examine(examined);
       const candidates = [];
       for (const edge of page.edges) {
         if (
@@ -76,7 +76,7 @@ export const relationalCandidateSource = (config: {
             config.entityId
         )
           continue;
-        budget.read(2);
+        execution.read(2);
         if (await config.verify(edge.key))
           candidates.push({
             id: decodeRelationEntityId(
@@ -87,25 +87,25 @@ export const relationalCandidateSource = (config: {
       }
       return { candidates, cursor: page.nextCursor };
     },
-    contains: async (ids, budget) => {
+    contains: async (ids, execution) => {
       const unique = [...new Set(ids)],
         edges = unique.map(edgeFor);
-      budget.examine(unique.length);
+      execution.examine(unique.length);
       const members = config.backend.hasEdges
         ? await config.backend.hasEdges(edges, {
             single: config.single,
-            onRead: (count) => budget.read(count),
+            onRead: (count) => execution.read(count),
           })
         : await Promise.all(
             edges.map(async (edge) => {
-              budget.read(2);
+              execution.read(2);
               return config.backend.hasEdge(edge, { single: config.single });
             }),
           );
       const matches = [];
       for (let i = 0; i < unique.length; i++) {
         if (!members[i]) continue;
-        budget.read(2);
+        execution.read(2);
         if (await config.verify(edges[i]))
           matches.push({ id: unique[i], order: [] });
       }

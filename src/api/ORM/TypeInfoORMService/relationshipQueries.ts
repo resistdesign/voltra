@@ -41,7 +41,6 @@ export const listRelationshipSet = async (
       allItems: source,
       limit: config.itemsPerPage,
       cursor: config.cursor,
-      limits: service.config.indexing?.limits,
       // Source membership verifies schema, authoritative edges and both current endpoints.
       verifyCandidates: async (ids) => ids.map((id) => ({ id, order: [] })),
     },

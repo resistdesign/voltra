@@ -127,7 +127,7 @@ non-primary empty strings, numeric zero and false retain strict scalar equality.
 
 Both expansions use the same bounded request-local source utility. Conjunction
 planning lets these bounded expansions compete with ordinary sources through
-shared-budget selectivity probes, so a broad exact outer scope does not
+bounded selectivity samples, so a broad exact outer scope does not
 systematically hide a sparse semijoin. A complete small domain can drive;
 intermediate empty/small pages do not prove completion. Selective ordinary
 singleton/text sources still avoid broader expansions. Only a bounded prefix is
@@ -135,8 +135,9 @@ replayed within the request, respecting batch limits and logical seeks; public
 positions never include planning receipts or probe buffers. A bounded
 recent-projection set avoids repeated scalar expansions; root results deduplicate
 through the common planner. Individual child order does not establish a global
-root order for a multi-value expansion. Small independent candidate domains use bounded exact sorting;
-larger domains use a native root order/identity stream with exact membership.
+root order for a multi-value expansion. A native root order/identity stream can verify exact membership as it seeks.
+When the complete order has no native source, exact selection keeps the best
+requested rows plus one lookahead across the whole eligible domain.
 The planner probes only a bounded portion before switching to root-first native
 identity/range ordering when sources/fan-out are broad. A more selective outer
 AND may drive directly. Without a root exact index, supported root-first scalar
@@ -145,18 +146,10 @@ criteria; NOT always complements over the root typed universe, never partial
 positive expansion. Whole-tree static validation precedes Boolean short-circuit
 verification. Small bounded scalar-decision maps live only within one request.
 
-All traversal, hydration, nested existence, projections, repeats and probes share
-one request budget. A source requiring an expensive unsupported scan is not
-assumed cheap just because few matches exist. No supported plan/budget means an
-explicit error, never a partial successful page. There is no nested public
-list-all call, eager ID domain or persistent result cache.
-
-`maxExpressionDepth`, `maxLeafCount`, `maxOrBranches`, `maxTextTokens`,
-`maxBackendPages`, `maxCandidates`, `maxSortCandidates` and `sourcePageSize` retain
-their existing roles across the complete tree. Fan-out is bounded by the shared
-page/work limits; overflow and unsupported order/capabilities throw rather than
-silently truncating. No-index local field fallback remains explicitly bounded;
-scalar subqueries require a point-seekable exact source projection. Raw
+Traversal, canonical hydration, projections, and probes contribute to passive
+diagnostics. Sources read in batches to exhaustion as needed. Unsupported
+capabilities and broken source contracts fail explicitly. Scalar subqueries
+require a point-seekable exact source projection. Raw
 single-collection drivers and synchronous item filters explicitly reject cross-type
 predicates; invoke the ORM item-query surface for these semantics. Custom
 canonical drivers should implement `listRelationshipMembers` with a native

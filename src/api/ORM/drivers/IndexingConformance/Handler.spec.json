@@ -9,7 +9,7 @@
         "normalized": "hello",
         "tokens": ["hel", "ell", "llo", "hell*"],
         "docIds": [1],
-        "nextCursor": "eyJ2IjoxLCJ0IjoibG9zc3kiLCJsYXN0RG9jSWQiOjF9"
+        "nextCursor": "eyJ2Ijo0LCJtb2RlIjoibG9zc3kiLCJxdWVyeSI6IjIxYzk4NiIsImxhc3REb2NJZCI6MX0"
       }
     },
     {
@@ -78,6 +78,20 @@
         "normalized": "worldly",
         "tokens": ["wor", "orl", "rld", "ldl", "dly", "worl*"],
         "docIds": [1, 4]
+      }
+    },
+    {
+      "export": "runLargeTextTraversal",
+      "conditions": [],
+      "operation": "DEEP_EQUALS",
+      "expectation": {
+        "first": ["0300"],
+        "next": ["0301"],
+        "exactTerminal": true,
+        "verifiedMany": true,
+        "lossySize": 1025,
+        "lossyNext": true,
+        "nonAdvancing": true
       }
     }
   ]

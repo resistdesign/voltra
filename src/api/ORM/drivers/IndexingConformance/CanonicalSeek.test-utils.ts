@@ -1,3 +1,4 @@
+import { compareDocId } from "../../../Indexing/docId";
 import { BatchGetItemCommand, ScanCommand } from "@aws-sdk/client-dynamodb";
 import { ListObjectsV2Command } from "@aws-sdk/client-s3";
 import { marshall, unmarshall } from "@aws-sdk/util-dynamodb";
@@ -125,7 +126,7 @@ export const runCanonicalDriverSeekParity = async () => {
     (driver as any).s3.send = send;
     return driver;
   };
-  const exercise = async (factory: () => any) => {
+  const exercise = async (factory: () => any, itemsPerPage = 2) => {
     const ids: unknown[] = [];
     let cursor: string | undefined;
     let positionsOnly = true;
@@ -136,7 +137,7 @@ export const runCanonicalDriverSeekParity = async () => {
         getDriver: factory,
         getRelationshipDriver: () => rel,
       });
-      const page = await service.list("Record", { itemsPerPage: 2, cursor }, [
+      const page = await service.list("Record", { itemsPerPage, cursor }, [
         "id",
       ]);
       ids.push(...page.items.map((item) => item.id));
@@ -152,19 +153,13 @@ export const runCanonicalDriverSeekParity = async () => {
         throw new Error("Canonical traversal failed termination");
     } while (cursor);
     return {
-      exact: JSON.stringify(ids) === JSON.stringify(rows.map((row) => row.id)),
+      exact:
+        JSON.stringify(ids) ===
+        JSON.stringify(rows.map((row) => row.id).sort(compareDocId)),
       total: ids.length,
       positionsOnly,
       terminal: !cursor,
     };
-  };
-  const bounded = async (factory: () => any) => {
-    try {
-      await exercise(factory);
-      return "none";
-    } catch (error: any) {
-      return error.code;
-    }
   };
   const results = {
     memory: await exercise(() => memory),
@@ -184,22 +179,38 @@ export const runCanonicalDriverSeekParity = async () => {
     physicalPage.items.length === 2 &&
     !!physicalPage.cursor &&
     s3ListRequests === initialReads + 1;
+  const [dynamoLarge, s3Large] = [
+    await exercise(dynamo, 40),
+    await exercise(s3, 40),
+  ];
+  const complete = (result: typeof dynamoLarge) =>
+    result.exact &&
+    result.total === 520 &&
+    result.positionsOnly &&
+    result.terminal;
   let emptyReads = 0;
+  (driver as any).s3FileDriver.s3.send = async () =>
+    ++emptyReads <= 300
+      ? { Contents: [], NextContinuationToken: `empty${emptyReads}` }
+      : { Contents: [] };
+  const emptyPage = await driver.listItems({ itemsPerPage: 1 });
   (driver as any).s3FileDriver.s3.send = async () => ({
     Contents: [],
-    NextContinuationToken: `empty${++emptyReads}`,
+    NextContinuationToken: "stuck",
   });
-  let emptyPageBudget = "none";
+  let nonAdvancing = "none";
   try {
     await driver.listItems({ itemsPerPage: 1 });
   } catch (error: any) {
-    emptyPageBudget = error.message;
+    nonAdvancing = error.message;
   }
   return {
     ...results,
-    dynamoBound: await bounded(dynamo),
-    s3Bound: await bounded(s3),
+    dynamoLarge: complete(dynamoLarge),
+    s3Large: complete(s3Large),
     boundedS3Page,
-    emptyPageBudget,
+    emptyPagesExhausted:
+      emptyPage.items.length === 0 && !emptyPage.cursor && emptyReads === 301,
+    nonAdvancing,
   };
 };

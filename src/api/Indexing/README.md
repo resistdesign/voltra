@@ -74,17 +74,13 @@ const backend = createIndexBackend({
 const indexing = getTypeInfoORMIndexingConfigFromTypeInfoMap(typeInfoMap, {
   backend,
   tokenizer,
-  limits: {
-    maxTextTokens: 12,
-    maxCandidates: 5_000,
-  },
   allowFullScanFallback: true,
 });
 ```
 
 `values`, `text`, and relational capabilities are generic contracts.
 DynamoDB, S3, in-memory, SQL, or future drivers may implement those contracts.
-Query composition, mutation strategy, cursor semantics, budgets, verification,
+Query composition, mutation strategy, cursor semantics, verification,
 maintenance, and repair remain shared Voltra behavior.
 
 ## Semantic criteria
@@ -143,8 +139,8 @@ The ORM continues consuming indexed pages after:
 - an approximate candidate mismatch, or
 - stale or missing canonical items.
 
-It stops when the requested page is full, the plan is exhausted, or a declared
-budget is exceeded.
+Native streams stop after proving a full requested page with lookahead or after
+source exhaustion. Exact selection examines the eligible domain to prove its order.
 
 ## Ordered set planning and position-only pagination
 
@@ -162,18 +158,19 @@ structures used. Single-chunk occupancy starts at the boundary cell inclusively,
 then seeks strictly after its typed identity within that cell. It never replays
 all earlier cells. Multi-chunk occupancy cannot claim a global sort order.
 
-Independent sparse/compound domains may be enumerated and exactly sorted within
-`maxSortCandidates` (default 512). Each request rereads that bounded domain and
-selects strictly after its complete keyset. Its cost is explicitly proportional
-to the bounded independent domain, not to page depth. Above the bound, a query
-without an adequate source fails; it never returns a page-local sort or truncated
-set. Bounded selection probes are recomputed; source choices are not in tokens.
+When no native source provides the complete order, the planner reads and verifies
+the candidate domain in batches. A max heap selects the best requested rows and
+one lookahead strictly after the complete keyset. The ORM retains the verified
+records only while they can still win a place on the page. Each request repeats
+this selection against current data. Memory scales with the requested page and
+physical batch size, while work scales with the domain. Planning probes are
+bounded samples used solely to choose a strategy.
 
 ### Complete order and default listing
 
 `sortFields` defines the complete tuple in significance order. Finite numbers
 compare numerically (-0 normalizes to 0); strings use exact UTF-8 byte order.
-Bounded mixed scalar sorts distinguish booleans, numbers and strings. Null and
+Mixed scalar sorts distinguish booleans, numbers and strings. Null and
 missing share the final bucket in either direction. Collision-safe typed primary
 identity breaks all ties, in the first field's direction. Without sort fields,
 the logical order is ascending typed identity. Collections/objects/relationships
@@ -188,14 +185,13 @@ configuration. Type-qualified partitions isolate identical raw IDs across types,
 and member keys distinguish string/number identities. Memory, DynamoDB and S3 use
 the same lifecycle and candidate-source planner. Ordinary default listing and
 identity-ordered complements seek this complete universe with bounded hydration
-and refill; a 1,000-item collection does not hit the independent-sort bound.
+and refill.
 
 Intentionally index-free memory drivers also support native canonical identity
 seeking. An index-free DynamoDB scan or S3 file enumeration has no deterministic
-identity seek guarantee and remains an explicitly bounded exact path. Use the
-normal indexing backend for scalable cloud listing; no scan progress crosses
-requests, and no runtime fallback pretends a scan is ordered. Independent compound
-sorts still require the exact bound or an adequate native order source. Existing
+identity seek guarantee and uses exact page selection over the enumerated domain.
+With an index that proves the complete order, the planner can seek without
+rereading the full candidate domain. Existing
 `fullPaging` presentation tags do not create totals or snapshots.
 
 ### Untrusted, disclosure-safe positions
@@ -210,8 +206,8 @@ The sole public continuation is small, plain, inspectable JSON:
 root type and complete ordering, used only to detect accidental mismatches. It
 contains no role, internal plan/key, index-generation or authorization metadata.
 It is not security or authority. Every field is attacker-controlled. The decoder
-checks UTF-8 length, exact keys/version, query/type/order identity, finite scalar
-and typed-ID values, tuple arity/types and reasonable string lengths. Old cursor
+checks exact keys and version, query/type/order identity, finite scalar and
+typed-ID values, and tuple arity/types. Old cursor
 formats and unknown/nested fields are rejected with no compatibility adapter.
 A structurally valid fabricated direct-engine boundary can choose another
 position; it cannot add members or bypass canonical authorization.
@@ -229,8 +225,8 @@ ORM queries enforce static TypeInfo READ restrictions on the type, implicit
 primary identity, every predicate/order field and explicit projections. Denied
 fields cannot influence a filter/order/cursor even when omitted from projection.
 Every emitted row is verified against current canonical data before comparison
-and page boundaries; stale/deleted candidates and approximate text matches refill
-within the shared request budget.
+and page boundaries. Stale or deleted candidates and approximate text mismatches
+are skipped while the planner refills the page.
 
 A keyset is a logical position, not proof that a prior record exists or matches.
 Deleting or moving the previously emitted item does not invalidate the position.
@@ -255,16 +251,16 @@ returned page is not sufficient query authorization or indirect-disclosure
 protection. See [the authorization boundary](../ORM/AUTHORIZATION_BOUNDARY.md)
 for the intentional alpha breaking change and consumer audit.
 
-## Budgets and diagnostics
+## Batches and diagnostics
 
-A single request budget covers planning probes, nested streams, canonical
-hydration, rejected candidates and visible
-lookahead. Defaults: 10,000 examined candidates, 256 logical reads, source batch
-32 (hard cap 128), caller page at most 1,000, exact domain 512, public cursor
-4,096 bytes. Drivers own bounded physical batching/retries. Memory consists of
-the caller page, bounded exact domain and request-local bounded merge heads;
-ordinary storage indexes are maintained with data mutations, not query caches.
-Errors return no partial page or partially delivered `onEmit` results.
+Native and standalone text searches have no cumulative read, candidate, token,
+expression or elapsed-time caps. Page sizes are positive safe integers and
+the requested result count determines the page. Physical source reads and
+canonical verification use bounded batches, with provider request sizing and
+retry behavior inside the drivers. Exact and lossy full-text cursors carry the
+last emitted document identity and a logical query fingerprint. Built-in drivers
+read paged postings. Custom readers exposing only the bulk postings contract
+still load an individual posting in full.
 
 Route observability retains `indexed`, `fullScanCompare` and `canonicalDriverList`.
 Index diagnostics describe expression shape, execution strategy, verification,
@@ -274,8 +270,7 @@ only authorized items and a disclosable logical position.
 ## Recursive expressions and access
 
 `SearchCriteria` is a field predicate or exactly one of `{ and: [...] }`,
-`{ or: [...] }`, and `{ not: expression }`. Groups may nest arbitrarily within
-request limits; a simple query needs no group wrapper:
+`{ or: [...] }`, and `{ not: expression }`. Groups may nest arbitrarily. A simple query needs no group wrapper:
 
 ```ts
 await orm.list(
@@ -301,8 +296,7 @@ await orm.list(
 
 Empty AND/OR groups, unknown operators, custom operators, invalid operand
 shapes, non-finite numbers, empty IN options, reversed ranges, and relationship
-fields fail explicitly. The default expression budget is depth 16, 64 leaves,
-and 32 total OR branches. Configured indexing limits also constrain public trees.
+fields fail explicitly. Criteria must be finite and acyclic.
 Unary NOT always has exactly one child. A missing criteria means an unrestricted
 list of visible items. The former flat criteria contract is removed.
 

@@ -8,48 +8,31 @@
       "expectation": null
     },
     {
-      "export": "runIndexingCoreLossyWithPlanScenario",
+      "export": "runIndexingCoreLossyPositionScenario",
       "conditions": [],
       "operation": "DEEP_EQUALS",
       "expectation": {
-        "lastDocId": 5,
-        "plan": {
-          "primaryToken": "token",
-          "statsVersion": 2,
-          "sorting": "docIdAsc"
-        }
+        "query": "a",
+        "lastDocId": 5
       }
     },
     {
-      "export": "runIndexingCoreExactWithPendingScenario",
+      "export": "runIndexingCoreExactPositionScenario",
       "conditions": [],
-      "operation": "DEEP_EQUALS",
-      "expectation": {
-        "lossy": {
-          "lastDocId": "a"
-        },
-        "verification": {
-          "lastDocId": 2,
-          "pendingCandidates": [1, "2"],
-          "pendingOffset": 3
-        },
-        "plan": {
-          "primaryToken": "primary",
-          "sorting": "docIdAsc"
-        }
-      }
+      "operation": "===",
+      "expectation": true
     },
     {
       "export": "runIndexingCoreLossyWrongTypeErrorScenario",
       "conditions": [],
       "operation": "===",
-      "expectation": "Expected lossy cursor payload."
+      "expectation": "Invalid cursor payload."
     },
     {
       "export": "runIndexingCoreExactWrongTypeErrorScenario",
       "conditions": [],
       "operation": "===",
-      "expectation": "Expected exact cursor payload."
+      "expectation": "Invalid cursor payload."
     },
     {
       "export": "runIndexingCoreInvalidEncodingErrorScenario",
@@ -67,7 +50,7 @@
       "export": "runIndexingCoreUnsupportedPayloadErrorScenario",
       "conditions": [],
       "operation": "===",
-      "expectation": "Unsupported cursor payload."
+      "expectation": "Invalid cursor payload."
     },
     {
       "export": "runIndexingCoreDocIdCompareScenario",

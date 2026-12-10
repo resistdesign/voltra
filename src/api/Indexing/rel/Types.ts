@@ -68,7 +68,7 @@ export type EdgePage<TMetadata = Record<string, unknown>> = {
  */
 export type RelationalQueryOptions = {
   /**
-   * Optional maximum number of edges to return.
+   * Maximum records to examine for a raw edge page. Ineligible mirrors may leave it short.
    */
   limit?: number;
   /**
@@ -115,7 +115,7 @@ export type RelationalBackend<TMetadata = Record<string, unknown>> = {
     | RelationalStorageRecord<TMetadata>;
   /** Cancel exactly an observed pending publication, retaining any committed intent. */
   cancelPending?(record: RelationalStorageRecord<TMetadata>): Promise<boolean>;
-  /** Endpoint-wide discovery and guarded invalidation, independent of definitions/query mirrors. */
+  /** One physical batch of endpoint discovery and guarded invalidation. Continue to cursor exhaustion. */
   cleanupEndpointPage?(
     entityId: string,
     options: { limit: number; cursor?: string },

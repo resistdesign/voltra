@@ -142,7 +142,7 @@ export const runStructuredOccupancyOptionalUpdateScenario = async () => {
   return { before: before.ids, after: after.ids };
 };
 
-export const runStructuredOccupancyStaleCursorScenario = async () => {
+export const runStructuredOccupancyRebuiltCursorScenario = async () => {
   const backend = await seed();
   const first = await searchStructured(backend, ageRange, {
     limit: 1,
@@ -150,8 +150,15 @@ export const runStructuredOccupancyStaleCursorScenario = async () => {
     occupancyFields,
   });
   await backend.beginOccupancyRebuild("g2");
+  const documents = await backend.documents.list!({ limit: 20 });
+  for (const document of documents.documents)
+    await backend.occupancyMaintenance.backfillDocument({
+      docId: document.docId,
+      fields: document.fields,
+      occupancyFields,
+    });
   await backend.activateOccupancyRebuild();
-  const stale = await searchStructured(backend, ageRange, {
+  const resumed = await searchStructured(backend, ageRange, {
     limit: 1,
     cursor: first.cursor,
     orderBy: { field: "name" },
@@ -159,8 +166,8 @@ export const runStructuredOccupancyStaleCursorScenario = async () => {
   });
   return {
     firstIds: first.candidateIds,
-    staleIds: stale.candidateIds,
-    staleCursor: stale.cursor ?? null,
+    resumedIds: resumed.candidateIds,
+    hasCursor: !!resumed.cursor,
   };
 };
 
@@ -178,32 +185,22 @@ export const runStructuredOccupancyFallbackScenario = async () => {
   return page.candidateIds;
 };
 
-export const runStructuredOccupancyBudgetFallbackScenario = async () => {
+/** A partial occupancy sample switches to complete ordered traversal with missing rows. */
+export const runStructuredOccupancyLargeSampleScenario = async () => {
   const backend = await seed();
-  const dependencies = {
-    terms: backend.terms,
-    ranges: backend.ranges,
-    documents: backend.documents,
-    missing: backend.missing,
-    occupancy: {
-      getActiveGeneration: async () => "g1",
-      query: async () => ({
-        cells: Array.from({ length: 2_001 }, (_, index) => ({
-          sortToken: `token-${index}`,
-          sortValue: `value-${index}`,
-        })),
-      }),
-    },
-  };
-  const page = await searchStructured(dependencies, ageRange, {
-    limit: 3,
-    orderBy: { field: "name" },
-    occupancyFields,
-  });
+  for (let index = 0; index < 100; index++)
+    await backend.write(
+      `large-${index}`,
+      { age: 29, name: `Z${index}` },
+      { occupancyFields },
+    );
+  const { ids, strategies } = await collect(backend, ageRange);
   return {
-    ids: page.candidateIds,
-    strategy: page.diagnostics?.strategy,
-    fallbackReason: page.diagnostics?.fallbackReason,
+    total: ids.length,
+    distinct: new Set(ids).size,
+    missingLast: ids.at(-1) === "6",
+    first: ids.slice(0, 3),
+    fallback: strategies.every((strategy) => strategy === "baseline"),
   };
 };
 

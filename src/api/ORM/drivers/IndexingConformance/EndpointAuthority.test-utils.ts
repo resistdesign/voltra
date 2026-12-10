@@ -31,8 +31,7 @@ import {
   buildIndexScalarKey,
   INDEX_ITEM_KINDS,
 } from "../../../Indexing/IndexTable";
-import { QueryExecutionBudget } from "../../../Indexing/query/QueryExecutionBudget";
-import { DEFAULT_INDEX_SEARCH_LIMITS } from "../../../Indexing/query/Types";
+import { QueryExecutionContext } from "../../../Indexing/query/QueryExecutionContext";
 import { searchIndex } from "../../../Indexing/query/SearchIndex";
 import { qualifyIndexField } from "../../../Indexing/fieldQualification";
 import { DriverHealthStore } from "../../../../health/DriverHealthStore";
@@ -208,7 +207,6 @@ const makeFixture = (kind: Kind) => {
     indexing: getTypeInfoORMIndexingConfigFromTypeInfoMap(map, {
       backend: { values, valueWriter: values },
       ...(kind === "canonical" ? {} : { relations: { backend } }),
-      limits: { sourcePageSize: 4, maxBackendPages: 256, maxCandidates: 10000 },
     }),
   };
   const orm = () => new TypeInfoORMService(config);
@@ -394,7 +392,7 @@ export const runCanonicalDefinitionIsolation = async () => {
     });
     const subset = await incoming.contains!(
       ["same", "other"],
-      new QueryExecutionBudget(DEFAULT_INDEX_SEARCH_LIMITS),
+      new QueryExecutionContext(),
     );
     const wrongScope =
       !!firstCursor &&
@@ -430,10 +428,7 @@ export const runCanonicalDefinitionIsolation = async () => {
       fieldName: "manager",
       direction: "in",
       entityId: "target",
-    }).read(
-      { limit: 4 },
-      new QueryExecutionBudget(DEFAULT_INDEX_SEARCH_LIMITS),
-    );
+    }).read({ limit: 4 }, new QueryExecutionContext());
     f.backend.getIncoming = original;
     f.map.Contact.fields!.manager.tags = { deniedOperations: { READ: true } };
     let denied = false;
@@ -923,28 +918,21 @@ export const runEndpointDeleteRecovery = async () => {
           !(await f.backend.hasEdge(key)),
       );
     }
-    // Multi-page degree is supported; an explicit exceptional cap fails and can be recovered deliberately.
+    // Real endpoint pages are bounded individually and drain to exhaustion.
     const f = makeFixture(kind),
       orm = f.orm();
     await orm.create("Car", { id: "degree" });
     const keys = [];
-    for (let i = 0; i < 17; i++) {
+    for (let i = 0; i < 65; i++) {
       const id = `owner-${i}`;
       await orm.create("Contact", { id });
       const r = rel("Contact", id, "cars", "degree");
       await orm.createRelationship(r);
       keys.push(edge(r, "Car"));
     }
-    f.config.indexing.limits!.maxBackendPages = 2;
-    const boundedFailure = await reject(() => orm.delete("Car", "degree"));
-    const remaining = (await f.backend.hasEdges(keys)).filter(Boolean).length;
-    f.config.indexing.limits!.maxBackendPages = 64;
-    await f.orm().delete("Car", "degree");
-    const recovered =
-      boundedFailure &&
-      remaining > 0 &&
-      (await f.backend.hasEdges(keys)).every((value) => !value);
-    all.push(cases.every(Boolean) && recovered);
+    await orm.delete("Car", "degree");
+    const drained = (await f.backend.hasEdges(keys)).every((value) => !value);
+    all.push(cases.every(Boolean) && drained);
   }
   // Unsupported canonical collections fail before deleting the canonical item; no silent skip.
   const c = makeFixture("canonical"),
@@ -1359,3 +1347,56 @@ export const runEndpointHealthAmbiguousLocator = async () => {
 
 /** Shared actual native adapter fixture for cross-type query conformance. */
 export { makeFixture as createEndpointAuthorityFixture };
+
+/** Native and canonical endpoint deletion both complete after 256 authoritative pages. */
+export const runEndpointCleanupLargeDegree = async () => {
+  const cases = [];
+  for (const kind of ["memory", "canonical"] as const) {
+    const f = makeFixture(kind);
+    let pages = 0;
+    let completed = 0;
+    const orm = new TypeInfoORMService({
+      ...f.config,
+      createRelationshipCleanupItem: async () => {
+        completed++;
+      },
+    });
+    const target = "degree-test";
+    const id = encodeRelationEntityId("Car", target);
+    await orm.create("Car", { id: target });
+    for (let index = 0; index < 260; index++) {
+      const owner = `degree-owner-${index}`;
+      await orm.create("Contact", { id: owner });
+      await orm.createRelationship(rel("Contact", owner, "cars", target));
+    }
+    const indexedPage = f.backend.cleanupEndpointPage.bind(f.backend);
+    f.backend.cleanupEndpointPage = async (entity, options) => {
+      if (entity === id) pages++;
+      return indexedPage(entity, { ...options, limit: 1 });
+    };
+    const canonicalPage = f.canonical.listIncidentRelationships;
+    f.canonical.listIncidentRelationships = async (endpoint, options) => {
+      if (endpoint.id === target) pages++;
+      return canonicalPage(endpoint, { ...options, limit: 1 });
+    };
+    await orm.delete("Car", target);
+    const traversed = pages;
+    await orm.create("Car", { id: target });
+    const result = await orm.list("Contact", {
+      criteria: {
+        related: {
+          fromTypeName: "Contact",
+          fieldName: "cars",
+          direction: "out",
+          item: target,
+        },
+      },
+    });
+    cases.push({
+      traversed: traversed > 256,
+      completed,
+      noResidual: !result.items.length,
+    });
+  }
+  return { indexed: cases[0], canonical: cases[1] };
+};

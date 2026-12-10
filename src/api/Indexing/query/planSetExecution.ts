@@ -1,3 +1,4 @@
+import { SourceProgress } from "./SourceProgress";
 import {
   conjunctiveLeaves,
   leafSource,
@@ -6,9 +7,10 @@ import {
 } from "./candidateSources";
 import { stableStringify } from "./Cursor";
 import {
+  QUERY_SOURCE_PAGE_SIZE,
   IndexQueryError,
   IndexQueryErrorCode,
-  type CandidateExecutionBudget,
+  type CandidateExecutionContext,
   type CandidateSource,
   type CandidateSourcePage,
   type IndexBackend,
@@ -17,12 +19,11 @@ import {
   type IndexSearchOptions,
 } from "./Types";
 
-/** Selected source and bounded planning probe, all charged to the request. */
+/** Selected traversal and its complete-order strategy. */
 export type SetExecutionPlan = {
   source: CandidateSource;
   strategy: "stream" | "exact";
   native: boolean;
-  probe?: IndexCandidate[];
   executionStrategy:
     | "membershipFirst"
     | "orderedIndexFirst"
@@ -39,7 +40,7 @@ const priority = (source: CandidateSource): number =>
         : 3
       : { term: 0, text: 1, range: 2, all: 4 }[source.kind];
 
-/** Replay only the bounded prefix already charged during planning. Receipts never leave this request. */
+/** Replay only the bounded prefix already read during planning. Receipts never leave this request. */
 const replayProbe = (
   source: CandidateSource,
   page: CandidateSourcePage,
@@ -49,7 +50,7 @@ const replayProbe = (
   let revision = 0;
   return {
     ...source,
-    read: async (paging, budget) => {
+    read: async (paging, execution) => {
       if (ready && !paging.after && paging.cursor === receipt) {
         const candidates = ready.splice(0, paging.limit);
         if (ready.length) {
@@ -61,7 +62,7 @@ const replayProbe = (
       }
       // A logical seek reconstructs the stream instead of replaying an earlier prefix.
       ready = undefined;
-      return source.read(paging, budget);
+      return source.read(paging, execution);
     },
   };
 };
@@ -71,18 +72,20 @@ export const buildCandidateDomain = async (
   backend: IndexBackend,
   expression: IndexExpression,
   options: IndexSearchOptions,
-  budget: CandidateExecutionBudget,
+  execution: CandidateExecutionContext,
   insideUnion = false,
 ): Promise<CandidateSource> => {
   if ("or" in expression) {
+    await Promise.resolve();
     const sources: CandidateSource[] = [];
     for (const child of expression.or)
       sources.push(
-        await buildCandidateDomain(backend, child, options, budget, true),
+        await buildCandidateDomain(backend, child, options, execution, true),
       );
     return unionSource(sources);
   }
   if ("and" in expression) {
+    await Promise.resolve();
     const sources: CandidateSource[] = [];
     for (const child of expression.and)
       sources.push(
@@ -90,7 +93,7 @@ export const buildCandidateDomain = async (
           backend,
           child,
           options,
-          budget,
+          execution,
           insideUnion,
         ),
       );
@@ -114,55 +117,15 @@ export const buildCandidateDomain = async (
       (priority(source) <= 1 ||
         probeSources.some((child) => child.probeForSelectivity))
     ) {
-      const probeStart = budget.backendPagesRead;
-      const probeReadLimit = Math.max(
-        1,
-        Math.floor((budget.limits.maxBackendPages - probeStart) / 4),
-      );
-      let probePages = 0;
+      // Sample only for plan selection. A partial sample never establishes exhaustion.
       for (const candidate of probeSources) {
-        if (
-          pending &&
-          (budget.backendPagesRead - probeStart >= probeReadLimit ||
-            probePages >= probeReadLimit)
-        )
-          break;
-        const candidates: IndexCandidate[] = [];
-        const positions = new Set<string>();
-        let cursor: string | undefined;
-        do {
-          const limit = Math.min(
-            budget.limits.sourcePageSize,
-            budget.limits.maxSortCandidates + 1 - candidates.length,
-          );
-          const page = await candidate.read({ limit, cursor }, budget);
-          probePages++;
-          if (page.candidates.length > limit)
-            throw new IndexQueryError(
-              IndexQueryErrorCode.BUDGET_EXCEEDED,
-              "Selectivity probe exceeded its bounded page.",
-            );
-          if (
-            page.cursor !== undefined &&
-            (page.cursor === cursor || positions.has(page.cursor))
-          )
-            throw new IndexQueryError(
-              IndexQueryErrorCode.NON_ADVANCING_SOURCE,
-              "Selectivity probe did not advance.",
-            );
-          if (page.cursor !== undefined) positions.add(page.cursor);
-          candidates.push(...page.candidates);
-          cursor = page.cursor;
-          // Expansion pages may be empty or contain only one anchor's roots.
-          // Completion, rather than a single small page, establishes a small domain.
-          if (
-            !candidate.probeForSelectivity ||
-            candidates.length > budget.limits.maxSortCandidates ||
-            budget.backendPagesRead - probeStart >= probeReadLimit ||
-            probePages >= probeReadLimit
-          )
-            break;
-        } while (cursor !== undefined);
+        const sample = await probeSource(
+          candidate,
+          execution,
+          candidate.probeForSelectivity ? 8 : 1,
+          Math.min(options.sourcePageSize ?? QUERY_SOURCE_PAGE_SIZE, 8),
+        );
+        const { candidates, cursor } = sample;
         const size = cursor === undefined ? candidates.length : Infinity;
         if (!pending || size < best) {
           source = candidate;
@@ -176,7 +139,7 @@ export const buildCandidateDomain = async (
     if (!pending || insideUnion) return source;
     return replayProbe(source, pending);
   }
-  return leafSource(backend, expression, options, budget);
+  return leafSource(backend, expression, options, execution);
 };
 
 /** Select sparse exact sorting or native ordered traversal, never page-local sorting. */
@@ -184,14 +147,14 @@ export const planSetExecution = async (
   backend: IndexBackend,
   expression: IndexExpression,
   options: IndexSearchOptions,
-  budget: CandidateExecutionBudget,
+  execution: CandidateExecutionContext,
   generation: string | undefined,
 ): Promise<SetExecutionPlan> => {
   const domain = await buildCandidateDomain(
     backend,
     expression,
     options,
-    budget,
+    execution,
   );
   const order = options.orderBy ?? [];
   const orderLeaf =
@@ -235,7 +198,7 @@ export const planSetExecution = async (
     ((options.typeName && options.identityIndex) ||
       options.allItems ||
       backend.values.documents?.list)
-      ? await leafSource(backend, { type: "all" }, options, budget)
+      ? await leafSource(backend, { type: "all" }, options, execution)
       : undefined;
   const ordered =
     rawOrdered ??
@@ -272,61 +235,69 @@ export const planSetExecution = async (
       executionStrategy:
         domain.kind === "all" ? "driverStream" : "membershipFirst",
     };
-  const probe: IndexCandidate[] = [];
-  const probeStart = budget.backendPagesRead;
-  const probeReadLimit = Math.max(
-    1,
-    Math.floor(budget.limits.maxBackendPages / 4),
-  );
-  let cursor: string | undefined;
-  const seen = new Set<string>();
-  do {
-    const page = await domain.read(
-      {
-        limit: Math.min(
-          budget.limits.sourcePageSize,
-          budget.limits.maxSortCandidates + 1 - probe.length,
-        ),
-        cursor,
-      },
-      budget,
+  // Prefer a selective domain if a bounded sample proves it is small.
+  // If there is no native ordering, stream the entire domain into exact selection.
+  if (ordered) {
+    const sample = await probeSource(
+      domain,
+      execution,
+      8,
+      Math.min(options.sourcePageSize ?? QUERY_SOURCE_PAGE_SIZE, 8),
     );
-    if (
-      page.cursor !== undefined &&
-      (page.cursor === cursor || seen.has(page.cursor))
-    )
-      throw new IndexQueryError(
-        IndexQueryErrorCode.NON_ADVANCING_SOURCE,
-        "Planning probe did not advance.",
-      );
-    if (page.cursor !== undefined) seen.add(page.cursor);
-    probe.push(...page.candidates);
-    cursor = page.cursor;
-    if (
-      probe.length > budget.limits.maxSortCandidates ||
-      (cursor &&
-        ordered &&
-        budget.backendPagesRead - probeStart >= probeReadLimit)
-    )
-      break;
-  } while (cursor);
-  if (!cursor && probe.length <= budget.limits.maxSortCandidates)
-    return {
-      source: domain,
-      strategy: "exact",
-      native: false,
-      probe,
-      executionStrategy: "boundedExact",
-    };
-  if (ordered)
+    if (sample.cursor === undefined)
+      return {
+        source: replayProbe(domain, sample),
+        strategy: "exact",
+        native: false,
+        executionStrategy: "boundedExact",
+      };
     return {
       source: ordered,
       strategy: "stream",
       native: order.length > 0,
       executionStrategy: order.length ? "orderedIndexFirst" : "driverStream",
     };
-  throw new IndexQueryError(
-    IndexQueryErrorCode.UNSUPPORTED_ORDER,
-    "No source guarantees this complete sort tuple. Its independent candidate domain exceeds maxSortCandidates; narrow criteria, increase that explicit exact-sort bound, or provide a source with the required ordering.",
-  );
+  }
+  return {
+    source: domain,
+    strategy: "exact",
+    native: false,
+    executionStrategy: "boundedExact",
+  };
+};
+
+const probeSource = async (
+  source: CandidateSource,
+  execution: CandidateExecutionContext,
+  pages: number,
+  limit: number,
+): Promise<CandidateSourcePage> => {
+  let cursor: string | undefined;
+  const candidates: IndexCandidate[] = [];
+  const progress = new SourceProgress(() => {
+    throw new IndexQueryError(
+      IndexQueryErrorCode.NON_ADVANCING_SOURCE,
+      "Selectivity probe did not advance.",
+    );
+  });
+  const startReads = execution.backendPagesRead;
+  const startCandidates = execution.candidatesExamined;
+  for (let index = 0; index < pages; index++) {
+    const page = await source.read({ limit, cursor }, execution);
+    if (page.candidates.length > limit)
+      throw new IndexQueryError(
+        IndexQueryErrorCode.INVALID_SOURCE_PAGE,
+        "Selectivity probe exceeded its requested batch.",
+      );
+    progress.advance(cursor, page.cursor);
+    candidates.push(...page.candidates);
+    cursor = page.cursor;
+    if (
+      cursor === undefined ||
+      execution.backendPagesRead - startReads >= 24 ||
+      execution.candidatesExamined - startCandidates >= 48
+    )
+      break;
+  }
+  return { candidates, cursor };
 };

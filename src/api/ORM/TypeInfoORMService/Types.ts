@@ -16,7 +16,6 @@ import {
   type IndexBackend,
   type IndexedFieldsByType,
   type IndexSearchDiagnostics,
-  type IndexSearchLimits,
 } from "../../Indexing/query";
 import type { RelationalBackend } from "../../Indexing/rel/Types";
 import type { StructuredStringTokenizerConfig } from "../../Indexing/structured/StructuredStringLike";
@@ -44,10 +43,6 @@ export type TypeInfoORMIndexingConfig = {
      */
     backend: RelationalBackend;
   };
-  /**
-   * Optional search limits for indexing queries.
-   */
-  limits?: Partial<IndexSearchLimits>;
   /**
    * Optional observability hooks for indexing/routing diagnostics.
    */

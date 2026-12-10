@@ -11,11 +11,9 @@ import {
 import type { TypeInfoDataItem } from "../../../common/TypeParsing/TypeInfo";
 import { qualifyIndexField } from "../../Indexing/fieldQualification";
 import {
-  DEFAULT_INDEX_SEARCH_LIMITS,
   normalizeOrderValue,
-  QueryExecutionBudget,
   searchIndex,
-  type CandidateExecutionBudget,
+  type CandidateExecutionContext,
   type VerifiedIndexCandidate,
 } from "../../Indexing/query";
 import type { DocId } from "../../Indexing/Types";
@@ -49,13 +47,7 @@ export const list = async (
   validateReadOperation(service, typeName, selected);
   const info = getTypeInfo(service, typeName),
     primary = String(info.primaryField);
-  const leaves = config.criteria
-    ? validateSearchCriteria(config.criteria, {
-        maxDepth: service.config.indexing?.limits?.maxExpressionDepth ?? 16,
-        maxLeaves: service.config.indexing?.limits?.maxLeafCount ?? 64,
-        maxOrBranches: service.config.indexing?.limits?.maxOrBranches ?? 32,
-      })
-    : [];
+  const leaves = config.criteria ? validateSearchCriteria(config.criteria) : [];
   const validation = validateSearchFields(
     typeName,
     service.config.typeInfoMap,
@@ -64,63 +56,35 @@ export const list = async (
   );
   if (!validation.valid) throw validation;
   const indexing = service.config.indexing;
-  const limits = { ...DEFAULT_INDEX_SEARCH_LIMITS, ...indexing?.limits };
-  const budget = new QueryExecutionBudget(limits);
   const program = createQuerySets(service)(typeName, config.criteria);
   const expression = program.expression;
   const compiled = program.indexed;
   const driver = getDriverInternal(service, typeName),
     raw = new Map<DocId, Partial<TypeInfoDataItem>>();
-  const eligible = new Map<
-    DocId,
-    { item: Partial<TypeInfoDataItem>; candidate: VerifiedIndexCandidate }
-  >();
+  const items: Partial<TypeInfoDataItem>[] = [];
   const sort = config.sortFields ?? [];
   const verify = async (
     ids: DocId[],
-    scope: CandidateExecutionBudget,
+    scope: CandidateExecutionContext,
   ): Promise<VerifiedIndexCandidate[]> => {
-    const missing = ids.filter(
-      (id) => !eligible.has(id) && typeof id === info.fields?.[primary]?.type,
+    const typed = ids.filter(
+      (id) => typeof id === info.fields?.[primary]?.type,
     );
-    const records = await readCanonicalBatch(driver, missing, raw, scope);
+    const records = await readCanonicalBatch(driver, typed, raw, scope);
     const matches = await program.matches(records, scope);
+    const verified: VerifiedIndexCandidate[] = [];
     for (const [id, item] of records) {
       if (item[primary] !== id || !matches.has(id)) continue;
-      eligible.set(id, {
-        item,
-        candidate: {
-          id,
-          order: sort.map((field) => normalizeOrderValue(item[field.field!])),
-        },
+      verified.push({
+        id,
+        order: sort.map((field) => normalizeOrderValue(item[field.field!])),
+        onEmit: () =>
+          items.push(getCleanItem(service, typeName, item, selected)),
       });
     }
-    const cap =
-      Math.max(limits.maxSortCandidates, config.itemsPerPage ?? 10) +
-      limits.sourcePageSize;
-    while (eligible.size > cap) eligible.delete(eligible.keys().next().value!);
-    return ids.flatMap((id) =>
-      eligible.has(id) ? [eligible.get(id)!.candidate] : [],
-    );
+    return verified;
   };
   const source = createCanonicalSource(driver, typeName, primary, raw);
-  const allItems = {
-    ...source,
-    read: async (
-      paging: Parameters<typeof source.read>[0],
-      scope: CandidateExecutionBudget,
-    ) => {
-      const page = await source.read(paging, scope);
-      return {
-        candidates: await verify(
-          page.candidates.map((candidate) => candidate.id),
-          scope,
-        ),
-        cursor: page.cursor,
-      };
-    },
-  };
-  const items: Partial<TypeInfoDataItem>[] = [];
   const result = await searchIndex(
     indexing?.backend ?? canonicalQueryBackend(),
     expression,
@@ -139,8 +103,6 @@ export const list = async (
       },
       limit: config.itemsPerPage,
       cursor: config.cursor,
-      budget,
-      limits: indexing?.limits,
       orderBy: resolveIndexOrderBy(service, typeName, sort),
       nativeOrderFields: indexing
         ? Object.entries(getIndexedFieldCapabilities(service, typeName))
@@ -149,18 +111,9 @@ export const list = async (
               qualifyIndexField(typeName, cap.field ?? field),
             )
         : [],
-      allItems,
+      allItems: source,
       canonicalSource: program.predicateSource,
       verifyCandidates: verify,
-      onEmit: ({ id }) => {
-        const entry = eligible.get(id);
-        if (!entry)
-          throw new Error(
-            "Canonical result lost within bounded request cache.",
-          );
-        items.push(getCleanItem(service, typeName, entry.item, selected));
-        eligible.delete(id);
-      },
       occupancyFields: indexing
         ? buildIndexWriteContext(service, typeName).occupancyFields
         : undefined,

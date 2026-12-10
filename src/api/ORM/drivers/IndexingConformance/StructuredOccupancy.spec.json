@@ -55,13 +55,13 @@
       }
     },
     {
-      "export": "runStructuredOccupancyStaleCursorScenario",
+      "export": "runStructuredOccupancyRebuiltCursorScenario",
       "conditions": [],
       "operation": "DEEP_EQUALS",
       "expectation": {
         "firstIds": ["2"],
-        "staleIds": [],
-        "staleCursor": null
+        "resumedIds": ["5"],
+        "hasCursor": true
       }
     },
     {
@@ -71,13 +71,15 @@
       "expectation": ["5", "2"]
     },
     {
-      "export": "runStructuredOccupancyBudgetFallbackScenario",
+      "export": "runStructuredOccupancyLargeSampleScenario",
       "conditions": [],
       "operation": "DEEP_EQUALS",
       "expectation": {
-        "ids": ["2", "5", "1"],
-        "strategy": "baseline",
-        "fallbackReason": "budget"
+        "total": 105,
+        "distinct": 105,
+        "missingLast": true,
+        "first": ["2", "5", "large-0"],
+        "fallback": true
       }
     },
     {

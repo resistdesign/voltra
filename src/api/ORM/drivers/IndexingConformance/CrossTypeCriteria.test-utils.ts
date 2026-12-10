@@ -104,12 +104,6 @@ const make = async (kind: (typeof kinds)[number]) => {
       text: new FullTextMemoryBackend(),
     },
     allowFullScanFallback: true,
-    limits: {
-      ...f.config.indexing.limits,
-      maxBackendPages: 4096,
-      maxSortCandidates: 2,
-      sourcePageSize: 4,
-    },
   });
   const orm = () => new TypeInfoORMService(f.config);
   for (const [id, code, rank, note] of [
@@ -417,7 +411,7 @@ export const runCrossTypeRestrictions = async () => {
   };
 };
 /** Typed namespaces, explicit bounded failure and position-only continuation survive deletion of the boundary. */
-export const runCrossTypePositionsAndLimits = async () => {
+export const runCrossTypePositionsAndDeepCriteria = async () => {
   const result: Array<{
     first: any[];
     next: any[];
@@ -463,28 +457,17 @@ export const runCrossTypePositionsAndLimits = async () => {
     const isolated = await pages(f, "Car", {
       criteria: related("Contractor", "cars", "in", "a"),
     });
-    const limited = new TypeInfoORMService({
-      ...f.config,
-      indexing: {
-        ...f.config.indexing,
-        limits: { ...f.config.indexing.limits, maxBackendPages: 1 },
-      },
-    });
-    const bounded = await rejected(() => limited.list("Car", { criteria }));
     let deep: SearchCriteria = eq("id", "a");
     for (let i = 0; i < 17; i++)
       deep = related("Contact", "manager", "out", deep);
-    const recursion = await rejected(() =>
-      f.orm().list("Contact", { criteria: deep }),
-    );
+    const deepPage = await f.orm().list("Contact", { criteria: deep });
     result.push({
       first: ids(first.items),
       next: ids(next.items),
       isolated: isolated.output,
       shape,
       wrong,
-      bounded,
-      recursion,
+      deep: ids(deepPage.items),
     });
   }
   return {
@@ -582,7 +565,7 @@ export const runCrossTypeDamagedEvidence = async () => {
   };
 };
 
-/** Strict structural budgets and malformed nested expressions cannot be hidden under Boolean branches. */
+/** Cycles and malformed nested expressions cannot be hidden under Boolean branches. */
 export const runCrossTypeShapeValidation = () => {
   const invalid: unknown[] = [
     {
@@ -639,19 +622,13 @@ export const runCrossTypeShapeValidation = () => {
       return true;
     }
   });
-  let leavesBounded = false;
+  const cyclic: SearchCriteria = { not: eq("id", "a") };
+  cyclic.not = cyclic;
+  let cyclesRejected = false;
   try {
-    validateSearchCriteria(
-      {
-        and: [
-          related("Contact", "manager", "out", eq("id", "a")),
-          related("Contact", "manager", "out", eq("id", "b")),
-        ],
-      },
-      { maxLeaves: 3 },
-    );
-  } catch {
-    leavesBounded = true;
+    validateSearchCriteria(cyclic);
+  } catch (error: any) {
+    cyclesRejected = error.message === "INVALID_SEARCH_CRITERIA";
   }
   let localOnly = false;
   try {
@@ -681,7 +658,7 @@ export const runCrossTypeShapeValidation = () => {
   } catch {
     optionalOperands = false;
   }
-  return { rejected, leavesBounded, localOnly, optionalOperands };
+  return { rejected, cyclesRejected, localOnly, optionalOperands };
 };
 
 /** Explicit primary projections, zero/numeric identities and qualified definitions keep their distinct typed scopes. */
@@ -754,16 +731,14 @@ export const runCrossTypeTypedIdentity = async () => {
     const corruptRoot = await f
       .orm()
       .list("Numeric", { criteria: { not: eq("id", 999) } }, ["id"]);
-    const corruptProjection = await f
-      .orm()
-      .list("Car", {
-        criteria: {
-          inQuery: {
-            fieldName: "code",
-            query: { typeName: "Numeric", select: "code" },
-          },
+    const corruptProjection = await f.orm().list("Car", {
+      criteria: {
+        inQuery: {
+          fieldName: "code",
+          query: { typeName: "Numeric", select: "code" },
         },
-      });
+      },
+    });
     terms.query = queryTerms;
     output.push({
       numeric: numeric.output,

@@ -1,7 +1,6 @@
 import {
   IndexQueryError,
   IndexQueryErrorCode,
-  type IndexSearchLimits,
   type VerifiedIndexCandidate,
 } from "./Types";
 
@@ -11,27 +10,61 @@ export const INDEX_SEARCH_CURSOR_VERSION = 3;
 export type IndexSearchCursorEnvelope = {
   version: 3;
   query: string;
-  after: VerifiedIndexCandidate;
+  after: Pick<VerifiedIndexCandidate, "id" | "order">;
 };
 
 /** Deterministic JSON serialization used for expression and plan identity. */
 export const stableStringify = (value: unknown): string => {
-  if (Array.isArray(value)) {
-    return `[${value.map((child) => (child === undefined || typeof child === "function" || typeof child === "symbol" ? "null" : stableStringify(child))).join(",")}]`;
+  type Frame =
+    | { node: unknown }
+    | { text: string }
+    | { exit: object; text: string };
+  const chunks: string[] = [];
+  const pending: Frame[] = [{ node: value }];
+  const active = new Set<object>();
+  const omitted = (item: unknown) =>
+    item === undefined ||
+    typeof item === "function" ||
+    typeof item === "symbol";
+  while (pending.length) {
+    const frame = pending.pop()!;
+    if ("text" in frame) {
+      chunks.push(frame.text);
+      if ("exit" in frame) active.delete(frame.exit);
+      continue;
+    }
+    const node = frame.node;
+    if (!node || typeof node !== "object") {
+      chunks.push(JSON.stringify(node));
+      continue;
+    }
+    if (active.has(node)) throw new TypeError("Cyclic query identity.");
+    active.add(node);
+    if (Array.isArray(node)) {
+      chunks.push("[");
+      pending.push({ exit: node, text: "]" });
+      for (let index = node.length - 1; index >= 0; index--) {
+        const child = node[index];
+        pending.push({ node: omitted(child) ? null : child });
+        if (index > 0) pending.push({ text: "," });
+      }
+    } else {
+      chunks.push("{");
+      pending.push({ exit: node, text: "}" });
+      const keys = Object.keys(node).sort();
+      const record = node as Record<string, unknown>;
+      let hasFollowing = false;
+      for (let index = keys.length - 1; index >= 0; index--) {
+        const key = keys[index];
+        const child = record[key];
+        if (omitted(child)) continue;
+        if (hasFollowing) pending.push({ text: "," });
+        pending.push({ node: child }, { text: `${JSON.stringify(key)}:` });
+        hasFollowing = true;
+      }
+    }
   }
-  if (value && typeof value === "object") {
-    return `{${Object.entries(value as Record<string, unknown>)
-      .filter(
-        ([, child]) =>
-          child !== undefined &&
-          typeof child !== "function" &&
-          typeof child !== "symbol",
-      )
-      .sort(([left], [right]) => (left < right ? -1 : left > right ? 1 : 0))
-      .map(([key, child]) => `${JSON.stringify(key)}:${stableStringify(child)}`)
-      .join(",")}}`;
-  }
-  return JSON.stringify(value);
+  return chunks.join("");
 };
 
 /** Small unsigned mismatch identifier; never a security or authority check. */
@@ -63,7 +96,7 @@ const exactKeys = (
 const scalar = (value: unknown): boolean =>
   value === null ||
   typeof value === "boolean" ||
-  (typeof value === "string" && value.length <= 1024) ||
+  typeof value === "string" ||
   (typeof value === "number" &&
     Number.isFinite(value) &&
     !Object.is(value, -0));
@@ -71,37 +104,19 @@ const scalar = (value: unknown): boolean =>
 /** Encode only the last emitted authorized tuple and typed identity. */
 export const encodeIndexSearchCursor = (
   cursor: IndexSearchCursorEnvelope,
-  limits: IndexSearchLimits,
 ): string => {
   const token = JSON.stringify(cursor);
-  if (new TextEncoder().encode(token).length > limits.maxCursorBytes)
-    throw new IndexQueryError(
-      IndexQueryErrorCode.BUDGET_EXCEEDED,
-      "Query position exceeds maxCursorBytes.",
-    );
-  decodeIndexSearchCursor(
-    token,
-    limits,
-    cursor.query,
-    cursor.after.order.length,
-  );
+  decodeIndexSearchCursor(token, cursor.query, cursor.after.order.length);
   return token;
 };
 /** Strictly validate every public field before it can influence traversal. */
 export const decodeIndexSearchCursor = (
   token: string | undefined,
-  limits: IndexSearchLimits,
   query: string,
   arity: number,
 ): IndexSearchCursorEnvelope | undefined => {
   if (token === undefined) return undefined;
-  if (
-    typeof token !== "string" ||
-    !token ||
-    token.length > limits.maxCursorBytes ||
-    new TextEncoder().encode(token).length > limits.maxCursorBytes
-  )
-    return invalid();
+  if (typeof token !== "string" || !token) return invalid();
   let value: unknown;
   try {
     value = JSON.parse(token);
@@ -119,7 +134,7 @@ export const decodeIndexSearchCursor = (
   const { id, order } = value.after;
   if (
     !(
-      (typeof id === "string" && id.length > 0 && id.length <= 1024) ||
+      (typeof id === "string" && id.length > 0) ||
       (typeof id === "number" && Number.isFinite(id) && !Object.is(id, -0))
     ) ||
     !Array.isArray(order) ||

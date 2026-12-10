@@ -5,7 +5,7 @@ import { normalizeOrderValue } from "./ordering";
 import {
   IndexQueryError,
   IndexQueryErrorCode,
-  type CandidateExecutionBudget,
+  type CandidateExecutionContext,
   type IndexBackend,
   type IndexExpression,
   type IndexSearchOptions,
@@ -21,11 +21,11 @@ export const createIndexMembership =
   ) =>
   async (
     ids: DocId[],
-    budget: CandidateExecutionBudget,
+    execution: CandidateExecutionContext,
   ): Promise<VerifiedIndexCandidate[]> => {
     const fieldsById = new Map<DocId, StructuredDocFieldsRecord>();
     if (backend.values.documents?.getMany) {
-      budget.read();
+      execution.read();
       for (const [id, fields] of await backend.values.documents.getMany(
         ids,
         options.typeName,
@@ -33,7 +33,7 @@ export const createIndexMembership =
         fieldsById.set(id, fields);
     } else if (backend.values.documents) {
       for (const id of ids) {
-        budget.read();
+        execution.read();
         const fields = await backend.values.documents.get(id, options.typeName);
         if (fields) fieldsById.set(id, fields);
       }
@@ -44,11 +44,13 @@ export const createIndexMembership =
       fields: StructuredDocFieldsRecord,
     ): Promise<boolean> => {
       if ("and" in node) {
+        await Promise.resolve();
         for (const child of node.and)
           if (!(await matches(child, id, fields))) return false;
         return true;
       }
       if ("or" in node) {
+        await Promise.resolve();
         for (const child of node.or)
           if (await matches(child, id, fields)) return true;
         return false;
@@ -65,7 +67,7 @@ export const createIndexMembership =
             IndexQueryErrorCode.UNSUPPORTED_EXPRESSION,
             "Exact text membership needs a document mirror or canonical verifier.",
           );
-        budget.read();
+        execution.read();
         const value = normalizeIndexText(
           await backend.text.readDocumentIndex(id, node.field),
         );

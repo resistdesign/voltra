@@ -232,7 +232,6 @@ export async function handlePrivateSupport(
             ...config,
             indexing: {
               ...config.indexing,
-              limits: { maxBackendPages: 100, maxSortCandidates: 16 },
               observability: {
                 onListRoutingDecision: (e) => {
                   plan = e.plan;
@@ -749,26 +748,18 @@ export async function handlePrivateSupport(
         },
       );
       await report.scenario(
-        "Budgets",
-        "live shared native read cap",
-        "Explicit INDEX_QUERY_BUDGET_EXCEEDED; never a partial successful page",
+        "Pagination",
+        "native canonical refill",
+        "Returns the requested page from the run's full typed scope",
         async () => {
-          const limited = new TypeInfoORMService({
-            ...config,
-            indexing: {
-              ...config.indexing,
-              limits: { maxBackendPages: 1, maxCandidates: 1 },
-            },
-          });
-          return rejects(
-            () =>
-              limited.list(
-                "CommunityPost",
-                { criteria: eq("run", m.run), itemsPerPage: 10 },
-                ["id"],
-              ),
-            "INDEX_QUERY_BUDGET_EXCEEDED",
+          const page = await orm.list(
+            "CommunityPost",
+            { criteria: eq("run", m.run), itemsPerPage: 10 },
+            ["id"],
           );
+          equal(page.items.length, 10);
+          if (!page.cursor) throw new Error("MISSING_NATIVE_POSITION");
+          return { count: page.items.length };
         },
       );
       await report.scenario(

@@ -94,8 +94,8 @@ export const canonicalRelationshipSource = (
       entity: origin.fromTypePrimaryFieldValue,
       memberType: targetType,
     },
-    read: async (options, budget) => {
-      budget.read();
+    read: async (options, execution) => {
+      execution.read();
       if (driver.listRelationshipMembers) {
         const after = options.cursor
           ? (JSON.parse(options.cursor) as string | number)
@@ -111,11 +111,11 @@ export const canonicalRelationshipSource = (
           },
           { limit: options.limit, after },
         );
-        budget.examine(page.evaluatedCount);
+        execution.examine(page.evaluatedCount);
         const candidates = [];
         for (const { id, item } of page.members) {
           if (!eligible(item) || id !== item.toTypePrimaryFieldValue) continue;
-          budget.read(2);
+          execution.read(2);
           if (await endpoints(item)) candidates.push({ id });
         }
         if (
@@ -143,7 +143,7 @@ export const canonicalRelationshipSource = (
         limit: options.limit,
         after,
       });
-      budget.examine(page.items.length);
+      execution.examine(page.items.length);
       const candidates = [];
       for (const item of page.items) {
         if (
@@ -152,7 +152,7 @@ export const canonicalRelationshipSource = (
             compareDocId(item.toTypePrimaryFieldValue, options.after.id) <= 0)
         )
           continue;
-        budget.read(2);
+        execution.read(2);
         if (await endpoints(item))
           candidates.push({ id: item.toTypePrimaryFieldValue });
       }
@@ -167,11 +167,11 @@ export const canonicalRelationshipSource = (
             : undefined,
       };
     },
-    contains: async (ids, budget) => {
+    contains: async (ids, execution) => {
       const matches = [];
       for (const id of [...new Set(ids)]) {
-        budget.read();
-        budget.examine(1);
+        execution.read();
+        execution.examine(1);
         let item;
         try {
           item = await (driver.readItemStronglyConsistent ?? driver.readItem)(
@@ -183,7 +183,7 @@ export const canonicalRelationshipSource = (
           continue;
         }
         if (!eligible(item) || item.toTypePrimaryFieldValue !== id) continue;
-        budget.read(2);
+        execution.read(2);
         if (await endpoints(item)) matches.push({ id, order: [] });
       }
       return matches;

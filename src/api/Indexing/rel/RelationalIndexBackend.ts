@@ -200,6 +200,8 @@ const nextVersion = (version = 0): number => {
     throw new Error("RELATIONSHIP_VERSION_EXHAUSTED");
   return version + 1;
 };
+const RELATIONSHIP_STORAGE_BATCH_SIZE = 100;
+
 const assertEdgeKey = (key: EdgeKey): void => {
   for (const value of [key?.from, key?.to, key?.relation]) {
     if (typeof value !== "string" || !value.length)
@@ -412,6 +414,8 @@ export class RelationalIndexBackend<
           ),
           readCount: unique.length,
         };
+    if (result.records.length !== unique.length)
+      throw new Error("RELATIONSHIP_INVALID_MEMBERSHIP_BATCH");
     const byKey = new Map(
       unique.map((key, i) => [identity(key), result.records[i]]),
     );
@@ -427,28 +431,34 @@ export class RelationalIndexBackend<
     options: { single?: boolean; onRead?: (count: number) => void } = {},
   ): Promise<boolean[]> {
     keys.forEach(assertEdgeKey);
-    if (keys.length > 1000)
-      throw new Error("RELATIONSHIP_MEMBERSHIP_BATCH_TOO_LARGE");
     const modes =
       options.single === undefined ? [false, true] : [options.single];
-    const result = await this.readMany(
-      keys.flatMap((key) =>
-        modes.map((single) => relationAuthorityKey(key, single)),
-      ),
-    );
-    options.onRead?.(result.readCount);
-    return keys.map((key, i) =>
-      modes.some((_, j) => {
-        const state = result.records[i * modes.length + j];
-        return (
-          coherentRecord(state) &&
-          state.active &&
-          state.relation === key.relation &&
-          state.from === key.from &&
-          state.to === key.to
+    const size = Math.floor(RELATIONSHIP_STORAGE_BATCH_SIZE / modes.length);
+    const matches: boolean[] = [];
+    for (let start = 0; start < keys.length; start += size) {
+      const batch = keys.slice(start, start + size);
+      const result = await this.readMany(
+        batch.flatMap((key) =>
+          modes.map((single) => relationAuthorityKey(key, single)),
+        ),
+      );
+      options.onRead?.(result.readCount);
+      for (const [index, key] of batch.entries()) {
+        matches.push(
+          modes.some((_, mode) => {
+            const state = result.records[index * modes.length + mode];
+            return (
+              coherentRecord(state) &&
+              state.active &&
+              state.relation === key.relation &&
+              state.from === key.from &&
+              state.to === key.to
+            );
+          }),
         );
-      }),
-    );
+      }
+    }
+    return matches;
   }
 
   /** Inspect independent authority, query mirrors, and conservative reverse locators. */
@@ -661,11 +671,7 @@ export class RelationalIndexBackend<
     evaluatedCount: number;
     invalidatedCount: number;
   }> {
-    if (
-      !Number.isSafeInteger(options.limit) ||
-      options.limit < 1 ||
-      options.limit > 1000
-    )
+    if (!Number.isSafeInteger(options.limit) || options.limit < 1)
       throw new Error("INVALID_RELATIONSHIP_LIMIT");
     const position = options.cursor
       ? (JSON.parse(options.cursor) as {
@@ -675,13 +681,16 @@ export class RelationalIndexBackend<
       : { phase: "state" as const };
     if (!["state", "locator"].includes(position.phase))
       throw new Error("INVALID_ENDPOINT_CURSOR");
+    const limit = Math.min(options.limit, RELATIONSHIP_STORAGE_BATCH_SIZE);
     const page = await this.storage.query({
       entityId,
       relation: "",
       direction: position.phase,
-      limit: options.limit,
+      limit,
       after: position.after,
     });
+    if (page.records.length > limit)
+      throw new Error("RELATIONSHIP_INVALID_SOURCE_PAGE");
     let invalidatedCount = 0;
     const slots = new Map<string, RelationalStorageRecord<T>>();
     for (const row of page.records) {
@@ -758,58 +767,76 @@ export class RelationalIndexBackend<
     options: RelationalQueryOptions = {},
   ): Promise<EdgePage<T>> {
     assertEdgeKey({ from: entityId, to: entityId, relation });
-    if (
-      options.limit !== undefined &&
-      (!Number.isSafeInteger(options.limit) ||
-        options.limit < 1 ||
-        options.limit > 1000)
-    )
+    const limit =
+      options.limit === undefined
+        ? RELATIONSHIP_STORAGE_BATCH_SIZE
+        : options.limit;
+    if (!Number.isSafeInteger(limit) || limit < 1)
       throw new Error("INVALID_RELATIONSHIP_LIMIT");
     const scope = JSON.stringify([entityId, relation, direction]);
-    const after =
+    let after =
       decodeRelationalCursor(options.cursor, scope)?.lastId ?? options.after;
-    const limit = Math.max(1, Math.min(1000, options.limit ?? 100));
-    const page = await this.storage.query({
-      entityId,
-      relation,
-      direction,
-      limit,
-      after,
-    });
-    const rows = page.records.filter(
-      (record) =>
-        coherentRecord(record) &&
-        record.entityId === entityId &&
-        record.relation === relation &&
-        record.direction === direction &&
-        record.active &&
-        (options.single === undefined || record.single === options.single),
-    );
-    const states = await this.readMany(
-      rows.map((record) =>
-        relationAuthorityKey(relationalRecordEdge(record).key, record.single),
-      ),
-    );
-    const readCount = (page.readCount ?? 1) + states.readCount;
-    const edges: Edge<T>[] = rows.flatMap((record, i) =>
-      sameAuthority(states.records[i], record)
-        ? [relationalRecordEdge(states.records[i]!)]
-        : [],
-    );
-    const last = page.lastId ?? page.records.at(-1)?.otherId;
-    if (
-      page.cursor &&
-      (last === undefined ||
-        (after !== undefined && compareDocId(last, after) <= 0))
-    )
-      throw new Error("RELATIONSHIP_NON_ADVANCING_SOURCE");
+    const edges: Edge<T>[] = [];
+    let readCount = 0;
+    let evaluatedCount = 0;
+    let nextCursor: string | undefined;
+    do {
+      const size = Math.min(
+        RELATIONSHIP_STORAGE_BATCH_SIZE,
+        limit - evaluatedCount,
+      );
+      const page = await this.storage.query({
+        entityId,
+        relation,
+        direction,
+        limit: size,
+        after,
+      });
+      const examined = page.evaluatedCount ?? page.records.length;
+      if (
+        page.records.length > size ||
+        !Number.isSafeInteger(examined) ||
+        examined < page.records.length ||
+        examined > size
+      )
+        throw new Error("RELATIONSHIP_INVALID_SOURCE_PAGE");
+      const last = page.lastId ?? page.records.at(-1)?.otherId;
+      if (
+        page.cursor &&
+        (last === undefined ||
+          (after !== undefined && compareDocId(last, after) <= 0))
+      )
+        throw new Error("RELATIONSHIP_NON_ADVANCING_SOURCE");
+
+      const rows = page.records.filter(
+        (record) =>
+          coherentRecord(record) &&
+          record.entityId === entityId &&
+          record.relation === relation &&
+          record.direction === direction &&
+          record.active &&
+          (options.single === undefined || record.single === options.single),
+      );
+      const states = await this.readMany(
+        rows.map((record) =>
+          relationAuthorityKey(relationalRecordEdge(record).key, record.single),
+        ),
+      );
+      for (const [index, record] of rows.entries())
+        if (sameAuthority(states.records[index], record))
+          edges.push(relationalRecordEdge(states.records[index]!));
+      readCount += (page.readCount ?? 1) + states.readCount;
+      evaluatedCount += examined;
+      after = last;
+      nextCursor = page.cursor;
+    } while (nextCursor && evaluatedCount < limit);
     return {
       edges,
       readCount,
-      evaluatedCount: page.evaluatedCount ?? page.records.length,
+      evaluatedCount,
       nextCursor:
-        page.cursor && last !== undefined
-          ? encodeRelationalCursor({ lastId: last, scope })
+        nextCursor && after !== undefined
+          ? encodeRelationalCursor({ lastId: after, scope })
           : undefined,
     };
   }

@@ -24,204 +24,133 @@
       "export": "runDbxFullTextSearchExactSentenceIdsScenario",
       "conditions": [],
       "operation": "DEEP_EQUALS",
-      "expectation": [
-        "post-1"
-      ]
+      "expectation": ["post-1"]
     },
     {
       "export": "runDbxFullTextSearchExactTitleFieldIdsScenario",
       "conditions": [],
       "operation": "DEEP_EQUALS",
-      "expectation": [
-        "post-1"
-      ]
+      "expectation": ["post-1"]
     },
     {
       "export": "runDbxFullTextSearchExactSentenceNineDefaultIdsScenario",
       "conditions": [],
       "operation": "DEEP_EQUALS",
-      "expectation": []
-    },
-    {
-      "export": "runDbxFullTextSearchExactSentenceNineMidIdsScenario",
-      "conditions": [],
-      "operation": "DEEP_EQUALS",
-      "expectation": [
-        "post-1"
-      ]
-    },
-    {
-      "export": "runDbxFullTextSearchExactSentenceNineHighIdsScenario",
-      "conditions": [],
-      "operation": "DEEP_EQUALS",
-      "expectation": [
-        "post-1"
-      ]
+      "expectation": ["post-1"]
     },
     {
       "export": "runDbxFullTextSearchExactLongDefaultIdsScenario",
       "conditions": [],
       "operation": "DEEP_EQUALS",
-      "expectation": []
-    },
-    {
-      "export": "runDbxFullTextSearchExactLongMidIdsScenario",
-      "conditions": [],
-      "operation": "DEEP_EQUALS",
-      "expectation": []
-    },
-    {
-      "export": "runDbxFullTextSearchExactLongHighIdsScenario",
-      "conditions": [],
-      "operation": "DEEP_EQUALS",
-      "expectation": [
-        "post-7"
-      ]
+      "expectation": ["post-7"]
     },
     {
       "export": "runDbxFullTextSearchExactDiacriticsIdsScenario",
       "conditions": [],
       "operation": "DEEP_EQUALS",
-      "expectation": [
-        "post-2"
-      ]
+      "expectation": ["post-2"]
     },
     {
       "export": "runDbxFullTextSearchExactStopwordsIdsScenario",
       "conditions": [],
       "operation": "DEEP_EQUALS",
-      "expectation": [
-        "post-8"
-      ]
+      "expectation": ["post-8"]
     },
     {
       "export": "runDbxFullTextSearchExactQuotedPhraseIdsScenario",
       "conditions": [],
       "operation": "DEEP_EQUALS",
-      "expectation": [
-        "post-12"
-      ]
+      "expectation": ["post-12"]
     },
     {
       "export": "runDbxFullTextSearchExactPunctuationIdsScenario",
       "conditions": [],
       "operation": "DEEP_EQUALS",
-      "expectation": [
-        "post-10"
-      ]
+      "expectation": ["post-10"]
     },
     {
       "export": "runDbxFullTextSearchExactSeparatorsIdsScenario",
       "conditions": [],
       "operation": "DEEP_EQUALS",
-      "expectation": [
-        "post-3"
-      ]
+      "expectation": ["post-3"]
     },
     {
       "export": "runDbxFullTextSearchExactHyphenatedIdsScenario",
       "conditions": [],
       "operation": "DEEP_EQUALS",
-      "expectation": [
-        "post-5"
-      ]
+      "expectation": ["post-5"]
     },
     {
       "export": "runDbxFullTextSearchExactNumericShortIdsScenario",
       "conditions": [],
       "operation": "DEEP_EQUALS",
-      "expectation": [
-        "post-6"
-      ]
+      "expectation": ["post-6"]
     },
     {
       "export": "runDbxFullTextSearchLossyMiddleTokenIdsScenario",
       "conditions": [],
       "operation": "DEEP_EQUALS",
-      "expectation": [
-        "post-1",
-        "post-8"
-      ]
+      "expectation": ["post-1", "post-8"]
     },
     {
       "export": "runDbxFullTextSearchLossyDiacriticsIdsScenario",
       "conditions": [],
       "operation": "DEEP_EQUALS",
-      "expectation": [
-        "post-2"
-      ]
+      "expectation": ["post-2"]
     },
     {
       "export": "runDbxFullTextSearchLossySeparatorsIdsScenario",
       "conditions": [],
       "operation": "DEEP_EQUALS",
-      "expectation": [
-        "post-3"
-      ]
+      "expectation": ["post-3"]
     },
     {
       "export": "runDbxFullTextSearchLossyMixedCaseIdsScenario",
       "conditions": [],
       "operation": "DEEP_EQUALS",
-      "expectation": [
-        "post-9"
-      ]
+      "expectation": ["post-9"]
     },
     {
       "export": "runDbxFullTextSearchLossyPunctuationIdsScenario",
       "conditions": [],
       "operation": "DEEP_EQUALS",
-      "expectation": [
-        "post-10"
-      ]
+      "expectation": ["post-10"]
     },
     {
       "export": "runDbxFullTextSearchLossyAddressIdsScenario",
       "conditions": [],
       "operation": "DEEP_EQUALS",
-      "expectation": [
-        "post-4"
-      ]
+      "expectation": ["post-4"]
     },
     {
       "export": "runDbxFullTextSearchLossyPrefixIdsScenario",
       "conditions": [],
       "operation": "DEEP_EQUALS",
-      "expectation": [
-        "post-5"
-      ]
+      "expectation": ["post-5"]
     },
     {
       "export": "runDbxFullTextSearchLossyShortTokenIdsScenario",
       "conditions": [],
       "operation": "DEEP_EQUALS",
-      "expectation": [
-        "post-6"
-      ]
+      "expectation": ["post-6"]
     },
     {
       "export": "runDbxFullTextSearchLossyEmojiIdsScenario",
       "conditions": [],
       "operation": "DEEP_EQUALS",
-      "expectation": [
-        "post-11"
-      ]
+      "expectation": ["post-11"]
     },
     {
       "export": "runDbxFullTextSearchLossySmartApostrophesIdsScenario",
       "conditions": [],
       "operation": "DEEP_EQUALS",
-      "expectation": [
-        "post-12"
-      ]
+      "expectation": ["post-12"]
     },
     {
       "export": "runDbxFullTextSearchLossyMixedPunctuationIdsScenario",
       "conditions": [],
       "operation": "DEEP_EQUALS",
-      "expectation": [
-        "post-6"
-      ]
+      "expectation": ["post-6"]
     },
     {
       "export": "runDbxFullTextSearchUpdateSwapIdScenario",
@@ -233,9 +162,7 @@
       "export": "runDbxFullTextSearchUpdateSwapBeforeIdsScenario",
       "conditions": [],
       "operation": "DEEP_EQUALS",
-      "expectation": [
-        "post-1"
-      ]
+      "expectation": ["post-1"]
     },
     {
       "export": "runDbxFullTextSearchUpdateSwapResultScenario",
@@ -253,9 +180,7 @@
       "export": "runDbxFullTextSearchUpdateSwapAfterNewIdsScenario",
       "conditions": [],
       "operation": "DEEP_EQUALS",
-      "expectation": [
-        "post-1"
-      ]
+      "expectation": ["post-1"]
     },
     {
       "export": "runDbxFullTextSearchUpdateNullIdScenario",
@@ -267,9 +192,7 @@
       "export": "runDbxFullTextSearchUpdateNullBeforeIdsScenario",
       "conditions": [],
       "operation": "DEEP_EQUALS",
-      "expectation": [
-        "post-2"
-      ]
+      "expectation": ["post-2"]
     },
     {
       "export": "runDbxFullTextSearchUpdateNullResultScenario",
@@ -293,9 +216,7 @@
       "export": "runDbxFullTextSearchUpdateNonFullTextBeforeIdsScenario",
       "conditions": [],
       "operation": "DEEP_EQUALS",
-      "expectation": [
-        "post-3"
-      ]
+      "expectation": ["post-3"]
     },
     {
       "export": "runDbxFullTextSearchUpdateNonFullTextResultScenario",
@@ -307,9 +228,7 @@
       "export": "runDbxFullTextSearchUpdateNonFullTextAfterIdsScenario",
       "conditions": [],
       "operation": "DEEP_EQUALS",
-      "expectation": [
-        "post-3"
-      ]
+      "expectation": ["post-3"]
     }
   ]
 }

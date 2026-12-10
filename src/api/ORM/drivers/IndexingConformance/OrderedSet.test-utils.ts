@@ -111,7 +111,7 @@ export const runSparseOrderedPlan = async () => {
     {
       limit: 1,
       orderBy: [{ field: "score", reverse: true }],
-      limits: { maxSortCandidates: 16, sourcePageSize: 8 },
+      sourcePageSize: 8,
     },
   );
   return {
@@ -135,12 +135,7 @@ export const runDenseOrderedResume = async () => {
   const result = await collect(backend, range, {
     limit: 17,
     orderBy: [{ field: "score" }],
-    limits: {
-      maxSortCandidates: 8,
-      sourcePageSize: 16,
-      maxCandidates: 96,
-      maxBackendPages: 20,
-    },
+    sourcePageSize: 16,
   });
   return {
     total: result.ids.length,
@@ -168,7 +163,7 @@ export const runDenseBooleanUnion = async () => {
   };
   const result = await collect(backend, expression, {
     limit: 23,
-    limits: { sourcePageSize: 16, maxSortCandidates: 8, maxBackendPages: 160 },
+    sourcePageSize: 16,
   });
   return {
     total: result.ids.length,
@@ -207,12 +202,12 @@ export const runCompoundAndTypedOrdering = async () => {
   const result = await collect(backend, eq("group", "selected"), {
     limit: 1,
     orderBy: tuple,
-    limits: { maxSortCandidates: 8, sourcePageSize: 2 },
+    sourcePageSize: 2,
   });
   const typed = await collect(backend, eq("name", "b"), {
     limit: 1,
     orderBy: [{ field: "score" }],
-    limits: { maxSortCandidates: 8, sourcePageSize: 2 },
+    sourcePageSize: 2,
   });
   return {
     compound: result.ids,
@@ -226,7 +221,7 @@ export const runPositionValidation = async () => {
   const options: IndexSearchOptions = {
     limit: 2,
     orderBy: [{ field: "score", valueType: "number" }],
-    limits: { sourcePageSize: 64, maxSortCandidates: 4 },
+    sourcePageSize: 64,
   };
   const first = await searchIndex(backend, range, options);
   const position = JSON.parse(first.cursor!);
@@ -263,7 +258,7 @@ export const runPositionValidation = async () => {
   const deep = await searchIndex(fresh.backend, range, {
     ...options,
     cursor: fabricated,
-    limits: { ...options.limits, sourcePageSize: 8, maxCandidates: 24 },
+    sourcePageSize: 8,
   });
   return {
     next: next.candidateIds,
@@ -301,17 +296,12 @@ export const runPositionValidation = async () => {
   };
 };
 
-export const runEligibilityAndBudgets = async () => {
+export const runEligibilityAndSourceFailures = async () => {
   const { backend } = await largeFixture();
   const options: IndexSearchOptions = {
     limit: 3,
     orderBy: [{ field: "score" }],
-    limits: {
-      sourcePageSize: 16,
-      maxSortCandidates: 8,
-      maxBackendPages: 80,
-      maxCandidates: 1000,
-    },
+    sourcePageSize: 16,
     verifyCandidates: async (ids, budget) => {
       budget.read();
       return ids
@@ -327,29 +317,10 @@ export const runEligibilityAndBudgets = async () => {
     ...options,
     cursor: first.cursor,
   });
-  const rejectedBudget = await errorCode(() =>
-    searchIndex(backend, range, {
-      ...options,
-      limits: { ...options.limits, maxBackendPages: 5 },
-    }),
-  );
-  const nestedBudget = await errorCode(() =>
-    searchIndex(
-      backend,
-      { or: [eq("group", "even"), eq("group", "odd")] },
-      {
-        limit: 4,
-        limits: { maxBackendPages: 2, sourcePageSize: 2 },
-      },
-    ),
-  );
-  const compoundBound = await errorCode(() =>
-    searchIndex(backend, range, {
-      limit: 1,
-      orderBy: [{ field: "score" }, { field: "owner" }],
-      limits: { maxSortCandidates: 8, sourcePageSize: 4 },
-    }),
-  );
+  const compound = await searchIndex(backend, range, {
+    limit: 1,
+    orderBy: [{ field: "score" }, { field: "owner" }],
+  });
   const stalled: CandidateSource = {
     key: "stalled",
     kind: "all",
@@ -377,9 +348,7 @@ export const runEligibilityAndBudgets = async () => {
     first: first.candidateIds,
     next: next.candidateIds,
     refilled: first.diagnostics.backendPagesRead > 20,
-    rejectedBudget,
-    nestedBudget,
-    compoundBound,
+    compound: compound.candidateIds,
     nonAdvancing,
     staleOrder,
   };
@@ -439,11 +408,7 @@ export const runOrderedBackendParity = async () => {
           },
         },
         occupancyFields,
-        limits: {
-          maxSortCandidates: 2,
-          sourcePageSize: 3,
-          maxBackendPages: 80,
-        },
+        sourcePageSize: 3,
       },
     );
     return result.ids;
@@ -567,7 +532,7 @@ export const runSelectiveConjunctionSources = async () => {
   };
   const result = await collect(source, expression, {
     limit: 1,
-    limits: { sourcePageSize: 8, maxSortCandidates: 8, maxCandidates: 40 },
+    sourcePageSize: 8,
   });
   return {
     ids: result.ids,
@@ -587,7 +552,7 @@ export const runNormalizedAndGenerationContinuation = async () => {
   const options: IndexSearchOptions = {
     limit: 2,
     orderBy: [{ field: "score" }],
-    limits: { sourcePageSize: 3, maxSortCandidates: 4 },
+    sourcePageSize: 3,
   };
   const first = await searchIndex(backend, expression, options);
   const reordered: IndexExpression = {
@@ -629,17 +594,19 @@ export const runUnicodeOrderAndAtomicPage = async () => {
   const ordered = await collect({ values }, eq("group", "all"), {
     limit: 2,
     orderBy: [{ field: "name" }],
-    limits: { sourcePageSize: 2, maxSortCandidates: 8 },
+    sourcePageSize: 2,
   });
   const large = await largeFixture();
   let emissions = 0;
+  let checks = 0;
   const error = await errorCode(() =>
     searchIndex(large.backend, range, {
       limit: 1,
       orderBy: [{ field: "score" }],
-      limits: { sourcePageSize: 1, maxBackendPages: 5 },
+      sourcePageSize: 1,
       verifyCandidates: async (ids, budget) => {
         budget.read();
+        if (++checks === 6) throw new Error("verification failed");
         return ids
           .filter((value) => value === id(0))
           .map((value) => ({ id: value, order: [0] }));
@@ -699,12 +666,7 @@ export const runDeepSeekDriverParity = async () => {
       limit: 1,
       orderBy: [{ field: "score", valueType: "number", optional: true }],
       occupancyFields: fields,
-      limits: {
-        maxSortCandidates: 2,
-        sourcePageSize: 32,
-        maxBackendPages: 100,
-        maxCandidates: 96,
-      },
+      sourcePageSize: 32,
     };
     const expression = eq("bucket", 1);
     const first = await searchIndex(
@@ -780,7 +742,7 @@ export const runWideUnionPositions = async () => {
   };
   const options: IndexSearchOptions = {
     limit: 2,
-    limits: { sourcePageSize: 64, maxCandidates: 2048, maxBackendPages: 256 },
+    sourcePageSize: 64,
   };
   const first = await searchIndex(backend, expression, options);
   const token = JSON.parse(first.cursor!);
@@ -791,7 +753,6 @@ export const runWideUnionPositions = async () => {
   const results = await collect(backend, expression, {
     ...options,
     limit: 19,
-    limits: { ...options.limits, maxCandidates: 2048, maxBackendPages: 1000 },
   });
   return {
     ids: deep.candidateIds,
@@ -819,7 +780,7 @@ export const runLivePositionSeek = async () => {
   const options: IndexSearchOptions = {
     limit: 2,
     orderBy: [{ field: "score", valueType: "number" }],
-    limits: { sourcePageSize: 64 },
+    sourcePageSize: 64,
   };
   const first = await searchIndex(backend, range, options);
   await values.write(id(2), { score: 99 });
@@ -838,5 +799,55 @@ export const runLivePositionSeek = async () => {
     remaining: ids,
     terminal: !cursor,
     unique: new Set(ids).size === ids.length,
+  };
+};
+
+/** Stream beyond the former read and candidate ceilings with bounded exact order. */
+export const runLargeExactSelection = async () => {
+  const domainSize = 10_560;
+  const source: CandidateSource = {
+    key: "unordered",
+    kind: "all",
+    read: async ({ cursor, limit }, execution) => {
+      const start = Number(cursor ?? 0);
+      const end = Math.min(start + limit, domainSize);
+      execution.read();
+      const candidates = Array.from({ length: end - start }, (_, index) => ({
+        id: (start + index) % 5_280,
+      }));
+      execution.examine(candidates.length);
+      return { candidates, cursor: end < domainSize ? String(end) : undefined };
+    },
+  };
+  const { backend } = await fixture(1);
+  const expression = { type: "all" } as const;
+  const options: IndexSearchOptions = {
+    limit: 3,
+    allItems: source,
+    orderBy: [{ field: "rank", reverse: true }, { field: "name" }],
+    verifyCandidates: async (ids) =>
+      ids.map((id) => ({
+        id,
+        order: [Math.floor(Number(id) / 2), "x".repeat(5_000)],
+      })),
+  };
+  const first = await searchIndex(backend, expression, options);
+  const next = await searchIndex(backend, expression, {
+    ...options,
+    cursor: first.cursor,
+  });
+  const wide = await searchIndex(backend, expression, {
+    ...options,
+    limit: 1_025,
+  });
+  return {
+    first: first.candidateIds,
+    next: next.candidateIds,
+    wide: wide.candidateIds.length,
+    distinct: new Set(wide.candidateIds).size,
+    longPosition: first.cursor!.length > 4_096,
+    verifiedDomain: first.diagnostics.candidatesExamined === domainSize,
+    reads: first.diagnostics.backendPagesRead > 256,
+    bounded: first.diagnostics.bufferedCandidates <= 36,
   };
 };

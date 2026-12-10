@@ -8,7 +8,7 @@
       "expectation": {
         "nested": true,
         "rejected": true,
-        "depthRejected": true,
+        "deepMatches": true,
         "nullExists": true,
         "missingNegation": true,
         "arrayMembership": true,
@@ -17,35 +17,35 @@
       }
     },
     {
-      "export": "runRecursiveBudgets",
+      "export": "runLargeRecursiveCriteria",
       "conditions": [false],
       "operation": "DEEP_EQUALS",
       "expectation": {
         "malformedDriverRejected": true,
         "malformedCompilerRejected": true,
         "ids": ["1"],
-        "overflow": "INDEX_QUERY_BUDGET_EXCEEDED",
+        "deep": ["1"],
+        "wide": ["1", "2", "3"],
+        "membership": ["1", "2", "3"],
+        "cyclicRejected": true,
         "canonicalWithoutUniverseRejected": true,
-        "compilerPreservesNestedNot": true,
-        "leafBudgetRejected": true,
-        "branchBudgetRejected": true,
-        "configuredDepthRejected": true
+        "compilerPreservesNestedNot": true
       }
     },
     {
-      "export": "runRecursiveBudgets",
+      "export": "runLargeRecursiveCriteria",
       "conditions": [true],
       "operation": "DEEP_EQUALS",
       "expectation": {
         "malformedDriverRejected": true,
         "malformedCompilerRejected": true,
         "ids": ["1"],
-        "overflow": "INDEX_QUERY_BUDGET_EXCEEDED",
+        "deep": ["1"],
+        "wide": ["1", "2", "3"],
+        "membership": ["1", "2", "3"],
+        "cyclicRejected": true,
         "canonicalWithoutUniverseRejected": true,
-        "compilerPreservesNestedNot": true,
-        "leafBudgetRejected": true,
-        "branchBudgetRejected": true,
-        "configuredDepthRejected": true
+        "compilerPreservesNestedNot": true
       }
     }
   ]

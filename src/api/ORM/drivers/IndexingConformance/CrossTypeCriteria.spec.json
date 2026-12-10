@@ -7,34 +7,13 @@
       "operation": "DEEP_EQUALS",
       "expectation": {
         "memory": {
-          "direct": [
-            "z",
-            "x"
-          ],
-          "inverse": [
-            "c",
-            "a"
-          ],
-          "nested": [
-            "y"
-          ],
-          "mixed": [
-            "y",
-            "z"
-          ],
-          "negative": [
-            "y",
-            "same",
-            "w"
-          ],
-          "phrase": [
-            "z",
-            "x"
-          ],
-          "convenience": [
-            "z",
-            "x"
-          ]
+          "direct": ["z", "x"],
+          "inverse": ["c", "a"],
+          "nested": ["y"],
+          "mixed": ["y", "z"],
+          "negative": ["y", "same", "w"],
+          "phrase": ["z", "x"],
+          "convenience": ["z", "x"]
         },
         "dynamoEqual": true,
         "s3Equal": true,
@@ -47,20 +26,10 @@
       "operation": "DEEP_EQUALS",
       "expectation": {
         "memory": {
-          "matched": [
-            "y"
-          ],
-          "duplicateProjection": [
-            "z",
-            "x"
-          ],
+          "matched": ["y"],
+          "duplicateProjection": ["z", "x"],
           "empty": [],
-          "negative": [
-            "same",
-            "z",
-            "x",
-            "w"
-          ]
+          "negative": ["same", "z", "x", "w"]
         },
         "parity": true
       }
@@ -82,24 +51,17 @@
       }
     },
     {
-      "export": "runCrossTypePositionsAndLimits",
+      "export": "runCrossTypePositionsAndDeepCriteria",
       "conditions": [],
       "operation": "DEEP_EQUALS",
       "expectation": {
         "memory": {
-          "first": [
-            "z"
-          ],
-          "next": [
-            "x"
-          ],
-          "isolated": [
-            "w"
-          ],
+          "first": ["z"],
+          "next": ["x"],
+          "isolated": ["w"],
           "shape": true,
           "wrong": true,
-          "bounded": true,
-          "recursion": true
+          "deep": []
         },
         "parity": true
       }
@@ -122,16 +84,8 @@
       "expectation": {
         "memory": {
           "positive": [],
-          "negative": [
-            "same",
-            "w",
-            "x",
-            "y",
-            "z"
-          ],
-          "nested": [
-            "z"
-          ],
+          "negative": ["same", "w", "x", "y", "z"],
+          "nested": ["z"],
           "noRevival": []
         },
         "parity": true
@@ -143,7 +97,7 @@
       "operation": "DEEP_EQUALS",
       "expectation": {
         "rejected": true,
-        "leavesBounded": true,
+        "cyclesRejected": true,
         "localOnly": true,
         "optionalOperands": true
       }
@@ -154,21 +108,11 @@
       "operation": "DEEP_EQUALS",
       "expectation": {
         "memory": {
-          "numeric": [
-            0
-          ],
-          "owners": [
-            "a"
-          ],
-          "projected": [
-            "numeric-zero"
-          ],
-          "qualified": [
-            "a"
-          ],
-          "self": [
-            "same"
-          ],
+          "numeric": [0],
+          "owners": ["a"],
+          "projected": ["numeric-zero"],
+          "qualified": ["a"],
+          "self": ["same"],
           "corruptRootExcluded": true,
           "corruptProjectionExcluded": true
         },

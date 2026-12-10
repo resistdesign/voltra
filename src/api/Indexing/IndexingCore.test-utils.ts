@@ -12,37 +12,37 @@ const encodeBase64Url = (value: string): string =>
   Buffer.from(value, "utf8").toString("base64url");
 
 const runIndexingCoreScenario = () => {
-  const lossyEmpty = encodeLossyCursor();
-  const lossyWithPlan = decodeLossyCursor(
-    encodeLossyCursor({
-      lastDocId: 5,
-      plan: { primaryToken: "token", statsVersion: 2, sorting: "docIdAsc" },
+  const lossyEmpty = decodeLossyCursor();
+  const lossyPosition = decodeLossyCursor(
+    encodeLossyCursor({ lastDocId: 5, query: "a" }),
+  );
+  const exactPosition = decodeExactCursor(
+    encodeExactCursor({ lastDocId: "long".repeat(1200), query: "b" }),
+  );
+  const oldExactPayload = encodeBase64Url(
+    JSON.stringify({
+      v: 3,
+      t: "exact",
+      verificationPending: ["a"],
+      verificationOffset: 0,
     }),
   );
-  const exactWithPending = decodeExactCursor(
-    encodeExactCursor({
-      lossy: { lastDocId: "a" },
-      verification: {
-        lastDocId: 2,
-        pendingCandidates: [1, "2"],
-        pendingOffset: 3,
-      },
-      plan: { primaryToken: "primary" },
-    }),
-  );
-
+  let rejectedExecutionState = false;
+  try {
+    decodeExactCursor(oldExactPayload);
+  } catch {
+    rejectedExecutionState = true;
+  }
   let lossyWrongTypeError: string | undefined;
   try {
-    decodeLossyCursor(
-      encodeExactCursor({ lossy: { lastDocId: "x" } }) as string,
-    );
+    decodeLossyCursor(encodeExactCursor({ lastDocId: "x", query: "a" }));
   } catch (error: any) {
     lossyWrongTypeError = error?.message ?? String(error);
   }
 
   let exactWrongTypeError: string | undefined;
   try {
-    decodeExactCursor(encodeLossyCursor({ lastDocId: "x" }) as string);
+    decodeExactCursor(encodeLossyCursor({ lastDocId: "x", query: "a" }));
   } catch (error: any) {
     exactWrongTypeError = error?.message ?? String(error);
   }
@@ -83,8 +83,10 @@ const runIndexingCoreScenario = () => {
 
   return {
     lossyEmpty: lossyEmpty ?? null,
-    lossyWithPlan,
-    exactWithPending,
+    lossyPosition,
+    exactPositionValid:
+      exactPosition?.lastDocId === "long".repeat(1200) &&
+      rejectedExecutionState,
     lossyWrongTypeError,
     exactWrongTypeError,
     invalidEncodingError,
@@ -115,11 +117,11 @@ const runIndexingCoreScenario = () => {
 export const runIndexingCoreLossyEmptyScenario = () =>
   runIndexingCoreScenario().lossyEmpty;
 
-export const runIndexingCoreLossyWithPlanScenario = () =>
-  runIndexingCoreScenario().lossyWithPlan;
+export const runIndexingCoreLossyPositionScenario = () =>
+  runIndexingCoreScenario().lossyPosition;
 
-export const runIndexingCoreExactWithPendingScenario = () =>
-  runIndexingCoreScenario().exactWithPending;
+export const runIndexingCoreExactPositionScenario = () =>
+  runIndexingCoreScenario().exactPositionValid;
 
 export const runIndexingCoreLossyWrongTypeErrorScenario = () =>
   runIndexingCoreScenario().lossyWrongTypeError;
