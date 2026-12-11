@@ -6,27 +6,12 @@
       "conditions": [],
       "operation": "DEEP_EQUALS",
       "expectation": {
-        "touchedTables": [
-          "UnifiedIndex"
-        ],
-        "termIds": [
-          "doc#1",
-          "doc/2"
-        ],
-        "rangeIds": [
-          "doc#1",
-          "doc/2"
-        ],
-        "lossy": [
-          "doc#1"
-        ],
-        "exact": [
-          0,
-          2
-        ],
-        "related": [
-          "doc/2"
-        ],
+        "touchedTables": ["UnifiedIndex"],
+        "termIds": ["doc#1", "doc/2"],
+        "rangeIds": ["doc#1", "doc/2"],
+        "lossy": ["doc#1"],
+        "exact": [0, 2],
+        "related": ["doc/2"],
         "kinds": {
           "fe": 1,
           "fl": 1,
@@ -46,15 +31,11 @@
       "operation": "DEEP_EQUALS",
       "expectation": {
         "first": {
-          "docIds": [
-            0
-          ],
+          "docIds": [0],
           "lastEvaluatedDocId": 0
         },
         "second": {
-          "docIds": [
-            2
-          ]
+          "docIds": [2]
         }
       }
     },
@@ -63,20 +44,10 @@
       "conditions": [],
       "operation": "DEEP_EQUALS",
       "expectation": {
-        "terms": [
-          123,
-          "123"
-        ],
-        "postings": [
-          123,
-          "123"
-        ],
-        "numericPositions": [
-          1
-        ],
-        "stringPositions": [
-          2
-        ],
+        "terms": [123, "123"],
+        "postings": [123, "123"],
+        "numericPositions": [1],
+        "stringPositions": [2],
         "structuredStateCount": 2
       }
     },
@@ -86,17 +57,11 @@
       "operation": "DEEP_EQUALS",
       "expectation": {
         "oldTerms": [],
-        "newTerms": [
-          "cleanup"
-        ],
+        "newTerms": ["cleanup"],
         "oldRange": [],
-        "newRange": [
-          "cleanup"
-        ],
+        "newRange": ["cleanup"],
         "oldPositions": null,
-        "newPositions": [
-          0
-        ]
+        "newPositions": [0]
       }
     },
     {
@@ -104,15 +69,8 @@
       "conditions": [],
       "operation": "DEEP_EQUALS",
       "expectation": {
-        "ids": [
-          "b",
-          "a",
-          "c"
-        ],
-        "strategies": [
-          "occupancy",
-          "occupancy"
-        ],
+        "ids": ["b", "a", "c"],
+        "strategies": ["occupancy", "occupancy"],
         "occupancyCells": 6,
         "missingRows": 1
       }
@@ -123,14 +81,10 @@
       "operation": "DEEP_EQUALS",
       "expectation": {
         "activeGeneration": "g1",
-        "created": [
-          "doc"
-        ],
+        "created": ["doc"],
         "createdStrategy": "occupancy",
         "missingAfterCreate": 1,
-        "updated": [
-          "doc"
-        ],
+        "updated": ["doc"],
         "updatedStrategy": "occupancy",
         "missingAfterUpdate": 0,
         "occupancyAfterUpdate": 2,
@@ -164,10 +118,7 @@
           "g1": 4,
           "g2": 4
         },
-        "ids": [
-          "historical",
-          "live"
-        ],
+        "ids": ["historical", "live"],
         "strategy": "occupancy",
         "retiredCount": 4,
         "retiredCellsRemaining": 0
@@ -177,18 +128,13 @@
       "export": "runUnifiedIndexTableDescendingTieScenario",
       "conditions": [],
       "operation": "ARRAY_EQUALS",
-      "expectation": [
-        "b",
-        "a"
-      ]
+      "expectation": ["b", "a"]
     },
     {
       "export": "runUnifiedIndexTableStaleBackfillMissingScenario",
       "conditions": [],
-      "operation": "ARRAY_EQUALS",
-      "expectation": [
-        "doc"
-      ]
+      "operation": "===",
+      "expectation": "INDEX_QUERY_STALE_ORDER"
     },
     {
       "export": "runUnifiedIndexTableCoordinatedMutationScenario",
@@ -197,27 +143,10 @@
       "expectation": {
         "batchCount": 1,
         "batchSize": 19,
-        "kinds": [
-          "fe",
-          "fl",
-          "fm",
-          "fp",
-          "fs",
-          "ft",
-          "so",
-          "sr",
-          "st"
-        ],
+        "kinds": ["fe", "fl", "fm", "fp", "fs", "ft", "so", "sr", "st"],
         "maxBatchSize": 19,
-        "capBatchSizes": [
-          25,
-          25,
-          10
-        ],
-        "concurrentBatchSizes": [
-          1,
-          1
-        ]
+        "capBatchSizes": [25, 25, 10],
+        "concurrentBatchSizes": [1, 1]
       }
     },
     {
@@ -227,36 +156,22 @@
       "expectation": {
         "missing": {
           "batchGets": 1,
-          "exact": [
-            0
-          ],
-          "lossy": [
-            "missing"
-          ]
+          "exact": [0],
+          "lossy": ["missing"]
         },
         "partial": {
           "batchGets": 1,
           "obsoleteExact": null,
-          "retainedExact": [
-            0
-          ],
-          "addedExact": [
-            1
-          ],
+          "retainedExact": [0],
+          "addedExact": [1],
           "obsoleteLossy": [],
-          "retainedLossy": [
-            "partial"
-          ],
-          "addedLossy": [
-            "partial"
-          ]
+          "retainedLossy": ["partial"],
+          "addedLossy": ["partial"]
         },
         "normal": {
           "batchGets": 0,
           "batchGetKeys": 0,
-          "exact": [
-            0
-          ]
+          "exact": [0]
         },
         "mirrors": 3
       }

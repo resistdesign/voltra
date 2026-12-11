@@ -332,10 +332,12 @@ export const doesTypeInfoDataItemMatchSearchCriteria = (
       throw new Error("INVALID_SEARCH_FIELD");
     }
   }
-  const matches = (node: SearchCriteria): boolean => {
-    if ("and" in node) return node.and!.every(matches);
-    if ("or" in node) return node.or!.some(matches);
-    if ("not" in node) return !matches(node.not!);
+  const matchesLeaf = (
+    node: Exclude<
+      SearchCriteria,
+      { and: unknown } | { or: unknown } | { not: unknown }
+    >,
+  ): boolean => {
     if ("related" in node || "inQuery" in node)
       throw new Error("SEARCH_CRITERIA_REQUIRES_QUERY_ENGINE");
     const field = fields?.[node.fieldName];
@@ -344,7 +346,39 @@ export const doesTypeInfoDataItemMatchSearchCriteria = (
       ? compareArray(node, value as any[] | undefined)
       : compare(node, value);
   };
-  return matches(searchCriteria);
+  // Each frame short-circuits its own group and unwinds without recursion.
+  type Group = {
+    children: SearchCriteria[];
+    stopOn?: boolean;
+    negate?: true;
+    next: number;
+  };
+  const stack: Group[] = [];
+  let node = searchCriteria;
+  while (true) {
+    if ("and" in node || "or" in node || "not" in node) {
+      const group: Group =
+        "and" in node
+          ? { children: node.and!, stopOn: false, next: 1 }
+          : "or" in node
+            ? { children: node.or!, stopOn: true, next: 1 }
+            : { children: [node.not!], negate: true, next: 1 };
+      stack.push(group);
+      node = group.children[0];
+      continue;
+    }
+    let result = matchesLeaf(node);
+    while (stack.length) {
+      const group = stack[stack.length - 1];
+      if (group.next < group.children.length && result !== group.stopOn) {
+        node = group.children[group.next++];
+        break;
+      }
+      stack.pop();
+      if (group.negate) result = !result;
+    }
+    if (!stack.length) return result;
+  }
 };
 
 /**

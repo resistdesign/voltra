@@ -157,6 +157,15 @@
         "dynamo": true,
         "s3": true
       }
+    },
+    {
+      "export": "runEndpointCleanupLargeDegree",
+      "conditions": [],
+      "operation": "DEEP_EQUALS",
+      "expectation": {
+        "indexed": { "traversed": true, "completed": 1, "noResidual": true },
+        "canonical": { "traversed": true, "completed": 1, "noResidual": true }
+      }
     }
   ]
 }

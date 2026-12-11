@@ -68,7 +68,8 @@ export type StructuredSearchEvent = {
  * Union of structured handler events.
  */
 export type StructuredHandlerEvent =
-  StructuredIndexDocumentEvent | StructuredSearchEvent;
+  | StructuredIndexDocumentEvent
+  | StructuredSearchEvent;
 
 /**
  * Writer interface for structured indexing.
@@ -183,9 +184,9 @@ function validateSearchOptions(
 ): string | undefined {
   if (
     options.limit !== undefined &&
-    (typeof options.limit !== "number" || options.limit <= 0)
+    (!Number.isSafeInteger(options.limit) || options.limit < 1)
   ) {
-    return "Search limit must be a positive number.";
+    return "Search page size must be a positive safe integer.";
   }
 
   if (options.cursor !== undefined && typeof options.cursor !== "string") {

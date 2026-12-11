@@ -1,6 +1,5 @@
 /** Complete static TypeInfo query validation before any driver/index work. */
 import {
-  ComparisonOperators,
   type ListItemsConfig,
   type SearchCriteria,
   type RelationshipCriterion,
@@ -74,21 +73,20 @@ export const validateQuery = (
   config: ListItemsConfig,
   selectedFields: (keyof TypeInfoDataItem)[] | undefined,
 ): void => {
-  const limits = service.config.indexing?.limits;
-  if (config.criteria !== undefined)
-    validateSearchCriteria(config.criteria, {
-      maxDepth: limits?.maxExpressionDepth ?? 16,
-      maxLeaves: limits?.maxLeafCount ?? 64,
-      maxOrBranches: limits?.maxOrBranches ?? 32,
-    });
-  const visit = (type: string, node?: SearchCriteria): void => {
+  if (config.criteria !== undefined) validateSearchCriteria(config.criteria);
+  const pending: Array<{ type: string; node?: SearchCriteria }> = [
+    { type: typeName, node: config.criteria },
+  ];
+  while (pending.length) {
+    const { type, node } = pending.pop()!;
     const info = getTypeInfo(service, type);
     readableQueryField(service, type, String(info.primaryField));
-    if (!node) return;
+    if (!node) continue;
     if ("and" in node || "or" in node) {
-      for (const child of "and" in node ? node.and! : node.or!)
-        visit(type, child);
-    } else if ("not" in node) visit(type, node.not!);
+      const children = "and" in node ? node.and! : node.or!;
+      for (let index = children.length - 1; index >= 0; index--)
+        pending.push({ type, node: children[index] });
+    } else if ("not" in node) pending.push({ type, node: node.not });
     else if ("related" in node) {
       const definition = resolveQueryRelationship(service, type, node.related);
       if (node.related.item !== undefined) {
@@ -99,7 +97,10 @@ export const validateQuery = (
         )
           throw new Error("INVALID_RELATIONSHIP_IDENTITY");
       }
-      visit(definition.memberType, node.related.criteria);
+      pending.push({
+        type: definition.memberType,
+        node: node.related.criteria,
+      });
     } else if ("inQuery" in node) {
       const { fieldName, query } = node.inQuery;
       const left = readableQueryField(service, type, fieldName);
@@ -118,30 +119,9 @@ export const validateQuery = (
           ?.exact
       )
         throw new Error("QUERY_SUBQUERY_EXACT_INDEX_REQUIRED");
-      visit(query.typeName, query.criteria);
+      pending.push({ type: query.typeName, node: query.criteria });
     } else {
       readableQueryField(service, type, node.fieldName);
-      const text = [
-        ComparisonOperators.LIKE,
-        ComparisonOperators.NOT_LIKE,
-        ComparisonOperators.STARTS_WITH,
-        ComparisonOperators.ENDS_WITH,
-        ComparisonOperators.DOES_NOT_START_WITH,
-        ComparisonOperators.DOES_NOT_END_WITH,
-        ComparisonOperators.CASE_INSENSITIVE_EQUALS,
-        ComparisonOperators.CASE_INSENSITIVE_CONTAINS,
-        ComparisonOperators.TEXT_EXACT,
-        ComparisonOperators.TEXT_PHRASE,
-        ComparisonOperators.TEXT_PREFIX,
-        ComparisonOperators.TEXT_LOSSY,
-      ];
-      if (
-        text.includes(node.operator) &&
-        typeof node.value === "string" &&
-        node.value.split(/\s+/).filter(Boolean).length >
-          (limits?.maxTextTokens ?? 6)
-      )
-        throw new Error("INDEX_QUERY_BUDGET_EXCEEDED");
       const result = validateSearchFields(
         type,
         service.config.typeInfoMap,
@@ -150,8 +130,7 @@ export const validateQuery = (
       );
       if (!result.valid) throw result;
     }
-  };
-  visit(typeName, config.criteria);
+  }
   for (const name of [
     ...(config.sortFields ?? []).map((s) => s.field),
     ...(selectedFields ?? []),

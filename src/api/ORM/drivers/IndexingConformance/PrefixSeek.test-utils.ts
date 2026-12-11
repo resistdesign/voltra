@@ -76,12 +76,7 @@ export const runPrefixCellSeeks = async () => {
       typeName: "Row",
       identityIndex: true,
       occupancyFields: fields,
-      limits: {
-        maxSortCandidates: 1,
-        sourcePageSize: 16,
-        maxCandidates: 80,
-        maxBackendPages: 40,
-      },
+      sourcePageSize: 16,
     };
     let correct = true,
       positions = true,
@@ -108,7 +103,7 @@ export const runPrefixCellSeeks = async () => {
                     reverse: descending,
                   },
                 ],
-                limits: { ...base.limits, sourcePageSize: batch },
+                sourcePageSize: batch,
               },
             );
             ids.push(...page.candidateIds);

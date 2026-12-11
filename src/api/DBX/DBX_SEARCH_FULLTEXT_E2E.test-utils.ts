@@ -21,7 +21,7 @@ type SearchResult = {
   ids: string[];
 };
 
-const buildDbxRuntime = (options?: { maxTokens?: number }) => {
+const buildDbxRuntime = () => {
   let postCounter = 0;
 
   return createDbxRuntime({
@@ -54,11 +54,6 @@ const buildDbxRuntime = (options?: { maxTokens?: number }) => {
           },
         },
       },
-      limits: options?.maxTokens
-        ? {
-            maxTextTokens: options.maxTokens,
-          }
-        : undefined,
     },
   });
 };
@@ -210,8 +205,6 @@ const runFullTextSearch = async (
  */
 export const runDbxFullTextSearchScenario = async () => {
   const runtime = buildDbxRuntime();
-  const runtimeWithMidLimits = buildDbxRuntime({ maxTokens: 9 });
-  const runtimeWithHighLimits = buildDbxRuntime({ maxTokens: 20 });
   const runtimeForUpdates = buildDbxRuntime();
   const postIds: string[] = [];
 
@@ -222,22 +215,6 @@ export const runDbxFullTextSearchScenario = async () => {
       args: ["Post", post],
     });
     postIds.push(response.parsedBody as string);
-  }
-
-  for (const post of buildPosts()) {
-    await runDbxRequest<string>(runtimeWithMidLimits, {
-      method: "POST",
-      path: "create",
-      args: ["Post", post],
-    });
-  }
-
-  for (const post of buildPosts()) {
-    await runDbxRequest<string>(runtimeWithHighLimits, {
-      method: "POST",
-      path: "create",
-      args: ["Post", post],
-    });
   }
 
   const exactSentence = await runFullTextSearch(
@@ -258,32 +235,8 @@ export const runDbxFullTextSearchScenario = async () => {
     "quick brown fox jumps over 13 lazy dogs today",
     "body",
   );
-  const exactSentenceNineMid = await runFullTextSearch(
-    runtimeWithMidLimits,
-    ComparisonOperators.TEXT_PHRASE,
-    "quick brown fox jumps over 13 lazy dogs today",
-    "body",
-  );
-  const exactSentenceNineHigh = await runFullTextSearch(
-    runtimeWithHighLimits,
-    ComparisonOperators.TEXT_PHRASE,
-    "quick brown fox jumps over 13 lazy dogs today",
-    "body",
-  );
   const exactLongDefault = await runFullTextSearch(
     runtime,
-    ComparisonOperators.TEXT_PHRASE,
-    "aurora borealis glows above arctic night sky with silent cold light over distant mountains under stars",
-    "body",
-  );
-  const exactLongMid = await runFullTextSearch(
-    runtimeWithMidLimits,
-    ComparisonOperators.TEXT_PHRASE,
-    "aurora borealis glows above arctic night sky with silent cold light over distant mountains under stars",
-    "body",
-  );
-  const exactLongHigh = await runFullTextSearch(
-    runtimeWithHighLimits,
     ComparisonOperators.TEXT_PHRASE,
     "aurora borealis glows above arctic night sky with silent cold light over distant mountains under stars",
     "body",
@@ -532,11 +485,7 @@ export const runDbxFullTextSearchScenario = async () => {
     exactSentenceIds: exactSentence.ids,
     exactTitleFieldIds: exactTitleField.ids,
     exactSentenceNineDefaultIds: exactSentenceNineDefault.ids,
-    exactSentenceNineMidIds: exactSentenceNineMid.ids,
-    exactSentenceNineHighIds: exactSentenceNineHigh.ids,
     exactLongDefaultIds: exactLongDefault.ids,
-    exactLongMidIds: exactLongMid.ids,
-    exactLongHighIds: exactLongHigh.ids,
     exactDiacriticsIds: exactDiacritics.ids,
     exactStopwordsIds: exactStopwords.ids,
     exactQuotedPhraseIds: exactQuotedPhrase.ids,
@@ -584,20 +533,8 @@ export const runDbxFullTextSearchExactSentenceNineDefaultIdsScenario =
   async () =>
     (await runDbxFullTextSearchScenario()).exactSentenceNineDefaultIds;
 
-export const runDbxFullTextSearchExactSentenceNineMidIdsScenario = async () =>
-  (await runDbxFullTextSearchScenario()).exactSentenceNineMidIds;
-
-export const runDbxFullTextSearchExactSentenceNineHighIdsScenario = async () =>
-  (await runDbxFullTextSearchScenario()).exactSentenceNineHighIds;
-
 export const runDbxFullTextSearchExactLongDefaultIdsScenario = async () =>
   (await runDbxFullTextSearchScenario()).exactLongDefaultIds;
-
-export const runDbxFullTextSearchExactLongMidIdsScenario = async () =>
-  (await runDbxFullTextSearchScenario()).exactLongMidIds;
-
-export const runDbxFullTextSearchExactLongHighIdsScenario = async () =>
-  (await runDbxFullTextSearchScenario()).exactLongHighIds;
 
 export const runDbxFullTextSearchExactDiacriticsIdsScenario = async () =>
   (await runDbxFullTextSearchScenario()).exactDiacriticsIds;

@@ -1,3 +1,6 @@
+import { mapTree } from "../../../common/mapTree";
+import { SourceProgress } from "../../Indexing/query/SourceProgress";
+import { QUERY_SOURCE_PAGE_SIZE } from "../../Indexing/query";
 /** Request-local typed semijoins compiled into the existing set planner. */
 import type { SearchCriteria } from "../../../common/SearchTypes";
 import { ComparisonOperators } from "../../../common/SearchTypes";
@@ -6,7 +9,7 @@ import type { TypeInfoDataItem } from "../../../common/TypeParsing/TypeInfo";
 import type { DocId } from "../../Indexing/Types";
 import type {
   CandidateSource,
-  CandidateExecutionBudget,
+  CandidateExecutionContext,
   IndexExpression,
 } from "../../Indexing/query/Types";
 import { compareDocId } from "../../Indexing/docId";
@@ -30,20 +33,20 @@ type Records = Map<DocId, Partial<TypeInfoDataItem>>;
 type QuerySet = {
   verifiedRecords(
     ids: DocId[],
-    budget: CandidateExecutionBudget,
+    execution: CandidateExecutionContext,
   ): Promise<Records>;
   expression: IndexExpression;
   indexed: boolean;
   matches(
     records: Records,
-    budget: CandidateExecutionBudget,
+    execution: CandidateExecutionContext,
   ): Promise<Set<DocId>>;
   contains(
     ids: DocId[],
-    budget: CandidateExecutionBudget,
+    execution: CandidateExecutionContext,
   ): Promise<Array<{ id: DocId; order: [] }>>;
   predicateSource(node: SearchCriteria): Promise<CandidateSource>;
-  domain(budget: CandidateExecutionBudget): Promise<CandidateSource>;
+  domain(execution: CandidateExecutionContext): Promise<CandidateSource>;
 };
 
 /** Build one graph of bounded per-type membership programs, discarded after the request. */
@@ -58,16 +61,20 @@ export const createQuerySets = (service: ORMServiceContext) => {
     const raw: Records = new Map();
     const canonical = createCanonicalSource(driver, type, primary, raw);
     let indexed = !!indexing;
-    const compile = (node?: SearchCriteria): IndexExpression => {
-      if (!node) return { type: "all" };
+    const compile = (
+      node: SearchCriteria,
+      children: IndexExpression[],
+    ): IndexExpression => {
       if (
         "operator" in node &&
         node.fieldName === primary &&
         node.operator === ComparisonOperators.EQUALS
       )
         return { type: "canonical", criteria: node };
-      if ("and" in node) return { and: node.and!.map(compile) };
-      if ("or" in node) return { or: node.or!.map(compile) };
+      if ("and" in node)
+        return children.length === 1 ? children[0] : { and: children };
+      if ("or" in node)
+        return children.length === 1 ? children[0] : { or: children };
       if ("not" in node || "related" in node || "inQuery" in node || !indexing)
         return { type: "canonical", criteria: node };
       try {
@@ -75,7 +82,6 @@ export const createQuerySets = (service: ORMServiceContext) => {
           type,
           node,
           getIndexedFieldCapabilities(service, type),
-          indexing.limits,
         )!;
       } catch (error: any) {
         if (
@@ -93,25 +99,28 @@ export const createQuerySets = (service: ORMServiceContext) => {
       allItems: canonical,
       canonicalSource: async (node: SearchCriteria) => predicateSource(node),
     };
-    const universe = (budget: CandidateExecutionBudget) =>
-      leafSource(backend, { type: "all" }, options, budget);
+    const universe = (execution: CandidateExecutionContext) =>
+      leafSource(backend, { type: "all" }, options, execution);
     const verifiedRecords = async (
       ids: DocId[],
-      budget: CandidateExecutionBudget,
+      execution: CandidateExecutionContext,
     ): Promise<Records> => {
       const typed = ids.filter(
         (id) =>
           typeof id === info.fields?.[primary]?.type &&
           (typeof id === "string" ? id !== "" : Number.isFinite(id)),
       );
-      const records = await readCanonicalBatch(driver, typed, raw, budget);
+      const records = await readCanonicalBatch(driver, typed, raw, execution);
       for (const [id, item] of records)
         if (item[primary] !== id) records.delete(id);
-      const allowed = await matches(records, budget);
+      const allowed = await matches(records, execution);
       return new Map([...records].filter(([id]) => allowed.has(id)));
     };
-    const contains = async (ids: DocId[], budget: CandidateExecutionBudget) => {
-      const records = await verifiedRecords(ids, budget);
+    const contains = async (
+      ids: DocId[],
+      execution: CandidateExecutionContext,
+    ) => {
+      const records = await verifiedRecords(ids, execution);
       return ids
         .filter((id) => records.has(id))
         .map((id) => ({ id, order: [] as [] }));
@@ -131,35 +140,40 @@ export const createQuerySets = (service: ORMServiceContext) => {
     const exists = async (
       source: CandidateSource,
       member: QuerySet,
-      budget: CandidateExecutionBudget,
+      execution: CandidateExecutionContext,
     ) => {
       let cursor: string | undefined;
+      const progress = new SourceProgress(() => {
+        throw new Error("QUERY_NON_ADVANCING_SOURCE");
+      });
       do {
         const page = await source.read(
-          { limit: budget.limits.sourcePageSize, cursor },
-          budget,
+          { limit: QUERY_SOURCE_PAGE_SIZE, cursor },
+          execution,
         );
+        progress.advance(cursor, page.cursor);
+        if (page.candidates.length > QUERY_SOURCE_PAGE_SIZE)
+          throw new Error("QUERY_INVALID_SOURCE_PAGE");
         if (
           (
             await member.contains(
               page.candidates.map((c) => c.id),
-              budget,
+              execution,
             )
           ).length
         )
           return true;
-        if (page.cursor && page.cursor === cursor)
-          throw new Error("QUERY_NON_ADVANCING_SOURCE");
         cursor = page.cursor;
-      } while (cursor);
+      } while (cursor !== undefined);
       return false;
     };
     const evaluate = async (
       node: SearchCriteria | undefined,
       records: Records,
-      budget: CandidateExecutionBudget,
+      execution: CandidateExecutionContext,
     ): Promise<Set<DocId>> => {
-      if (!node) return new Set(records.keys());
+      if (!node || !records.size) return new Set(records.keys());
+      await Promise.resolve();
       if ("and" in node || "or" in node) {
         const conjunction = "and" in node;
         let result = conjunction ? new Set(records.keys()) : new Set<DocId>();
@@ -170,7 +184,7 @@ export const createQuerySets = (service: ORMServiceContext) => {
             ),
           );
           if (!remaining.size) break;
-          const values = await evaluate(child, remaining, budget);
+          const values = await evaluate(child, remaining, execution);
           result = conjunction
             ? new Set([...result].filter((id) => values.has(id)))
             : new Set([...result, ...values]);
@@ -178,7 +192,7 @@ export const createQuerySets = (service: ORMServiceContext) => {
         return result;
       }
       if ("not" in node) {
-        const excluded = await evaluate(node.not!, records, budget);
+        const excluded = await evaluate(node.not!, records, execution);
         return new Set([...records.keys()].filter((id) => !excluded.has(id)));
       }
       const result = new Set<DocId>();
@@ -196,7 +210,10 @@ export const createQuerySets = (service: ORMServiceContext) => {
             },
             relation.item,
           );
-          const members = await source.contains!([...records.keys()], budget);
+          const members = await source.contains!(
+            [...records.keys()],
+            execution,
+          );
           return new Set(members.map((member) => member.id));
         }
         const member = get(definition.memberType, relation.criteria);
@@ -207,7 +224,7 @@ export const createQuerySets = (service: ORMServiceContext) => {
             relation,
             id,
           );
-          if (await exists(source, member, budget)) result.add(id);
+          if (await exists(source, member, execution)) result.add(id);
         }
       } else if ("inQuery" in node) {
         const { fieldName, query } = node.inQuery;
@@ -231,11 +248,11 @@ export const createQuerySets = (service: ORMServiceContext) => {
             );
             found.set(
               value,
-              await exists(await member.domain(budget), member, budget),
+              await exists(await member.domain(execution), member, execution),
             );
           }
           if (found.get(value)) result.add(id);
-          while (found.size > budget.limits.sourcePageSize)
+          while (found.size > QUERY_SOURCE_PAGE_SIZE)
             found.delete(found.keys().next().value!);
         }
       } else
@@ -251,8 +268,8 @@ export const createQuerySets = (service: ORMServiceContext) => {
             result.add(id);
       return result;
     };
-    const matches = (records: Records, budget: CandidateExecutionBudget) =>
-      evaluate(criteria, records, budget);
+    const matches = (records: Records, execution: CandidateExecutionContext) =>
+      evaluate(criteria, records, execution);
     const predicateSource = async (
       node: SearchCriteria,
     ): Promise<CandidateSource> => {
@@ -266,8 +283,8 @@ export const createQuerySets = (service: ORMServiceContext) => {
           key: stableStringify(["primary", type, id]),
           kind: "term",
           ordering: [],
-          read: async (paging, budget) => {
-            budget.examine(1);
+          read: async (paging, execution) => {
+            execution.examine(1);
             return {
               candidates:
                 paging.cursor ||
@@ -302,9 +319,9 @@ export const createQuerySets = (service: ORMServiceContext) => {
         const member = get(definition.memberType, relation.criteria);
         return boundedExpansionSource<DocId>({
           key: stableStringify(["relationshipSemijoin", type, node]),
-          upstream: (budget) => member.domain(budget),
-          project: async (ids, budget) =>
-            (await member.contains(ids, budget)).map((c) => c.id),
+          upstream: (execution) => member.domain(execution),
+          project: async (ids, execution) =>
+            (await member.contains(ids, execution)).map((c) => c.id),
           expand: (anchor) =>
             createQueryRelationshipSource(
               service,
@@ -331,9 +348,9 @@ export const createQuerySets = (service: ORMServiceContext) => {
         ]?.type;
         return boundedExpansionSource<string | number | boolean>({
           key: stableStringify(["scalarSemijoin", type, node]),
-          upstream: (budget) => member.domain(budget),
-          project: async (ids, budget) => {
-            const records = await member.verifiedRecords(ids, budget);
+          upstream: (execution) => member.domain(execution),
+          project: async (ids, execution) => {
+            const records = await member.verifiedRecords(ids, execution);
             return [...records.values()].flatMap((item) => {
               const value = item[query.select];
               return scalar(value, expected) &&
@@ -344,35 +361,46 @@ export const createQuerySets = (service: ORMServiceContext) => {
                 : [];
             });
           },
-          expand: (value, budget) =>
+          expand: (value, execution) =>
             create(type, {
               fieldName,
               operator: ComparisonOperators.EQUALS,
               value,
-            }).domain(budget),
+            }).domain(execution),
           deduplicate: (value) => stableStringify(value),
         });
       }
       const crossType = (criterion: SearchCriteria): boolean => {
-        if ("related" in criterion || "inQuery" in criterion) return true;
-        if ("and" in criterion) return criterion.and!.some(crossType);
-        if ("or" in criterion) return criterion.or!.some(crossType);
-        return "not" in criterion && crossType(criterion.not!);
+        const pending = [criterion];
+        while (pending.length) {
+          const current = pending.pop()!;
+          if ("related" in current || "inQuery" in current) return true;
+          const children =
+            "and" in current
+              ? current.and
+              : "or" in current
+                ? current.or
+                : "not" in current
+                  ? [current.not!]
+                  : [];
+          for (const child of children!) pending.push(child);
+        }
+        return false;
       };
       // Preserve the existing bounded canonical fallback for local predicates
       // without indexes, including sparse domains requiring compound exact sort.
       if (!indexing && !crossType(node))
         return {
           ...canonical,
-          read: async (paging, budget) => {
-            const page = await canonical.read(paging, budget);
+          read: async (paging, execution) => {
+            const page = await canonical.read(paging, execution);
             const records = await readCanonicalBatch(
               driver,
               page.candidates.map((c) => c.id),
               raw,
-              budget,
+              execution,
             );
-            const allowed = await evaluate(node, records, budget);
+            const allowed = await evaluate(node, records, execution);
             return {
               candidates: page.candidates.filter((c) => allowed.has(c.id)),
               cursor: page.cursor,
@@ -390,11 +418,17 @@ export const createQuerySets = (service: ORMServiceContext) => {
             ? []
             : undefined
           : canonical.ordering,
-        read: async (paging, budget) =>
-          (await universe(budget)).read(paging, budget),
+        read: async (paging, execution) =>
+          (await universe(execution)).read(paging, execution),
       };
     };
-    const expression = compile(criteria);
+    const expression: IndexExpression = criteria
+      ? mapTree(
+          criteria,
+          (node) => ("and" in node ? node.and! : "or" in node ? node.or! : []),
+          compile,
+        )
+      : { type: "all" };
     return {
       expression,
       verifiedRecords,
@@ -402,8 +436,8 @@ export const createQuerySets = (service: ORMServiceContext) => {
       matches,
       contains,
       predicateSource,
-      domain: (budget: CandidateExecutionBudget) =>
-        buildCandidateDomain(backend, expression, options, budget),
+      domain: (execution: CandidateExecutionContext) =>
+        buildCandidateDomain(backend, expression, options, execution),
     };
   };
   const get = (

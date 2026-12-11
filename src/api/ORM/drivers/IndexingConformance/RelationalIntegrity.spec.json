@@ -11,6 +11,8 @@
           "unique": 1005,
           "total": 1005,
           "boundedReads": true,
+          "largeRawPage": true,
+          "largeMembership": true,
           "typeIsolation": true,
           "deletedBoundaryResumes": true,
           "badCursor": true,

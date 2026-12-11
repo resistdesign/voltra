@@ -55,8 +55,8 @@ export const createQueryRelationshipSource = (
     key: stableStringify(["canonicalIncoming", definition, anchor]),
     kind: "term",
     ordering: driver.listRelationshipMembers ? [] : undefined,
-    read: async (paging, budget) => {
-      budget.read();
+    read: async (paging, execution) => {
+      execution.read();
       const logicalAfter = driver.listRelationshipMembers
         ? paging.cursor
           ? (JSON.parse(paging.cursor) as string | number)
@@ -90,7 +90,7 @@ export const createQueryRelationshipSource = (
             evaluatedCount: members.evaluatedCount,
           }
         : incident!;
-      budget.examine(page.evaluatedCount);
+      execution.examine(page.evaluatedCount);
       const candidates = [];
       const entries = members
         ? members.members
@@ -119,7 +119,7 @@ export const createQueryRelationshipSource = (
             )
         )
           continue;
-        budget.read(2);
+        execution.read(2);
         if (
           (
             await verifyRelationshipEndpoint(
@@ -156,7 +156,7 @@ export const createQueryRelationshipSource = (
           : undefined,
       };
     },
-    contains: async (ids, budget) => {
+    contains: async (ids, execution) => {
       const result = [];
       for (const id of ids) {
         const source = canonicalRelationshipSource(
@@ -165,7 +165,7 @@ export const createQueryRelationshipSource = (
           definition.toTypeName,
           !definition.single,
         );
-        if ((await source.contains!([anchor], budget)).length)
+        if ((await source.contains!([anchor], execution)).length)
           result.push({ id, order: [] });
       }
       return result;

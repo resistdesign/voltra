@@ -55,13 +55,13 @@
       }
     },
     {
-      "export": "runStructuredOccupancyStaleCursorScenario",
+      "export": "runStructuredOccupancyRebuiltCursorScenario",
       "conditions": [],
       "operation": "DEEP_EQUALS",
       "expectation": {
         "firstIds": ["2"],
-        "staleIds": [],
-        "staleCursor": null
+        "resumedIds": ["5"],
+        "hasCursor": true
       }
     },
     {
@@ -71,13 +71,15 @@
       "expectation": ["5", "2"]
     },
     {
-      "export": "runStructuredOccupancyBudgetFallbackScenario",
+      "export": "runStructuredOccupancyLargeSampleScenario",
       "conditions": [],
       "operation": "DEEP_EQUALS",
       "expectation": {
-        "ids": ["2", "5", "1"],
-        "strategy": "baseline",
-        "fallbackReason": "budget"
+        "total": 105,
+        "distinct": 105,
+        "missingLast": true,
+        "first": ["2", "5", "large-0"],
+        "fallback": true
       }
     },
     {
@@ -292,6 +294,29 @@
           "ids": ["c", "b"],
           "strategies": ["occupancy", "occupancy"]
         }
+      }
+    },
+    {
+      "export": "runStandaloneOptionalOrderParity",
+      "conditions": [],
+      "operation": "DEEP_EQUALS",
+      "expectation": {
+        "native": [
+          { "ids": ["2", "5", "1", "7"], "strategy": "occupancy" },
+          { "ids": ["2", "5", "1", "7"], "strategy": "occupancy" },
+          {
+            "ids": ["2", "5", "1", "7", "6", "explicit-null"],
+            "strategy": "occupancy"
+          }
+        ],
+        "exact": [
+          { "ids": ["2", "5", "1", "7"], "strategy": "baseline" },
+          { "ids": ["2", "5", "1", "7"], "strategy": "baseline" },
+          {
+            "ids": ["2", "5", "1", "7", "6", "explicit-null"],
+            "strategy": "baseline"
+          }
+        ]
       }
     }
   ]

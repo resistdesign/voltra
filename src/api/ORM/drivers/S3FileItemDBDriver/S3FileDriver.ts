@@ -1,3 +1,4 @@
+import { SourceProgress } from "../../../Indexing/query/SourceProgress";
 import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
 import {
   DeleteObjectCommand,
@@ -211,18 +212,14 @@ export class S3FileDriver implements CloudFileServiceDriver {
     let allContents: ListObjectsCommandOutput["Contents"] = [],
       continuationToken: string | undefined = cursor,
       listAttempted = false;
-    let listAttempts = 0;
-    const seenTokens = new Set<string>();
+    const progress = new SourceProgress(() => {
+      throw new Error("S3_FILE_NON_ADVANCING_SOURCE");
+    });
 
     while (
       (!listAttempted || continuationToken) &&
       allContents.length < maxNumberOfFiles
     ) {
-      if (
-        Number.isFinite(maxNumberOfFiles) &&
-        ++listAttempts > maxNumberOfFiles + 1
-      )
-        throw new Error("S3_FILE_ENUMERATION_BUDGET_EXCEEDED");
       listAttempted = true;
 
       const listObjectsV2CommandOutput: ListObjectsV2CommandOutput =
@@ -234,7 +231,7 @@ export class S3FileDriver implements CloudFileServiceDriver {
             MaxKeys:
               maxNumberOfFiles === Infinity
                 ? undefined
-                : maxNumberOfFiles - allContents.length,
+                : Math.min(1_000, maxNumberOfFiles - allContents.length),
           }),
         );
       const {
@@ -242,14 +239,8 @@ export class S3FileDriver implements CloudFileServiceDriver {
         NextContinuationToken,
       }: ListObjectsV2CommandOutput = listObjectsV2CommandOutput;
 
-      allContents = [...allContents, ...Contents];
-      if (
-        NextContinuationToken !== undefined &&
-        (NextContinuationToken === continuationToken ||
-          seenTokens.has(NextContinuationToken))
-      )
-        throw new Error("S3 file enumeration did not advance.");
-      if (NextContinuationToken) seenTokens.add(NextContinuationToken);
+      allContents.push(...Contents);
+      progress.advance(continuationToken, NextContinuationToken);
       continuationToken = NextContinuationToken;
     }
 

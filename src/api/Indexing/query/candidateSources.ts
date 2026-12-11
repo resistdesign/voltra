@@ -1,15 +1,20 @@
+import { encodeSortableIndexValue } from "../IndexTable";
+import { SourceProgress } from "./SourceProgress";
 import { compareDocId } from "../docId";
 import type { BackendCandidatePage } from "../structured/SearchStructured";
-import { encodeStructuredCriterionChunk } from "../structured/StructuredOccupancy";
+import {
+  buildStructuredChunkBounds,
+  encodeStructuredCriterionChunk,
+} from "../structured/StructuredOccupancy";
 import { tokenizeLossyTrigrams } from "../tokenize";
 import { typeIdentityField } from "../typeIdentity";
 import type { DocId, LossyPagingReader } from "../Types";
-import { stableStringify } from "./Cursor";
+import { fingerprintIndexQuery, stableStringify } from "./Cursor";
 import { compareOrderedCandidates } from "./ordering";
 import {
   IndexQueryError,
   IndexQueryErrorCode,
-  type CandidateExecutionBudget,
+  type CandidateExecutionContext,
   type CandidateSource,
   type IndexBackend,
   type IndexCandidate,
@@ -39,10 +44,10 @@ export const documentUniverseSource = (
   return {
     key: "documents",
     kind: "all",
-    read: async ({ limit, cursor }, budget) => {
-      budget.read();
+    read: async ({ limit, cursor }, execution) => {
+      execution.read();
       const page = await list({ limit, cursor });
-      budget.examine(page.documents.length);
+      execution.examine(page.documents.length);
       return {
         candidates: page.documents
           .filter((document) =>
@@ -62,7 +67,7 @@ export const leafSource = async (
   backend: IndexBackend,
   leaf: Leaf,
   options: IndexSearchOptions,
-  budget: CandidateExecutionBudget,
+  execution: CandidateExecutionContext,
 ): Promise<CandidateSource> => {
   if (leaf.type === "canonical" && options.canonicalSource)
     return options.canonicalSource(leaf.criteria);
@@ -110,10 +115,7 @@ export const leafSource = async (
         documentUniverseSource(backend, options) ??
         fail("Short substring queries require a complete canonical source.")
       );
-    const choices = (grams.length ? grams : tokens).slice(
-      0,
-      budget.limits.maxTextTokens,
-    );
+    const choices = grams.length ? grams : tokens;
     if (!choices.length)
       return (
         options.allItems ??
@@ -121,7 +123,7 @@ export const leafSource = async (
       );
     const stats: Array<{ token: string; estimate: number }> = [];
     for (const token of choices) {
-      budget.read();
+      execution.read();
       const value = await text.loadTokenStats(token, leaf.field);
       stats.push({ token, estimate: value?.df ?? Number.POSITIVE_INFINITY });
     }
@@ -207,6 +209,14 @@ export const leafSource = async (
   };
 };
 
+const sourceProgress = (message: string) =>
+  new SourceProgress(() => {
+    throw new IndexQueryError(
+      IndexQueryErrorCode.NON_ADVANCING_SOURCE,
+      message,
+    );
+  });
+
 /** Union of compatible ordered sources, or a bounded unordered enumeration. */
 export const unionSource = (sources: CandidateSource[]): CandidateSource => {
   const ordered = sources.every(
@@ -220,45 +230,48 @@ export const unionSource = (sources: CandidateSource[]): CandidateSource => {
       cursor?: string;
       done: boolean;
       ready: IndexCandidate[];
+      progress: SourceProgress;
     }>;
   };
   let current: State | undefined;
   let revision = 0;
   return {
-    key: `union:${sources.map((source) => source.key).join("|")}`,
+    key: `union:${fingerprintIndexQuery(sources.map((source) => source.key))}`,
     kind: "boolean",
     ordering: ordered ? sources[0].ordering : undefined,
-    read: async ({ limit, cursor, after }, budget) => {
+    read: async ({ limit, cursor, after }, execution) => {
+      await Promise.resolve();
       if (!cursor)
         current = {
           index: 0,
-          children: sources.map(() => ({ done: false, ready: [] })),
+          children: sources.map(() => ({
+            done: false,
+            ready: [],
+            progress: sourceProgress("Candidate union child did not advance."),
+          })),
         };
       if (!current || (cursor && cursor !== `union-read-${revision}`))
         throw new Error("Invalid request-local union read receipt.");
       const state = current;
       const candidates: IndexCandidate[] = [];
       const fill = async (index: number) => {
-        const seen = new Set<string>();
         const child = state.children[index];
         while (!child.ready.length && !child.done) {
+          const size = ordered ? Math.min(limit, 8) : limit;
           const page = await sources[index].read(
             {
-              limit: ordered ? Math.min(limit, 8) : limit,
+              limit: size,
               cursor: child.cursor,
               after,
             },
-            budget,
+            execution,
           );
-          if (
-            page.cursor !== undefined &&
-            (page.cursor === child.cursor || seen.has(page.cursor))
-          )
+          child.progress.advance(child.cursor, page.cursor);
+          if (page.candidates.length > size)
             throw new IndexQueryError(
-              IndexQueryErrorCode.NON_ADVANCING_SOURCE,
-              "Candidate union child did not advance.",
+              IndexQueryErrorCode.INVALID_SOURCE_PAGE,
+              "Candidate union child exceeded its requested batch.",
             );
-          if (page.cursor !== undefined) seen.add(page.cursor);
           child.cursor = page.cursor;
           child.done = page.cursor === undefined;
           child.ready = page.candidates;
@@ -304,12 +317,18 @@ export const unionSource = (sources: CandidateSource[]): CandidateSource => {
 };
 
 /** Flatten only conjunctions; never expand Boolean trees to exponential DNF. */
-export const conjunctiveLeaves = (expression: IndexExpression): Leaf[] =>
-  "and" in expression
-    ? expression.and.flatMap(conjunctiveLeaves)
-    : "or" in expression
-      ? []
-      : [expression];
+export const conjunctiveLeaves = (expression: IndexExpression): Leaf[] => {
+  const leaves: Leaf[] = [];
+  const pending = [expression];
+  while (pending.length) {
+    const node = pending.pop()!;
+    if ("and" in node) {
+      for (let index = node.and.length - 1; index >= 0; index--)
+        pending.push(node.and[index]);
+    } else if (!("or" in node)) leaves.push(node);
+  }
+  return leaves;
+};
 
 /**
  * Native field traversal with optional occupancy pruning and missing-value tail.
@@ -355,8 +374,14 @@ export const orderedFieldSource = (
     } else return [];
     const config = options.occupancyFields![leaf.field];
     const chunk = encodeStructuredCriterionChunk(lower, config);
-    if (chunk !== encodeStructuredCriterionChunk(upper, config)) return [];
-    return [{ leaf, bounds: { lower: chunk, upper: `${chunk}\uffff` } }];
+    const singleChunk = chunk === encodeStructuredCriterionChunk(upper, config);
+    return [
+      {
+        leaf,
+        bounds: buildStructuredChunkBounds(lower, upper, config),
+        singleChunk,
+      },
+    ];
   })[0];
   const occupancyLeaf = occupancyChoice?.leaf;
   const useOccupancy = !!(
@@ -370,31 +395,38 @@ export const orderedFieldSource = (
     range?: string;
     cells?: string;
     cellsDone: boolean;
+    useOccupancy: boolean;
+    sampled: boolean;
     ready: Array<{ sortValue: string | number; sortToken: string }>;
     cell?: { sortValue: string | number; sortToken: string };
+    rangeProgress: SourceProgress;
+    cellProgress: SourceProgress;
   };
   let current: State | undefined;
   let revision = 0;
-  const physicalPositions = new Set<string>();
-  const advancing = (page: BackendCandidatePage, partition: string) => {
-    if (page.lastEvaluatedKey === undefined) return;
-    const key = JSON.stringify([partition, page.lastEvaluatedKey]);
-    if (physicalPositions.has(key))
+  const rangeProgress = () =>
+    sourceProgress("Ordered physical source did not advance.");
+  const checkPage = (page: BackendCandidatePage, limit: number) => {
+    if (page.candidateIds.length > limit)
       throw new IndexQueryError(
-        IndexQueryErrorCode.NON_ADVANCING_SOURCE,
-        "Ordered physical source did not advance.",
+        IndexQueryErrorCode.INVALID_SOURCE_PAGE,
+        "Ordered source exceeded its requested batch.",
       );
-    physicalPositions.add(key);
   };
   return {
     key: `ordered:${stableStringify(order)}:${useOccupancy ? stableStringify(occupancyLeaf) : stableStringify(direct)}`,
     kind: "range",
     ordering: [order],
-    read: async ({ limit, cursor, after }, budget) => {
+    usedOccupancy: () => current?.useOccupancy === true,
+    read: async ({ limit, cursor, after }, execution) => {
       if (!cursor)
         current = {
           phase: after?.order[0] === null ? "missing" : "present",
           cellsDone: false,
+          useOccupancy,
+          sampled: false,
+          rangeProgress: rangeProgress(),
+          cellProgress: sourceProgress("Occupancy stream did not advance."),
           ready: [],
         };
       if (!current || (cursor && cursor !== `field-read-${revision}`))
@@ -402,11 +434,71 @@ export const orderedFieldSource = (
       const state = current;
       let page: BackendCandidatePage = { candidateIds: [] };
       const candidates: IndexCandidate[] = [];
-      const missingEligible = !direct && generation && backend.values.missing;
+      const missingEligible =
+        order.includeMissing !== false &&
+        !direct &&
+        generation &&
+        backend.values.missing;
       if (state.phase === "present") {
-        if (useOccupancy) {
+        if (
+          state.useOccupancy &&
+          !occupancyChoice!.singleChunk &&
+          !state.sampled
+        ) {
+          // Multi-chunk receipts follow criterion chunks, so they cannot directly
+          // prove global sort order. Use only a complete small sample of cells.
+          const cells = new Map<string, State["ready"][number]>();
+          let receipt: string | undefined;
+          const sampleSize = 16;
+          for (let sample = 0; sample < 4; sample++) {
+            execution.read();
+            const page = await backend.values.occupancy!.query(
+              generation!,
+              occupancyLeaf!.field,
+              order.field,
+              bounds!.lower,
+              bounds!.upper,
+              { limit: sampleSize, cursor: receipt },
+            );
+            state.cellProgress.advance(receipt, page.cursor);
+            if (page.cells.length > sampleSize)
+              throw new IndexQueryError(
+                IndexQueryErrorCode.INVALID_SOURCE_PAGE,
+                "Occupancy stream exceeded its requested batch.",
+              );
+            execution.examine(page.examinedCount ?? page.cells.length);
+            for (const cell of page.cells) cells.set(cell.sortToken, cell);
+            receipt = page.cursor;
+            if (receipt === undefined) break;
+          }
+          state.sampled = true;
+          state.useOccupancy = receipt === undefined;
+          if (state.useOccupancy) {
+            state.cellsDone = true;
+            const boundary =
+              after &&
+              encodeSortableIndexValue(after.order[0]! as string | number);
+            state.ready = [...cells.values()]
+              .filter(
+                ({ sortToken }) =>
+                  boundary === undefined ||
+                  (order.reverse
+                    ? sortToken <= boundary
+                    : sortToken >= boundary),
+              )
+              .sort((a, b) =>
+                a.sortToken < b.sortToken
+                  ? -1
+                  : a.sortToken > b.sortToken
+                    ? 1
+                    : 0,
+              );
+            if (order.reverse) state.ready.reverse();
+          }
+        }
+        if (state.useOccupancy) {
           while (!state.cell && !state.ready.length && !state.cellsDone) {
-            budget.read();
+            execution.read();
             const cells = await backend.values.occupancy!.query(
               generation!,
               (occupancyLeaf as { field: string }).field,
@@ -420,19 +512,20 @@ export const orderedFieldSource = (
                 fromValue: after?.order[0] ?? undefined,
               },
             );
-            if (cells.cursor !== undefined && cells.cursor === state.cells)
+            state.cellProgress.advance(state.cells, cells.cursor);
+            if (cells.cells.length > Math.min(limit, 16))
               throw new IndexQueryError(
-                IndexQueryErrorCode.NON_ADVANCING_SOURCE,
-                "Occupancy stream did not advance.",
+                IndexQueryErrorCode.INVALID_SOURCE_PAGE,
+                "Occupancy stream exceeded its requested batch.",
               );
-            budget.examine(cells.examinedCount ?? cells.cells.length);
+            execution.examine(cells.examinedCount ?? cells.cells.length);
             state.cells = cells.cursor;
             state.cellsDone = cells.cursor === undefined;
             state.ready = cells.cells;
           }
           state.cell ??= state.ready.shift();
           if (state.cell) {
-            budget.read();
+            execution.read();
             page = await backend.values.ranges.between(
               order.field,
               state.cell.sortValue,
@@ -447,14 +540,15 @@ export const orderedFieldSource = (
                     : undefined,
               },
             );
-            advancing(page, state.cell.sortToken);
+            state.rangeProgress.advance(state.range, page.lastEvaluatedKey);
             if (page.lastEvaluatedKey === undefined) {
               state.cell = undefined;
+              state.rangeProgress = rangeProgress();
               state.range = undefined;
             } else state.range = page.lastEvaluatedKey;
           }
         } else {
-          budget.read();
+          execution.read();
           const paging = {
             limit,
             cursor: state.range,
@@ -488,11 +582,15 @@ export const orderedFieldSource = (
               paging,
             );
           else page = await backend.values.ranges.all(order.field, paging);
-          advancing(page, "present");
+          state.rangeProgress.advance(state.range, page.lastEvaluatedKey);
           state.range = page.lastEvaluatedKey;
         }
-        budget.examine(page.candidateIds.length);
-        if (page.candidateIds.length && !page.orderValues)
+        checkPage(page, limit);
+        execution.examine(page.candidateIds.length);
+        if (
+          page.candidateIds.length &&
+          page.orderValues?.length !== page.candidateIds.length
+        )
           throw new IndexQueryError(
             IndexQueryErrorCode.UNSUPPORTED_ORDER,
             "Ordered sources must provide physical scalar ordering evidence.",
@@ -505,25 +603,28 @@ export const orderedFieldSource = (
               : [{ id, order: [page.orderValues![index]] }],
           ),
         );
-        const presentDone = useOccupancy
+        const presentDone = state.useOccupancy
           ? !state.cell && !state.ready.length && state.cellsDone
           : state.range === undefined;
         if (presentDone) {
           if (!missingEligible) return { candidates };
           state.phase = "missing";
+          state.rangeProgress = rangeProgress();
           state.range = undefined;
         }
         return { candidates, cursor: `field-read-${++revision}` };
       }
-      budget.read();
-      page = await backend.values.missing!.all(generation!, order.field, {
+      execution.read();
+      if (!missingEligible) return { candidates };
+      page = await missingEligible.all(generation!, order.field, {
         limit,
         cursor: state.range,
         reverse: order.reverse,
         after: after?.order[0] === null ? { id: after.id } : undefined,
       });
-      advancing(page, "missing");
-      budget.examine(page.candidateIds.length);
+      state.rangeProgress.advance(state.range, page.lastEvaluatedKey);
+      checkPage(page, limit);
+      execution.examine(page.candidateIds.length);
       candidates.push(
         ...page.candidateIds.map((id) => ({ id, order: [null] })),
       );

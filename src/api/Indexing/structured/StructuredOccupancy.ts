@@ -22,13 +22,6 @@ import type { WhereValue } from "./Types";
 
 /** Initial occupancy generation used before an explicit rebuild. */
 export const INITIAL_STRUCTURED_OCCUPANCY_GENERATION = "g1";
-/** Maximum occupancy cells consumed while constructing one skip plan. */
-export const STRUCTURED_OCCUPANCY_CELL_BUDGET = 2_000;
-/** Maximum backend pages consumed while constructing one skip plan. */
-export const STRUCTURED_OCCUPANCY_PAGE_BUDGET = 32;
-/** Backend page size used for sparse occupancy reads. */
-export const STRUCTURED_OCCUPANCY_PAGE_SIZE = 250;
-
 /** Chunking metadata for one eligible scalar structured field. */
 export type StructuredOccupancyField = {
   /** Scalar comparison type. */

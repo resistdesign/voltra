@@ -62,6 +62,19 @@ export const runRelationalIntegrity = async () => {
         throw new Error("Relationship read copied the full memory collection");
       };
     }
+    const raw = await backend.getOutgoing(from, relation, { limit: 1_025 });
+    const requested = expected.map((id) => ({
+      from,
+      to: encodeRelationEntityId("Target", id),
+      relation,
+    }));
+    const membership = await backend.hasEdges(requested);
+    const largeRawPage =
+      raw.edges.length === expected.length &&
+      raw.edges.every((edge, index) => edge.key.to === requested[index].to) &&
+      !raw.nextCursor;
+    const largeMembership =
+      membership.length === requested.length && membership.every(Boolean);
     const seen: (string | number)[] = [];
     let cursor: string | undefined,
       maxReads = 0;
@@ -84,12 +97,6 @@ export const runRelationalIntegrity = async () => {
           cursor,
           allItems: source,
           verifyCandidates: async (ids) => ids.map((id) => ({ id, order: [] })),
-          limits: {
-            maxSortCandidates: 2,
-            sourcePageSize: 16,
-            maxBackendPages: 128,
-            maxCandidates: 128,
-          },
         },
       );
       seen.push(...page.candidateIds);
@@ -229,6 +236,8 @@ export const runRelationalIntegrity = async () => {
       unique: new Set(seen).size,
       total: seen.length,
       boundedReads: maxReads <= 68,
+      largeRawPage,
+      largeMembership,
       typeIsolation: incoming.edges.length === 2 && numeric !== text,
       deletedBoundaryResumes:
         resumed.edges.length === 1 &&

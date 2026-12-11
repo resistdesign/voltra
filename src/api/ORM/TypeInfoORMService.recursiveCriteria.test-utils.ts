@@ -76,17 +76,11 @@ export const runRecursiveCommonSemantics = () => {
     }
   });
   let deep: SearchCriteria = equal("score", 5);
-  for (let i = 0; i < 16; i++) deep = { not: deep };
-  let depthRejected = false;
-  try {
-    validateSearchCriteria(deep);
-  } catch {
-    depthRejected = true;
-  }
+  for (let i = 0; i < 12_000; i++) deep = { not: deep };
   return {
     nested: matches(expression, item),
     rejected,
-    depthRejected,
+    deepMatches: matches(deep, item),
     nullExists: matches(
       { fieldName: "missing", operator: Op.NOT_EXISTS },
       { missing: null },
@@ -106,7 +100,7 @@ export const runRecursiveCommonSemantics = () => {
     ),
   };
 };
-export const runRecursiveBudgets = async (indexed: boolean) => {
+export const runLargeRecursiveCriteria = async (indexed: boolean) => {
   const typeInfoMap: TypeInfoMap = {
     NumberRecord: {
       primaryField: "id",
@@ -125,7 +119,10 @@ export const runRecursiveBudgets = async (indexed: boolean) => {
     uniquelyIdentifyingFieldName: ItemRelationshipInfoIdentifyingKeys.id,
   });
   const indexing = indexed
-    ? { backend: { values, valueWriter: values }, limits: { maxCandidates: 2 } }
+    ? {
+        backend: { values, valueWriter: values },
+        fieldsByType: { NumberRecord: { score: { exact: true as const } } },
+      }
     : undefined;
   const orm = new TypeInfoORMService({
     typeInfoMap,
@@ -137,31 +134,26 @@ export const runRecursiveBudgets = async (indexed: boolean) => {
   const first = await orm.list("NumberRecord", {
     criteria: { not: equal("score", 2) },
   });
-  // Lower scan budget explicitly: three canonical records must fail, even though
-  // the complement has only two matches and would fit in a result page.
   await orm.create("NumberRecord", { score: 3 });
-  const budgetOrm = indexed
-    ? orm
-    : new TypeInfoORMService({
-        typeInfoMap,
-        getDriver: () => driver,
-        getRelationshipDriver: () => relationships,
-        indexing: {
-          backend: { values },
-          allowFullScanFallback: true,
-          limits: { maxCandidates: 2 },
-        },
-      });
-  let overflow = "none";
-  try {
-    await budgetOrm.list("NumberRecord", {
-      criteria: indexed
-        ? { not: equal("score", 2) }
-        : { and: [{ not: equal("score", 2) }, equal("score", 1)] },
-    });
-  } catch (error: any) {
-    overflow = error.code;
-  }
+  let deep = equal("score", 1) as SearchCriteria;
+  for (let index = 0; index < 12_000; index++) deep = { not: deep };
+  const deepPage = await orm.list("NumberRecord", { criteria: deep });
+  const wide = await orm.list("NumberRecord", {
+    criteria: {
+      or: Array.from({ length: 128 }, (_, i) => equal("score", i + 1)),
+    },
+  });
+  const membership = await orm.list("NumberRecord", {
+    criteria: {
+      fieldName: "score",
+      operator: Op.IN,
+      valueOptions: Array.from({ length: 128 }, (_, i) => i + 1),
+    },
+  });
+  const array: SearchCriteria[] = [];
+  const cyclic = { and: array };
+  array.push(cyclic);
+  const cyclicRejected = await errorOf(() => validateSearchCriteria(cyclic));
   const canonicalWithoutUniverseRejected = await errorOf(() =>
     searchIndex(
       { values },
@@ -180,22 +172,6 @@ export const runRecursiveBudgets = async (indexed: boolean) => {
   const compilerPreservesNestedNot =
     JSON.stringify(compiled).includes('"canonical"') &&
     JSON.stringify(compiled).includes('"not"');
-  const leafBudgetRejected = await errorOf(() =>
-    validateSearchCriteria({
-      and: Array.from({ length: 65 }, () => equal("score", 1)),
-    }),
-  );
-  const branchBudgetRejected = await errorOf(() =>
-    validateSearchCriteria({
-      or: Array.from({ length: 33 }, () => equal("score", 1)),
-    }),
-  );
-  const configuredDepthRejected = await errorOf(() =>
-    validateSearchCriteria(
-      { not: { not: equal("score", 1) } },
-      { maxDepth: 2 },
-    ),
-  );
   const malformedDriverRejected = await errorOf(() =>
     driver.listItems({ criteria: null as unknown as SearchCriteria }),
   );
@@ -210,11 +186,11 @@ export const runRecursiveBudgets = async (indexed: boolean) => {
     malformedDriverRejected,
     malformedCompilerRejected,
     ids: first.items.map((item) => item.id),
-    overflow,
+    deep: deepPage.items.map((item) => item.id),
+    wide: wide.items.map((item) => item.id),
+    membership: membership.items.map((item) => item.id),
+    cyclicRejected,
     canonicalWithoutUniverseRejected,
     compilerPreservesNestedNot,
-    leafBudgetRejected,
-    branchBudgetRejected,
-    configuredDepthRejected,
   };
 };

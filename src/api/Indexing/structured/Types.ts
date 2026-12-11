@@ -147,10 +147,6 @@ export type StructuredOrderBy = {
   optional?: boolean;
 };
 
-/** Raised when optional ordering cannot safely use an occupancy generation. */
-export const STRUCTURED_OPTIONAL_ORDER_REQUIRES_OCCUPANCY =
-  "Structured optional ordering requires an active occupancy generation.";
-
 /**
  * Structured search composition options.
  */
@@ -174,7 +170,7 @@ export type StructuredSearchDiagnostics = {
   occupancyCellsRead: number;
   occupancyPagesRead: number;
   occupiedSortTokens: number;
-  fallbackReason?: "unsupported" | "budget" | "unavailable";
+  fallbackReason?: "unsupported" | "unavailable";
 };
 
 /**

@@ -88,6 +88,24 @@
         "nullPreserved": true,
         "snapshotReads": 2
       }
+    },
+    {
+      "export": "runLargeORMCompoundWinners",
+      "conditions": [],
+      "operation": "DEEP_EQUALS",
+      "expectation": {
+        "parity": true,
+        "first": [
+          { "id": "001", "rank": 24 },
+          { "id": "002", "rank": 23 },
+          { "id": "003", "rank": 22 }
+        ],
+        "next": [
+          { "id": "004", "rank": 21 },
+          { "id": "005", "rank": 20 },
+          { "id": "006", "rank": 19 }
+        ]
+      }
     }
   ]
 }

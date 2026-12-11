@@ -6,7 +6,6 @@
  * for indexDocument/removeDocument/searchLossy/searchExact.
  */
 import { indexDocument, removeDocument, searchExact, searchLossy } from "./API";
-import { resolveSearchLimits, type SearchLimits } from "./Handler/Config";
 import type { DocumentRecord, TextIndexBackend } from "./Types";
 import { createSearchTrace } from "./Trace";
 
@@ -86,10 +85,6 @@ export type SearchLossyEvent = {
    * Optional cursor string for pagination.
    */
   cursor?: string;
-  /**
-   * Optional limits override for search execution.
-   */
-  limits?: SearchLimits;
 };
 
 /**
@@ -116,10 +111,6 @@ export type SearchExactEvent = {
    * Optional cursor string for pagination.
    */
   cursor?: string;
-  /**
-   * Optional limits override for search execution.
-   */
-  limits?: SearchLimits;
 };
 
 /**
@@ -219,14 +210,12 @@ export async function handler(
       return { statusCode: 200, body: JSON.stringify({ ok: true }) };
     case "searchLossy": {
       const trace = createSearchTrace();
-      const limits = resolveSearchLimits(event.limits);
       const result = await searchLossy({
         query: event.query,
         indexField: event.indexField ?? "text",
         limit: event.limit,
         cursor: event.cursor,
         backend: dependencies.backend,
-        limits,
         trace,
       });
 
@@ -234,14 +223,12 @@ export async function handler(
     }
     case "searchExact": {
       const trace = createSearchTrace();
-      const limits = resolveSearchLimits(event.limits);
       const result = await searchExact({
         query: event.query,
         indexField: event.indexField ?? "text",
         limit: event.limit,
         cursor: event.cursor,
         backend: dependencies.backend,
-        limits,
         trace,
       });
 

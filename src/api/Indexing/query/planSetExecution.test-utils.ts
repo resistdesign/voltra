@@ -1,9 +1,8 @@
 import { ComparisonOperators as Op } from "../../../common/SearchTypes";
 import { boundedExpansionSource } from "./boundedExpansionSource";
 import { buildCandidateDomain } from "./planSetExecution";
-import { QueryExecutionBudget } from "./QueryExecutionBudget";
+import { QueryExecutionContext } from "./QueryExecutionContext";
 import {
-  DEFAULT_INDEX_SEARCH_LIMITS,
   type CandidateSource,
   type IndexBackend,
   type IndexExpression,
@@ -20,14 +19,7 @@ const lazy: IndexExpression = {
   criteria: { not: { fieldName: "unused", operator: Op.EXISTS } },
 };
 const expression: IndexExpression = { and: [scope, lazy] };
-const budget = () =>
-  new QueryExecutionBudget({
-    ...DEFAULT_INDEX_SEARCH_LIMITS,
-    maxBackendPages: 64,
-    maxCandidates: 256,
-    maxSortCandidates: 4,
-    sourcePageSize: 2,
-  });
+const accounting = () => new QueryExecutionContext();
 
 /** Independent strict identity-seek source with observable physical reads. */
 const source = (
@@ -66,7 +58,7 @@ const backend = (ids: string[], calls: string[]): IndexBackend => ({
               ? { id: paging.after.id, order: [] }
               : undefined,
           },
-          { ...budget(), read: () => {}, examine: () => {} },
+          { ...accounting(), read: () => {}, examine: () => {} },
         );
         return {
           candidateIds: page.candidates.map((c) => c.id),
@@ -77,7 +69,7 @@ const backend = (ids: string[], calls: string[]): IndexBackend => ({
     ranges: {} as any,
   },
 });
-const drain = async (domain: CandidateSource, work: QueryExecutionBudget) => {
+const drain = async (domain: CandidateSource, work: QueryExecutionContext) => {
   const ids = [];
   let cursor: string | undefined;
   do {
@@ -93,7 +85,7 @@ const drain = async (domain: CandidateSource, work: QueryExecutionBudget) => {
 /** A complete sparse expansion wins over a broad exact term, including empty intermediate pages. */
 export const runConjunctionExpansionProbe = async () => {
   const calls: string[] = [],
-    work = budget();
+    work = accounting();
   const expansion = boundedExpansionSource<string>({
     key: "expansion",
     upstream: async () => source("upstream", ["a", "b", "c"], calls),
@@ -130,7 +122,7 @@ export const runConjunctionExpansionProbe = async () => {
 /** An ordinary singleton bounds canonical verification without probing a broad expansion. */
 export const runConjunctionSingletonDriver = async () => {
   const calls: string[] = [],
-    work = budget();
+    work = accounting();
   const expansion = boundedExpansionSource({
     key: "aaa-expansion",
     upstream: async () => {
@@ -157,8 +149,11 @@ export const runConjunctionSingletonDriver = async () => {
 /** Empty fan-out is not assumed empty until upstream completion; probing yields to bounded ordinary traversal. */
 export const runConjunctionBroadExpansionFallback = async () => {
   const calls: string[] = [],
-    work = budget();
-  const roots = Array.from({ length: 8 }, (_, n) => `root-${n}`);
+    work = accounting();
+  const roots = Array.from(
+    { length: 60 },
+    (_, n) => `root-${String(n).padStart(2, "0")}`,
+  );
   const expansion = boundedExpansionSource<string>({
     key: "expansion",
     upstream: async () =>
@@ -191,8 +186,8 @@ export const runConjunctionBroadExpansionFallback = async () => {
 /** Malformed probe sources fail explicitly, rather than selecting a partial/empty result. */
 export const runConjunctionProbeFailures = async () => {
   const codes = [];
-  for (const behavior of ["stuck", "oversized", "budget"]) {
-    const work = budget();
+  for (const behavior of ["stuck", "oversized", "failure"]) {
+    const work = accounting();
     try {
       await buildCandidateDomain(
         backend(["a", "b", "c"], []),
@@ -203,8 +198,8 @@ export const runConjunctionProbeFailures = async () => {
             kind: "boolean",
             probeForSelectivity: true,
             read: async ({ limit }, scope) => {
-              if (behavior === "budget") scope.read(64);
-              else scope.read();
+              if (behavior === "failure") throw new Error("provider failed");
+              scope.read();
               return {
                 candidates:
                   behavior === "oversized"
@@ -219,7 +214,7 @@ export const runConjunctionProbeFailures = async () => {
       );
       codes.push("MISSING_FAILURE");
     } catch (error: any) {
-      codes.push(error.code);
+      codes.push(error.code ?? error.message);
     }
   }
   return codes;
@@ -242,7 +237,7 @@ export const runConjunctionSelectiveTextDriver = async () => {
       throw new Error("Expanded over a selective text source");
     },
   });
-  const work = budget();
+  const work = accounting();
   const domain = await buildCandidateDomain(
     values,
     {

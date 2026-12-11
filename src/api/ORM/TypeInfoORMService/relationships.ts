@@ -1,3 +1,5 @@
+import { SourceProgress } from "../../Indexing/query/SourceProgress";
+import { QUERY_SOURCE_PAGE_SIZE } from "../../Indexing/query/Types";
 import { DATA_ITEM_DB_DRIVER_ERRORS } from "../drivers/common";
 import { listRelationshipSet } from "./relationshipQueries";
 import { canonicalRelationshipKey } from "./relationshipIdentity";
@@ -87,32 +89,21 @@ export const cleanupRelationships = async (
   const relations = service.config.indexing?.relations;
   const { fromTypeName: typeName, fromTypePrimaryFieldValue: id } =
     relationshipOriginatingItem;
-  const limits = service.config.indexing?.limits;
-  const maxPages = limits?.maxBackendPages ?? 256,
-    maxRows = limits?.maxCandidates ?? 10000;
-  const pageSize = Math.min(100, limits?.sourcePageSize ?? 32);
-  let pages = 0,
-    rows = 0,
-    cursor: string | undefined;
-  const limit = () => {
-    if (pages++ >= maxPages || rows >= maxRows)
-      throw new Error("RELATIONSHIP_CLEANUP_BUDGET_EXCEEDED");
-    return Math.min(pageSize, maxRows - rows);
-  };
+  let cursor: string | undefined;
+  const advance = new SourceProgress(() => {
+    throw new Error("RELATIONSHIP_NON_ADVANCING_SOURCE");
+  });
   if (relations) {
     if (!relations.backend.cleanupEndpointPage)
       throw new Error("RELATIONSHIP_ENDPOINT_CLEANUP_UNSUPPORTED");
     do {
-      const start = cursor;
       const page = await relations.backend.cleanupEndpointPage(
         encodeRelationEntityId(typeName, id),
-        { limit: limit(), cursor },
+        { limit: QUERY_SOURCE_PAGE_SIZE, cursor },
       );
-      rows += page.evaluatedCount;
-      if (page.cursor && page.cursor === start)
-        throw new Error("RELATIONSHIP_NON_ADVANCING_SOURCE");
+      advance.advance(cursor, page.cursor);
       cursor = page.cursor;
-    } while (cursor);
+    } while (cursor !== undefined);
   } else if (service.config.getRelationshipDriver) {
     const driver = getRelationshipDriverInternal(service, typeName, "");
     if (
@@ -125,9 +116,13 @@ export const cleanupRelationships = async (
     while (more) {
       const page = await driver.listIncidentRelationships(
         { typeName, id },
-        { limit: limit(), after: cursor },
+        { limit: QUERY_SOURCE_PAGE_SIZE, after: cursor },
       );
-      rows += page.evaluatedCount;
+      if (page.items.length > QUERY_SOURCE_PAGE_SIZE)
+        throw new Error("RELATIONSHIP_INVALID_SOURCE_PAGE");
+      if (page.hasMore && page.lastId === undefined)
+        throw new Error("RELATIONSHIP_NON_ADVANCING_SOURCE");
+      if (page.hasMore) advance.advance(cursor, page.lastId);
       for (const reference of page.items) {
         let current;
         try {
@@ -148,8 +143,6 @@ export const cleanupRelationships = async (
             throw new Error("RELATIONSHIP_CONCURRENT_MUTATION");
         }
       }
-      if (page.hasMore && (page.lastId === undefined || page.lastId === cursor))
-        throw new Error("RELATIONSHIP_NON_ADVANCING_SOURCE");
       cursor = page.lastId;
       more = page.hasMore;
     }

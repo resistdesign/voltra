@@ -728,10 +728,9 @@ export const runDynamoDBDataItemDriverInEmptyCandidatesCommandSentScenario =
 export const runDynamoDBDataItemDriverInEmptyCandidatesErrorExpectedScenario =
   () => SEARCH_VALIDATION_ERRORS.INVALID_VALUE_OPTION;
 
-/** Exercise physical batch sizing, missing records, retry caps and caller budgets. */
+/** Exercise physical batch sizing, missing records, provider retry safeguards and read accounting. */
 export const runDynamoDBCanonicalBatchScenario = async () => {
-  const { QueryExecutionBudget, DEFAULT_INDEX_SEARCH_LIMITS } =
-    await import("../../Indexing/query");
+  const { QueryExecutionContext } = await import("../../Indexing/query");
   const { driver } = buildDriver();
   const client = (driver as any).dynamoDBClient as {
     send: (command: any) => Promise<any>;
@@ -779,22 +778,19 @@ export const runDynamoDBCanonicalBatchScenario = async () => {
   }
   const exhaustedCalls = calls;
   calls = 0;
-  const budget = new QueryExecutionBudget({
-    ...DEFAULT_INDEX_SEARCH_LIMITS,
-    maxBackendPages: 2,
-  });
-  let bounded = "none";
+  const execution = new QueryExecutionContext();
+  let accountedError = "none";
   try {
-    await driver.readItems(["item-1"], { onRead: () => budget.read() });
+    await driver.readItems(["item-1"], { onRead: () => execution.read() });
   } catch (error: any) {
-    bounded = error.code;
+    accountedError = error.message;
   }
   return {
     ...success,
     exhausted,
     exhaustedCalls,
-    bounded,
-    boundedCalls: calls,
+    accountedError,
+    accountedReads: execution.backendPagesRead,
   };
 };
 

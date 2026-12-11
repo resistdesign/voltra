@@ -98,7 +98,7 @@ export function fixtureManifest(run: string) {
     ordinal: 2,
   });
   add("CommunityCatalog", id("empty"), { code: "", active: true, ordinal: 3 });
-  // Beyond default maxSortCandidates=512 and sourcePageSize=32; reuse in selectivity/broad tests.
+  // Larger than one physical batch, for selectivity and compound-order scenarios.
   for (let n = 0; n < 520; n++)
     add("CommunityPost", id(`000-${String(n).padStart(3, "0")}`), {
       title: "Unrelated log",

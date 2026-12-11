@@ -95,7 +95,6 @@ export const runTypeUniverseConformance = async () => {
       getRelationshipDriver: () => rel,
       indexing: getTypeInfoORMIndexingConfigFromTypeInfoMap(map, {
         backend: { values: variant.reader, valueWriter: variant.writer },
-        limits: { sourcePageSize: 16, maxSortCandidates: 4, maxCandidates: 64 },
       }),
     };
     const service = () => new TypeInfoORMService(config);

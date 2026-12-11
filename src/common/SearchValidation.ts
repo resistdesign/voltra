@@ -163,39 +163,32 @@ export const validateSearchFields = (
   return results;
 };
 
-/** Shared limits applied before evaluation, compilation, or storage access. */
-export const SEARCH_CRITERIA_LIMITS = {
-  maxDepth: 16,
-  maxLeaves: 64,
-  maxOrBranches: 32,
-};
-
 /**
  * Validate the complete serializable expression and return field leaves in the current type scope.
- * Nested query operands share structural limits but require their own TypeInfo validation.
- * Throws INVALID_SEARCH_CRITERIA for malformed shapes/operands and limits.
+ * Nested query operands require their own TypeInfo validation.
+ * Throws INVALID_SEARCH_CRITERIA for malformed or cyclic expressions.
  * Empty IN/NOT_IN option sets are invalid, as are empty AND/OR groups.
  */
 export const validateSearchCriteria = (
   criteria: SearchCriteria,
-  limits: Partial<typeof SEARCH_CRITERIA_LIMITS> = {},
 ): FieldCriterion[] => {
-  const budget = { ...SEARCH_CRITERIA_LIMITS, ...limits };
   const leaves: FieldCriterion[] = [];
-  let branches = 0;
-  let leafCount = 0;
   const fail = (): never => {
     throw new Error("INVALID_SEARCH_CRITERIA");
   };
-  const visit = (input: unknown, depth: number, local = true): void => {
-    if (
-      depth > budget.maxDepth ||
-      !input ||
-      typeof input !== "object" ||
-      Array.isArray(input)
-    )
-      fail();
+  const active = new Set<object>();
+  type Frame = { input: unknown; local: boolean; exit?: true };
+  const pending: Frame[] = [{ input: criteria, local: true }];
+  const visit = ({ input, local, exit }: Frame): void => {
+    if (!input || typeof input !== "object" || Array.isArray(input)) fail();
     const node = input as Record<string, any>;
+    if (exit) {
+      active.delete(node);
+      return;
+    }
+    if (active.has(node)) fail();
+    active.add(node);
+    pending.push({ input: node, local, exit: true });
     const keys = Object.keys(node);
     const shapes = [
       "and",
@@ -208,7 +201,7 @@ export const validateSearchCriteria = (
     if (shapes.length !== 1) fail();
     const shape = shapes[0];
     if (shape === "related" || shape === "inQuery") {
-      if (keys.length !== 1 || ++leafCount > budget.maxLeaves) fail();
+      if (keys.length !== 1) fail();
       const value = node[shape];
       if (!value || typeof value !== "object" || Array.isArray(value)) fail();
       const nonempty = (v: unknown) => typeof v === "string" && !!v;
@@ -239,7 +232,7 @@ export const validateSearchCriteria = (
         )
           fail();
         if (value.criteria !== undefined)
-          visit(value.criteria, depth + 1, false);
+          pending.push({ input: value.criteria, local: false });
       } else {
         const query = value.query;
         if (
@@ -256,22 +249,20 @@ export const validateSearchCriteria = (
         )
           fail();
         if (query.criteria !== undefined)
-          visit(query.criteria, depth + 1, false);
+          pending.push({ input: query.criteria, local: false });
       }
       return;
     }
     if (shape !== "fieldName") {
       if (keys.length !== 1) fail();
       if (shape === "not") {
-        visit(node.not, depth + 1, local);
+        pending.push({ input: node.not, local });
         return;
       }
       const children = node[shape];
       if (!Array.isArray(children) || !children.length) fail();
-      if (shape === "or") branches += children.length;
-      if (branches > budget.maxOrBranches || children.length > budget.maxLeaves)
-        fail();
-      children.forEach((child: unknown) => visit(child, depth + 1, local));
+      for (let index = children.length - 1; index >= 0; index--)
+        pending.push({ input: children[index], local });
       return;
     }
     if (
@@ -310,14 +301,13 @@ export const validateSearchCriteria = (
       : options || range
         ? node.valueOptions
         : [node.value];
-    if (
-      values.some(
-        (v: unknown) =>
-          (v !== null && !["string", "number", "boolean"].includes(typeof v)) ||
-          (typeof v === "number" && !Number.isFinite(v)),
+    for (const value of values)
+      if (
+        (value !== null &&
+          !["string", "number", "boolean"].includes(typeof value)) ||
+        (typeof value === "number" && !Number.isFinite(value))
       )
-    )
-      fail();
+        fail();
     const textOperators = [
       ComparisonOperators.LIKE,
       ComparisonOperators.NOT_LIKE,
@@ -356,25 +346,25 @@ export const validateSearchCriteria = (
     )
       fail();
     if (local) leaves.push(node as FieldCriterion);
-    if (++leafCount > budget.maxLeaves) fail();
   };
-  visit(criteria, 1);
+  while (pending.length) visit(pending.pop()!);
   return leaves;
 };
 
 /** Validate criteria for a single-collection evaluator/driver; cross-type predicates require the ORM planner. */
 export const validateLocalSearchCriteria = (
   criteria: SearchCriteria,
-  limits: Partial<typeof SEARCH_CRITERIA_LIMITS> = {},
 ): FieldCriterion[] => {
-  const leaves = validateSearchCriteria(criteria, limits);
-  const visit = (node: SearchCriteria): void => {
+  const leaves = validateSearchCriteria(criteria);
+  const pending = [criteria];
+  while (pending.length) {
+    const node = pending.pop()!;
     if ("related" in node || "inQuery" in node)
       throw new Error("SEARCH_CRITERIA_REQUIRES_QUERY_ENGINE");
-    if ("and" in node) node.and!.forEach(visit);
-    else if ("or" in node) node.or!.forEach(visit);
-    else if ("not" in node) visit(node.not!);
-  };
-  visit(criteria);
+    const children =
+      "and" in node ? node.and : "or" in node ? node.or : undefined;
+    if (children) for (const child of children) pending.push(child);
+    if ("not" in node) pending.push(node.not!);
+  }
   return leaves;
 };

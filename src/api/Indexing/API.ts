@@ -13,7 +13,6 @@
  * const results = await searchExact({ query: "\"hello world\"", indexField: "text", backend, limit: 10 });
  * ```
  */
-import type { ExactCursorState, PlannerMetadata } from "./Cursor";
 import {
   decodeExactCursor,
   decodeLossyCursor,
@@ -24,20 +23,16 @@ import { tokenize, tokenizeLossyTrigrams } from "./tokenize";
 import type {
   DocId,
   DocTokenBatchReader,
-  DocTokenKey,
   DocTokenReader,
   DocumentRecord,
   TextIndexBackend,
   IndexReader,
   LossyPagingReader,
-  LossyPostingsPageOptions,
-  TokenStats,
 } from "./Types";
-import { type ResolvedSearchLimits, SEARCH_DEFAULTS } from "./Handler/Config";
 import type { SearchTrace } from "./Trace";
 import { createHash } from "./hashUniversal";
 import { compareDocId, normalizeDocId } from "./docId";
-import { encodeIndexScalarIdentity } from "./IndexTable";
+import { fingerprintIndexQuery } from "./query/Cursor";
 
 type TraceableIndexBackend = TextIndexBackend & {
   setActiveTrace(trace?: SearchTrace): void;
@@ -153,10 +148,6 @@ export type SearchLossyInput = {
    */
   backend?: TextIndexBackend;
   /**
-   * Optional limits override for search execution.
-   */
-  limits?: ResolvedSearchLimits;
-  /**
    * Optional trace instance for metrics collection.
    */
   trace?: SearchTrace;
@@ -186,10 +177,6 @@ export type SearchExactInput = {
    * Optional backend override (defaults to configured backend).
    */
   backend?: TextIndexBackend;
-  /**
-   * Optional limits override for search execution.
-   */
-  limits?: ResolvedSearchLimits;
   /**
    * Optional trace instance for metrics collection.
    */
@@ -305,14 +292,11 @@ function supportsDocTokens(
 
 function supportsLossyPaging(
   reader: IndexReader,
-): reader is IndexReader & LossyPagingReader & DocTokenReader {
-  return "queryLossyPostingsPage" in reader && supportsDocTokens(reader);
-}
-
-function supportsLossyPagingForExact(
-  reader: IndexReader,
 ): reader is IndexReader & LossyPagingReader {
-  return "queryLossyPostingsPage" in reader;
+  return (
+    "queryLossyPostingsPage" in reader &&
+    typeof reader.queryLossyPostingsPage === "function"
+  );
 }
 
 function supportsBatchDocTokens(
@@ -322,16 +306,6 @@ function supportsBatchDocTokens(
     "batchHasDocTokens" in reader &&
     typeof (reader as DocTokenBatchReader).batchHasDocTokens === "function"
   );
-}
-
-function buildLossyPageOptions(
-  limit: number | undefined,
-  exclusiveStartDocId: DocId | undefined,
-): LossyPostingsPageOptions {
-  return {
-    limit: limit ?? 50,
-    exclusiveStartDocId,
-  };
 }
 
 function buildExactPositions(tokens: string[]): Map<string, number[]> {
@@ -346,308 +320,164 @@ function buildExactPositions(tokens: string[]): Map<string, number[]> {
   return positions;
 }
 
-type DocTokenMembershipChecker = {
-  hasDocTokens(docId: DocId, tokens: string[]): Promise<boolean>;
-  filterDocsByTokens(docIds: DocId[], tokens: string[]): Promise<Set<DocId>>;
-};
+const TEXT_BATCH_SIZE = 32;
 
-class SearchLimitTracker {
-  private readonly maxTokens: number;
-  private readonly maxPostingsPages: number;
-  private readonly maxCandidatesVerified: number;
-  private readonly softTimeBudgetMs: number;
-  private readonly startTime = Date.now();
-
-  constructor(
-    limits: ResolvedSearchLimits = SEARCH_DEFAULTS,
-    private readonly trace?: SearchTrace,
-  ) {
-    this.trace = trace;
-
-    this.maxTokens = limits.maxTokens;
-    this.maxPostingsPages = limits.maxPostingsPages;
-    this.maxCandidatesVerified = limits.maxCandidatesVerified;
-    this.softTimeBudgetMs = limits.softTimeBudgetMs;
-  }
-
-  private tokensConsumed = 0;
-  private postingsPagesConsumed = 0;
-  private candidatesVerified = 0;
-
-  tryConsumePostingsPage(): boolean {
-    this.postingsPagesConsumed += 1;
-    if (this.trace) {
-      this.trace.postingsPages += 1;
-    }
-    return this.postingsPagesConsumed <= this.maxPostingsPages;
-  }
-
-  tryConsumeCandidate(tokensProcessed: number): boolean {
-    this.candidatesVerified += 1;
-    this.tokensConsumed += tokensProcessed;
-    if (this.trace) {
-      this.trace.candidatesVerified += 1;
-    }
-    return (
-      this.candidatesVerified <= this.maxCandidatesVerified &&
-      this.tokensConsumed <= this.maxTokens
-    );
-  }
-
-  shouldStop(): boolean {
-    if (
-      this.softTimeBudgetMs >= 0 &&
-      Date.now() - this.startTime >= this.softTimeBudgetMs
-    ) {
-      return true;
-    }
-
-    return (
-      this.tokensConsumed > this.maxTokens ||
-      this.postingsPagesConsumed > this.maxPostingsPages ||
-      this.candidatesVerified > this.maxCandidatesVerified
-    );
-  }
-}
-
-function createDocTokenKey({ docId, indexField, token }: DocTokenKey): string {
-  return JSON.stringify([encodeIndexScalarIdentity(docId), indexField, token]);
-}
-
-function buildDocTokenMembershipChecker(
-  reader: IndexReader,
-  indexField: string,
-  trace?: SearchTrace,
-): DocTokenMembershipChecker {
-  if (!supportsDocTokens(reader)) {
-    return {
-      hasDocTokens: async () => true,
-      filterDocsByTokens: async (docIds) => new Set(docIds),
-    };
-  }
-
-  const cache = new Map<string, boolean>();
-  const batchReader = supportsBatchDocTokens(reader) ? reader : undefined;
-
-  return {
-    async hasDocTokens(docId: DocId, tokens: string[]): Promise<boolean> {
-      const distinctTokens = Array.from(new Set(tokens));
-      const keys = distinctTokens.map((token) => ({
-        docId,
-        indexField,
-        token,
-      }));
-      const missingKeys = keys.filter(
-        (key) => !cache.has(createDocTokenKey(key)),
-      );
-
-      if (missingKeys.length && batchReader) {
-        if (trace) {
-          trace.batchGetCalls += 1;
-          trace.batchGetKeys += missingKeys.length;
-        }
-        const results = await batchReader.batchHasDocTokens(missingKeys);
-        missingKeys.forEach((key, index) => {
-          cache.set(createDocTokenKey(key), results[index]);
-        });
-      } else if (missingKeys.length) {
-        await Promise.all(
-          missingKeys.map(async (key) => {
-            const exists = await reader.hasDocToken(
-              key.docId,
-              key.indexField,
-              key.token,
-            );
-            cache.set(createDocTokenKey(key), exists);
-          }),
-        );
-      }
-
-      return keys.every((key) => cache.get(createDocTokenKey(key)) === true);
-    },
-    async filterDocsByTokens(
-      docIds: DocId[],
-      tokens: string[],
-    ): Promise<Set<DocId>> {
-      const distinctTokens = Array.from(new Set(tokens));
-      const keys = docIds.flatMap((docId) =>
-        distinctTokens.map(
-          (token) => ({ docId, indexField, token }) satisfies DocTokenKey,
-        ),
-      );
-      const missingKeys = keys.filter(
-        (key) => !cache.has(createDocTokenKey(key)),
-      );
-
-      if (missingKeys.length && batchReader) {
-        if (trace) {
-          trace.batchGetCalls += 1;
-          trace.batchGetKeys += missingKeys.length;
-        }
-        const results = await batchReader.batchHasDocTokens(missingKeys);
-        missingKeys.forEach((key, index) => {
-          cache.set(createDocTokenKey(key), results[index]);
-        });
-      } else if (missingKeys.length) {
-        await Promise.all(
-          missingKeys.map(async (key) => {
-            const exists = await reader.hasDocToken(
-              key.docId,
-              key.indexField,
-              key.token,
-            );
-            cache.set(createDocTokenKey(key), exists);
-          }),
-        );
-      }
-
-      const matchingDocs = new Set<DocId>();
-      docIds.forEach((docId) => {
-        const hasAllTokens = distinctTokens.every(
-          (token) =>
-            cache.get(createDocTokenKey({ docId, indexField, token })) === true,
-        );
-        if (hasAllTokens) {
-          matchingDocs.add(docId);
-        }
-      });
-
-      return matchingDocs;
-    },
-  };
-}
-
-type ExactPositionsLoader = {
-  loadPositions(token: string, docId: DocId): Promise<number[] | undefined>;
-  loadBatch(keys: DocTokenKey[]): Promise<void>;
-};
-
-function buildExactPositionsLoader(
-  reader: IndexReader,
-  indexField: string,
-  trace?: SearchTrace,
-): ExactPositionsLoader {
-  const cache = new Map<string, number[] | undefined>();
-  const batchLoader =
-    typeof reader.batchLoadExactPositions === "function"
-      ? reader.batchLoadExactPositions.bind(reader)
-      : undefined;
-
-  return {
-    async loadPositions(
-      token: string,
-      docId: DocId,
-    ): Promise<number[] | undefined> {
-      const key = createDocTokenKey({ docId, indexField, token });
-      if (!cache.has(key)) {
-        cache.set(
-          key,
-          await reader.loadExactPositions(token, indexField, docId),
-        );
-      }
-
-      return cache.get(key);
-    },
-    async loadBatch(keys: DocTokenKey[]): Promise<void> {
-      const missingKeys = keys.filter(
-        (key) => !cache.has(createDocTokenKey(key)),
-      );
-
-      if (!missingKeys.length) {
-        return;
-      }
-
-      const uniqueMissingKeys: DocTokenKey[] = [];
-      const seen = new Set<string>();
-
-      missingKeys.forEach((key) => {
-        const cacheKey = createDocTokenKey(key);
-        if (!seen.has(cacheKey)) {
-          seen.add(cacheKey);
-          uniqueMissingKeys.push(key);
-        }
-      });
-
-      if (batchLoader) {
-        if (trace) {
-          trace.batchGetCalls += 1;
-          trace.batchGetKeys += uniqueMissingKeys.length;
-        }
-        const results = await batchLoader(uniqueMissingKeys);
-        uniqueMissingKeys.forEach((key, index) => {
-          cache.set(createDocTokenKey(key), results[index]);
-        });
-        return;
-      }
-
-      await Promise.all(
-        uniqueMissingKeys.map(async (key) => {
-          cache.set(
-            createDocTokenKey(key),
-            await reader.loadExactPositions(
-              key.token,
-              key.indexField,
-              key.docId,
-            ),
-          );
-        }),
-      );
-    },
-  };
-}
-
-type TokenStatsCache = Map<string, TokenStats | undefined>;
-
-async function loadTokenStats(
-  reader: IndexReader,
-  cache: TokenStatsCache,
+// Iterate only the physical postings page. A public continuation uses the
+// last emitted document, so unread matches are reconstructed on the next call.
+async function* postingBatches(
+  reader: IndexReader & LossyPagingReader,
   token: string,
   indexField: string,
-): Promise<TokenStats | undefined> {
-  const cacheKey = `${indexField}#${token}`;
-
-  if (cache.has(cacheKey)) {
-    return cache.get(cacheKey);
-  }
-
-  const stats = await reader.loadTokenStats(token, indexField);
-  cache.set(cacheKey, stats);
-  return stats;
+  after: DocId | undefined,
+  trace?: SearchTrace,
+): AsyncGenerator<DocId[]> {
+  let start = after;
+  do {
+    if (trace) trace.postingsPages++;
+    const page = await reader.queryLossyPostingsPage(token, indexField, {
+      limit: TEXT_BATCH_SIZE,
+      exclusiveStartDocId: start,
+    });
+    if (page.docIds.length > TEXT_BATCH_SIZE)
+      throw new Error("Text postings exceeded the requested batch.");
+    let previous = start;
+    for (const id of page.docIds) {
+      normalizeDocId(id, "text posting");
+      if (previous !== undefined && compareDocId(id, previous) <= 0)
+        throw new Error("Text postings did not advance in document order.");
+      previous = id;
+    }
+    const next = page.lastEvaluatedDocId;
+    if (next !== undefined) {
+      normalizeDocId(next, "text posting position");
+      if (
+        (start !== undefined && compareDocId(next, start) <= 0) ||
+        (previous !== undefined && compareDocId(next, previous) < 0)
+      )
+        throw new Error("Text postings did not advance in document order.");
+    }
+    if (page.docIds.length) yield page.docIds;
+    start = next;
+  } while (start !== undefined);
 }
 
 async function selectPrimaryToken(
   reader: IndexReader,
   tokens: string[],
-  cache: TokenStatsCache,
   indexField: string,
-  existingPlan?: PlannerMetadata,
   trace?: SearchTrace,
-): Promise<PlannerMetadata> {
-  const sorting = existingPlan?.sorting ?? "docIdAsc";
-
-  if (existingPlan && tokens.includes(existingPlan.primaryToken)) {
-    return { ...existingPlan, sorting };
-  }
-
-  let primaryToken = tokens[0];
-  let statsVersion = existingPlan?.statsVersion;
-  let smallestDf = Number.POSITIVE_INFINITY;
-
+): Promise<string> {
+  let primary = tokens[0];
+  let best: number | undefined;
   for (const token of tokens) {
-    const stats = await loadTokenStats(reader, cache, token, indexField);
-    const df = stats?.df;
-    if (df !== undefined && df < smallestDf) {
-      smallestDf = df;
-      primaryToken = token;
-      statsVersion = stats?.version;
+    const stats = await reader.loadTokenStats(token, indexField);
+    if (stats?.df !== undefined && (best === undefined || stats.df < best)) {
+      best = stats.df;
+      primary = token;
     }
   }
+  if (trace) trace.primaryTokenHash = await hashString(primary);
+  return primary;
+}
 
-  if (trace) {
-    trace.primaryTokenHash = await hashString(primaryToken);
+// If a custom paged backend has no point membership, merge its sorted
+// postings directly with one request-local page per token.
+async function* intersectPostingStreams(
+  reader: IndexReader & LossyPagingReader,
+  tokens: string[],
+  indexField: string,
+  after?: DocId,
+  trace?: SearchTrace,
+): AsyncGenerator<DocId> {
+  async function* stream(token: string): AsyncGenerator<DocId> {
+    for await (const batch of postingBatches(
+      reader,
+      token,
+      indexField,
+      after,
+      trace,
+    ))
+      yield* batch;
   }
+  const streams = tokens.map(stream);
+  try {
+    const heads = [];
+    for (const source of streams) heads.push(await source.next());
+    while (!heads.some((head) => head.done)) {
+      let largest = heads[0].value as DocId;
+      for (const head of heads)
+        if (compareDocId(head.value, largest) > 0) largest = head.value;
+      if (heads.every((head) => compareDocId(head.value, largest) === 0)) {
+        yield largest;
+        for (const [index, source] of streams.entries())
+          heads[index] = await source.next();
+      } else {
+        for (const [index, source] of streams.entries()) {
+          while (
+            !heads[index].done &&
+            compareDocId(heads[index].value, largest) < 0
+          )
+            heads[index] = await source.next();
+          if (heads[index].done) return;
+        }
+      }
+    }
+  } finally {
+    for (const source of streams) await source.return(undefined);
+  }
+}
 
-  return { primaryToken, statsVersion, sorting };
+async function* legacyPostingBatches(
+  reader: IndexReader,
+  tokens: string[],
+  indexField: string,
+  after?: DocId,
+): AsyncGenerator<DocId[]> {
+  // Readers with only the bulk capability necessarily load a complete posting.
+  // Intersect incrementally so even these readers do not retain all postings.
+  let candidates = await reader.loadLossyPostings(tokens[0], indexField);
+  for (let index = 1; index < tokens.length && candidates.length; index++)
+    candidates = intersectSorted([
+      candidates,
+      await reader.loadLossyPostings(tokens[index], indexField),
+    ]);
+  for (let index = 0; index < candidates.length; index += TEXT_BATCH_SIZE) {
+    const batch = candidates.slice(index, index + TEXT_BATCH_SIZE);
+    yield after === undefined
+      ? batch
+      : batch.filter((id) => compareDocId(id, after) > 0);
+  }
+}
+
+async function filterByTokens(
+  reader: IndexReader,
+  ids: DocId[],
+  tokens: string[],
+  indexField: string,
+  trace?: SearchTrace,
+): Promise<DocId[]> {
+  if (!supportsDocTokens(reader)) return ids;
+  let remaining = ids;
+  for (const token of tokens) {
+    if (!remaining.length) break;
+    if (supportsBatchDocTokens(reader)) {
+      const keys = remaining.map((docId) => ({ docId, indexField, token }));
+      if (trace) {
+        trace.batchGetCalls++;
+        trace.batchGetKeys += keys.length;
+      }
+      const found = await reader.batchHasDocTokens(keys);
+      if (found.length !== keys.length)
+        throw new Error("Text membership batch returned misaligned results.");
+      remaining = remaining.filter((_, index) => found[index]);
+    } else {
+      const found = await Promise.all(
+        remaining.map((id) => reader.hasDocToken(id, indexField, token)),
+      );
+      remaining = remaining.filter((_, index) => found[index]);
+    }
+  }
+  return remaining;
 }
 
 function resolveIndexText(
@@ -809,555 +639,241 @@ export async function replaceFullTextDocument({
   });
 }
 
-/**
- * Perform a lossy search and return matching document ids.
- *
- * Accepts {@link SearchLossyInput} with query text, paging/limit options,
- * optional execution limits, and an optional trace collector.
- * @returns Search results with doc ids and optional next cursor.
- * */
+/** Stream the historical union of trigram and short-prefix intersections. */
 export async function searchLossy({
   query,
   indexField,
   limit,
   cursor,
   backend,
-  limits,
   trace,
 }: SearchLossyInput): Promise<SearchResult> {
+  validateTextPageSize(limit);
   const reader = resolveBackend(backend);
   setBackendTrace(reader, trace);
-
   try {
     const { normalized, tokens } = tokenizeLossyTrigrams(query);
-    const wordTokens = normalized.length ? normalized.split(/\s+/) : [];
-    const cursorState = decodeLossyCursor(cursor);
-    const statsCache: TokenStatsCache = new Map();
-    const distinctTokens = Array.from(new Set(tokens));
-    const prefixTokens = distinctTokens.filter((token) => token.endsWith("*"));
-    const trigramTokens = distinctTokens.filter(
-      (token) => !token.endsWith("*"),
-    );
-    const tokenCost = Math.max(1, wordTokens.length);
-    const secondaryTokenCost = Math.max(0, tokenCost - 1);
+    const queryId = fingerprintIndexQuery([indexField, normalized]);
+    const after = decodeLossyCursor(cursor, queryId)?.lastDocId;
+    const distinct = [...new Set(tokens)];
+    const grams = distinct.filter((token) => !token.endsWith("*"));
+    const prefixes = distinct.filter((token) => token.endsWith("*"));
     if (trace) {
-      trace.tokenCount = wordTokens.length;
+      trace.tokenCount = normalized ? normalized.split(/\s+/).length : 0;
       trace.queryHash = await hashString(normalized);
     }
-    const docTokenChecker = buildDocTokenMembershipChecker(
-      reader,
-      indexField,
-      trace,
-    );
-    const limitTracker = new SearchLimitTracker(limits, trace);
-
-    if (distinctTokens.length === 0) {
-      return { normalized, tokens, docIds: [] };
-    }
-
-    const usePaging = supportsLossyPaging(reader) && prefixTokens.length === 0;
-
-    if (!usePaging) {
-      const postings = await Promise.all(
-        trigramTokens.map((token) =>
-          reader.loadLossyPostings(token, indexField),
-        ),
-      );
-      const trigramCandidates = trigramTokens.length
-        ? intersectSorted(postings)
-        : [];
-      const prefixPostings = await Promise.all(
-        prefixTokens.map((token) =>
-          reader.loadLossyPostings(token, indexField),
-        ),
-      );
-      const prefixCandidates = prefixTokens.length
-        ? intersectSorted(prefixPostings)
-        : [];
-      const mergedCandidateSet = new Set<DocId>();
-      for (const docId of trigramCandidates) {
-        mergedCandidateSet.add(docId);
-      }
-      for (const docId of prefixCandidates) {
-        mergedCandidateSet.add(docId);
-      }
-
-      const mergedCandidates =
-        Array.from(mergedCandidateSet).sort(compareDocId);
-      const lastDocId = cursorState?.lastDocId;
-      const filtered =
-        lastDocId !== undefined
-          ? mergedCandidates.filter(
-              (docId) => compareDocId(docId, lastDocId) > 0,
-            )
-          : mergedCandidates;
-      const docIds: DocId[] = [];
-      let hasMore = false;
-      let lastProcessed: DocId | undefined;
-
-      for (const candidate of filtered) {
-        lastProcessed = candidate;
-
-        if (
-          limitTracker.shouldStop() ||
-          !limitTracker.tryConsumeCandidate(tokenCost)
-        ) {
-          hasMore = true;
-          break;
+    async function* intersect(group: string[]): AsyncGenerator<DocId> {
+      if (!group.length) return;
+      if (supportsLossyPaging(reader) && supportsDocTokens(reader)) {
+        const primary = await selectPrimaryToken(
+          reader,
+          group,
+          indexField,
+          trace,
+        );
+        const secondary = group.filter((token) => token !== primary);
+        for await (const batch of postingBatches(
+          reader,
+          primary,
+          indexField,
+          after,
+          trace,
+        )) {
+          if (trace) trace.candidatesVerified += batch.length;
+          yield* await filterByTokens(
+            reader,
+            batch,
+            secondary,
+            indexField,
+            trace,
+          );
         }
-
-        docIds.push(candidate);
-        if (limit !== undefined && docIds.length >= limit) {
-          hasMore = docIds.length < filtered.length;
-          break;
-        }
+      } else if (supportsLossyPaging(reader)) {
+        yield* intersectPostingStreams(reader, group, indexField, after, trace);
+      } else {
+        for await (const batch of legacyPostingBatches(
+          reader,
+          group,
+          indexField,
+          after,
+        ))
+          yield* batch;
       }
-
-      const cursorDocId = lastProcessed ?? cursorState?.lastDocId;
-      const nextCursor =
-        hasMore && cursorDocId !== undefined
-          ? encodeLossyCursor({ lastDocId: cursorDocId })
-          : undefined;
-
-      return { normalized, tokens, docIds, nextCursor };
     }
-
-    const planner = await selectPrimaryToken(
-      reader,
-      distinctTokens,
-      statsCache,
-      indexField,
-      cursorState?.plan,
-      trace,
-    );
-    const primaryToken = planner.primaryToken;
-    const secondaryTokens = distinctTokens.filter(
-      (token) => token !== primaryToken,
-    );
-    const max = limit ?? Number.POSITIVE_INFINITY;
+    const left = intersect(grams);
+    const right = intersect(prefixes);
     const docIds: DocId[] = [];
-    let exclusiveStartDocId = cursorState?.lastDocId;
-    let lastProcessedDocId: DocId | undefined;
-    let hasMore = false;
-
-    while (docIds.length < max) {
-      if (limitTracker.shouldStop() || !limitTracker.tryConsumePostingsPage()) {
-        hasMore = true;
-        break;
-      }
-
-      const page = await reader.queryLossyPostingsPage(
-        primaryToken,
-        indexField,
-        buildLossyPageOptions(limit, exclusiveStartDocId),
-      );
-
-      if (!page.docIds.length) {
-        hasMore = page.lastEvaluatedDocId !== undefined;
-        break;
-      }
-
-      for (const docId of page.docIds) {
-        lastProcessedDocId = docId;
-        if (
-          cursorState?.lastDocId !== undefined &&
-          compareDocId(docId, cursorState.lastDocId) <= 0
-        ) {
-          continue;
+    try {
+      let a = await left.next();
+      let b = await right.next();
+      let last: DocId | undefined;
+      while (!a.done || !b.done) {
+        const comparison = a.done
+          ? 1
+          : b.done
+            ? -1
+            : compareDocId(a.value, b.value);
+        const id: DocId = comparison <= 0 ? a.value : b.value;
+        if (last === undefined || compareDocId(last, id) < 0) {
+          if (docIds.length === limit)
+            return {
+              normalized,
+              tokens,
+              docIds,
+              nextCursor: encodeLossyCursor({
+                lastDocId: last!,
+                query: queryId,
+              }),
+            };
+          docIds.push(id);
+          last = id;
         }
-
-        if (
-          limitTracker.shouldStop() ||
-          !limitTracker.tryConsumeCandidate(secondaryTokenCost) ||
-          (secondaryTokens.length &&
-            !(await docTokenChecker.hasDocTokens(docId, secondaryTokens)))
-        ) {
-          hasMore = true;
-          continue;
-        }
-
-        docIds.push(docId);
-        if (docIds.length >= max) {
-          hasMore = true;
-          break;
-        }
+        if (comparison <= 0) a = await left.next();
+        if (comparison >= 0) b = await right.next();
       }
-
-      if (docIds.length >= max) {
-        break;
-      }
-
-      if (page.lastEvaluatedDocId === undefined) {
-        break;
-      }
-
-      exclusiveStartDocId = page.lastEvaluatedDocId;
+      return { normalized, tokens, docIds };
+    } finally {
+      await left.return(undefined);
+      await right.return(undefined);
     }
-
-    const nextCursor =
-      hasMore &&
-      (lastProcessedDocId !== undefined || exclusiveStartDocId !== undefined)
-        ? encodeLossyCursor({
-            lastDocId: lastProcessedDocId ?? exclusiveStartDocId,
-            plan: planner,
-          })
-        : undefined;
-
-    return { normalized, tokens, docIds, nextCursor };
   } finally {
     setBackendTrace(reader, undefined);
   }
 }
 
-async function hasExactPhrase(
-  docId: DocId,
-  phraseTokens: string[],
-  docTokenChecker: DocTokenMembershipChecker,
-  positionsLoader: ExactPositionsLoader,
-): Promise<boolean> {
-  if (phraseTokens.length === 0) {
-    return false;
+const validateTextPageSize = (limit: number | undefined): void => {
+  if (limit !== undefined && (!Number.isSafeInteger(limit) || limit < 1))
+    throw new Error("Requested page must be a positive safe integer.");
+};
+
+async function loadExactPositionBatch(
+  reader: IndexReader,
+  indexField: string,
+  ids: DocId[],
+  tokens: string[],
+  trace?: SearchTrace,
+): Promise<Map<DocId, Map<string, Set<number>>>> {
+  const byDocument = new Map<DocId, Map<string, Set<number>>>();
+  const load = reader.batchLoadExactPositions?.bind(reader);
+  const keyCount = ids.length * tokens.length;
+  const keyBatchSize = load ? 100 : TEXT_BATCH_SIZE;
+  for (let start = 0; start < keyCount; start += keyBatchSize) {
+    const keys = Array.from(
+      { length: Math.min(keyBatchSize, keyCount - start) },
+      (_, offset) => {
+        const index = start + offset;
+        return {
+          docId: ids[Math.floor(index / tokens.length)],
+          indexField,
+          token: tokens[index % tokens.length],
+        };
+      },
+    );
+    if (load && trace) {
+      trace.batchGetCalls++;
+      trace.batchGetKeys += keys.length;
+    }
+    const positions = load
+      ? await load(keys)
+      : await Promise.all(
+          keys.map(({ docId, token }) =>
+            reader.loadExactPositions(token, indexField, docId),
+          ),
+        );
+    if (positions.length !== keys.length)
+      throw new Error("Text positions batch returned misaligned results.");
+    for (const [index, offsets] of positions.entries()) {
+      if (!offsets?.length) continue;
+      const { docId, token } = keys[index];
+      let document = byDocument.get(docId);
+      if (!document) {
+        document = new Map();
+        byDocument.set(docId, document);
+      }
+      document.set(token, new Set(offsets));
+    }
   }
-
-  const hasTokens = await docTokenChecker.hasDocTokens(docId, phraseTokens);
-  if (!hasTokens) {
-    return false;
-  }
-
-  const positionsByToken = await Promise.all(
-    phraseTokens.map(async (token) =>
-      positionsLoader.loadPositions(token, docId),
-    ),
-  );
-
-  if (
-    positionsByToken.some((positions) => !positions || positions.length === 0)
-  ) {
-    return false;
-  }
-
-  const [firstPositions, ...restPositions] = positionsByToken as number[][];
-
-  if (restPositions.length === 0) {
-    return true;
-  }
-
-  const restSets = restPositions.map((positions) => new Set(positions));
-
-  return firstPositions.some((start) =>
-    restSets.every((positions, offset) => positions.has(start + offset + 1)),
-  );
+  return byDocument;
 }
 
-/**
- * Perform an exact search, optionally using a lossy pre-pass for candidates.
- *
- * Accepts {@link SearchExactInput} with query text, paging/limit options,
- * optional execution limits, and an optional trace collector.
- * @returns Search results with doc ids and optional next cursor.
- * */
+function hasExactPhrase(
+  positions: Map<string, Set<number>> | undefined,
+  phrase: string[],
+): boolean {
+  if (!positions) return false;
+  for (const start of positions.get(phrase[0]) ?? [])
+    if (
+      phrase.every((token, offset) => positions.get(token)?.has(start + offset))
+    )
+      return true;
+  return false;
+}
+
+/** Verify complete phrases incrementally and resume from the last emitted document. */
 export async function searchExact({
   query,
   indexField,
   limit,
   cursor,
   backend,
-  limits,
   trace,
 }: SearchExactInput): Promise<SearchResult> {
+  validateTextPageSize(limit);
   const reader = resolveBackend(backend);
   setBackendTrace(reader, trace);
-
   try {
-    const { normalized, tokens: exactTokens } = tokenize(query);
-    const { tokens: lossyTokens } = tokenizeLossyTrigrams(query);
-    const cursorState = decodeExactCursor(cursor);
-    const lastDocId = cursorState?.verification?.lastDocId;
-    const statsCache: TokenStatsCache = new Map();
-
-    const distinctExactTokens = Array.from(new Set(exactTokens));
-    const distinctLossyTokens = Array.from(new Set(lossyTokens));
-
-    if (distinctExactTokens.length === 0) {
-      return { normalized, tokens: exactTokens, docIds: [] };
-    }
-
+    const { normalized, tokens } = tokenize(query);
+    const grams = [...new Set(tokenizeLossyTrigrams(query).tokens)];
+    const queryId = fingerprintIndexQuery([indexField, normalized, grams]);
+    const after = decodeExactCursor(cursor, queryId)?.lastDocId;
+    const docIds: DocId[] = [];
+    if (!tokens.length || !grams.length) return { normalized, tokens, docIds };
     if (trace) {
-      trace.tokenCount = distinctLossyTokens.length;
+      trace.tokenCount = grams.length;
       trace.queryHash = await hashString(normalized);
     }
-    const docTokenChecker = buildDocTokenMembershipChecker(
-      reader,
-      indexField,
-      trace,
-    );
-    const positionsLoader = buildExactPositionsLoader(
-      reader,
-      indexField,
-      trace,
-    );
-    const limitTracker = new SearchLimitTracker(limits, trace);
-    const preloadPositions = async (docIds: DocId[]): Promise<void> => {
-      if (!docIds.length) {
-        return;
-      }
-
-      const keys = docIds.flatMap((docId) =>
-        distinctExactTokens.map(
-          (token) => ({ docId, indexField, token }) satisfies DocTokenKey,
-        ),
-      );
-
-      await positionsLoader.loadBatch(keys);
-    };
-
-    if (distinctLossyTokens.length === 0) {
-      return { normalized, tokens: exactTokens, docIds: [] };
-    }
-
-    if (!supportsLossyPagingForExact(reader)) {
-      const postings = await Promise.all(
-        distinctLossyTokens.map((token) =>
-          reader.loadLossyPostings(token, indexField),
-        ),
-      );
-      const candidates = intersectSorted(postings);
-      const filteredCandidates =
-        lastDocId !== undefined
-          ? candidates.filter((docId) => compareDocId(docId, lastDocId) > 0)
-          : candidates;
-      const candidatesWithTokens = await docTokenChecker.filterDocsByTokens(
-        filteredCandidates,
-        exactTokens,
-      );
-      const max = limit ?? filteredCandidates.length;
-      const docIds: DocId[] = [];
-      let lastProcessed: DocId | undefined;
-      let hasMore = false;
-
-      for (const docId of filteredCandidates) {
-        if (
-          limitTracker.shouldStop() ||
-          !limitTracker.tryConsumeCandidate(exactTokens.length)
-        ) {
-          hasMore = true;
-          break;
-        }
-
-        lastProcessed = docId;
-        if (!candidatesWithTokens.has(docId)) {
-          continue;
-        }
-
-        if (
-          await hasExactPhrase(
-            docId,
-            exactTokens,
-            docTokenChecker,
-            positionsLoader,
-          )
-        ) {
-          docIds.push(docId);
-          if (docIds.length >= max) {
-            hasMore = docIds.length < filteredCandidates.length;
-            break;
-          }
-        }
-      }
-
-      const lastCandidate = filteredCandidates[filteredCandidates.length - 1];
-      if (
-        !hasMore &&
-        lastProcessed !== undefined &&
-        lastCandidate !== undefined
-      ) {
-        hasMore = compareDocId(lastProcessed, lastCandidate) < 0;
-      }
-
-      const cursorDocId = lastProcessed ?? lastDocId;
-      const nextCursor =
-        hasMore && cursorDocId !== undefined
-          ? encodeExactCursor({ verification: { lastDocId: cursorDocId } })
-          : undefined;
-
-      return { normalized, tokens: exactTokens, docIds, nextCursor };
-    }
-
-    const planner = await selectPrimaryToken(
-      reader,
-      distinctLossyTokens,
-      statsCache,
-      indexField,
-      cursorState?.plan,
-      trace,
-    );
-    const primaryToken = planner.primaryToken;
-    const max = limit ?? Number.POSITIVE_INFINITY;
-    const docIds: DocId[] = [];
-    let pageStartDocId = cursorState?.lossy?.lastDocId;
-    let lastProcessedDocId = lastDocId;
-    let pendingCandidates = cursorState?.verification?.pendingCandidates ?? [];
-    let pendingOffset = cursorState?.verification?.pendingOffset ?? 0;
-    let limitsHit = false;
-
-    const verifyCandidate = async (docId: DocId): Promise<boolean> => {
-      lastProcessedDocId = docId;
-      return hasExactPhrase(
-        docId,
-        exactTokens,
-        docTokenChecker,
-        positionsLoader,
-      );
-    };
-
-    const nextCursorWithState = (
-      verification?: ExactCursorState["verification"],
-      lossyLastDocId?: DocId,
-    ) =>
-      encodeExactCursor({
-        plan: planner,
-        lossy:
-          lossyLastDocId === undefined
-            ? undefined
-            : { lastDocId: lossyLastDocId },
-        verification,
-      });
-
-    if (pendingOffset < 0) {
-      pendingOffset = 0;
-    }
-
-    pendingOffset = Math.min(pendingOffset, pendingCandidates.length);
-
-    await preloadPositions(pendingCandidates.slice(pendingOffset));
-
-    while (pendingOffset < pendingCandidates.length && docIds.length < max) {
-      if (
-        limitTracker.shouldStop() ||
-        !limitTracker.tryConsumeCandidate(exactTokens.length)
-      ) {
-        limitsHit = true;
-        break;
-      }
-
-      const docId = pendingCandidates[pendingOffset];
-      if (await verifyCandidate(docId)) {
-        docIds.push(docId);
-      }
-
-      pendingOffset += 1;
-    }
-
-    if (docIds.length >= max || limitsHit) {
-      return {
-        normalized,
-        tokens: exactTokens,
-        docIds,
-        nextCursor: nextCursorWithState(
-          {
-            lastDocId: lastProcessedDocId,
-            pendingCandidates,
-            pendingOffset,
-          },
-          pageStartDocId,
-        ),
-      };
-    }
-
-    pendingCandidates = [];
-    pendingOffset = 0;
-
-    while (docIds.length < max) {
-      if (limitTracker.shouldStop() || !limitTracker.tryConsumePostingsPage()) {
-        limitsHit = true;
-        break;
-      }
-
-      const page = await reader.queryLossyPostingsPage(
-        primaryToken,
+    const distinct = [...new Set(tokens)];
+    const batches = supportsLossyPaging(reader)
+      ? postingBatches(
+          reader,
+          await selectPrimaryToken(reader, grams, indexField, trace),
+          indexField,
+          after,
+          trace,
+        )
+      : legacyPostingBatches(reader, grams, indexField, after);
+    for await (const batch of batches) {
+      const eligible = await filterByTokens(
+        reader,
+        batch,
+        distinct,
         indexField,
-        buildLossyPageOptions(limit, pageStartDocId),
+        trace,
       );
-
-      if (!page.docIds.length) {
-        break;
-      }
-
-      const pageCandidates = page.docIds.filter(
-        (docId) =>
-          lastProcessedDocId === undefined ||
-          compareDocId(docId, lastProcessedDocId) > 0,
+      const positions = await loadExactPositionBatch(
+        reader,
+        indexField,
+        eligible,
+        distinct,
+        trace,
       );
-      const pageCandidatesWithTokens = await docTokenChecker.filterDocsByTokens(
-        pageCandidates,
-        exactTokens,
-      );
-      const candidatesToVerify = pageCandidates.filter((docId) =>
-        pageCandidatesWithTokens.has(docId),
-      );
-
-      await preloadPositions(candidatesToVerify);
-
-      while (pendingOffset < candidatesToVerify.length && docIds.length < max) {
-        if (
-          limitTracker.shouldStop() ||
-          !limitTracker.tryConsumeCandidate(exactTokens.length)
-        ) {
-          limitsHit = true;
-          break;
-        }
-
-        const docId = candidatesToVerify[pendingOffset];
-
-        if (await verifyCandidate(docId)) {
-          docIds.push(docId);
-        }
-
-        pendingOffset += 1;
+      for (const id of eligible) {
+        if (trace) trace.candidatesVerified++;
+        if (!hasExactPhrase(positions.get(id), tokens)) continue;
+        if (docIds.length === limit)
+          return {
+            normalized,
+            tokens,
+            docIds,
+            nextCursor: encodeExactCursor({
+              lastDocId: docIds[docIds.length - 1],
+              query: queryId,
+            }),
+          };
+        docIds.push(id);
       }
-
-      if (docIds.length >= max || limitsHit) {
-        return {
-          normalized,
-          tokens: exactTokens,
-          docIds,
-          nextCursor: nextCursorWithState(
-            {
-              lastDocId: lastProcessedDocId,
-              pendingCandidates: candidatesToVerify,
-              pendingOffset,
-            },
-            page.lastEvaluatedDocId ?? pageStartDocId,
-          ),
-        };
-      }
-
-      pendingOffset = 0;
-
-      if (page.lastEvaluatedDocId === undefined) {
-        break;
-      }
-
-      pageStartDocId = page.lastEvaluatedDocId;
     }
-
-    if (limitsHit) {
-      const verificationState =
-        lastProcessedDocId === undefined &&
-        pendingCandidates.length === 0 &&
-        pendingOffset === 0
-          ? undefined
-          : { lastDocId: lastProcessedDocId, pendingCandidates, pendingOffset };
-
-      return {
-        normalized,
-        tokens: exactTokens,
-        docIds,
-        nextCursor: nextCursorWithState(verificationState, pageStartDocId),
-      };
-    }
-
-    return { normalized, tokens: exactTokens, docIds };
+    return { normalized, tokens, docIds };
   } finally {
     setBackendTrace(reader, undefined);
   }

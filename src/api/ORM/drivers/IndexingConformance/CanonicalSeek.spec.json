@@ -30,10 +30,11 @@
           "positionsOnly": true,
           "terminal": true
         },
-        "dynamoBound": "INDEX_QUERY_UNSUPPORTED_ORDER",
-        "s3Bound": "INDEX_QUERY_UNSUPPORTED_ORDER",
+        "dynamoLarge": true,
+        "s3Large": true,
         "boundedS3Page": true,
-        "emptyPageBudget": "S3_FILE_ENUMERATION_BUDGET_EXCEEDED"
+        "emptyPagesExhausted": true,
+        "nonAdvancing": "S3_FILE_NON_ADVANCING_SOURCE"
       }
     }
   ]

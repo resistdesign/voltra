@@ -499,23 +499,23 @@ export async function runConsumerScenarios(
     },
   );
   await test(
-    "Budgets",
-    "unsupported broad compound ordering",
-    "INDEX_QUERY_UNSUPPORTED_ORDER instead of page-local or truncated sorting",
-    () =>
-      rejects(
-        () =>
-          api.list(
-            "CommunityPost",
-            {
-              criteria: own,
-              sortFields: [{ field: "publishedAt" }, { field: "id" }],
-              itemsPerPage: 10,
-            },
-            ["id"],
-          ),
-        "INDEX_QUERY_UNSUPPORTED_ORDER",
-      ),
+    "Pagination",
+    "broad compound ordering",
+    "The first ten rows have a strictly ordered compound position",
+    async () => {
+      const page = await api.list(
+        "CommunityPost",
+        {
+          criteria: own,
+          sortFields: [{ field: "publishedAt" }, { field: "id" }],
+          itemsPerPage: 10,
+        },
+        ["id"],
+      );
+      equal(page.items.length, 10);
+      if (!page.cursor) throw new Error("MISSING_COMPOUND_POSITION");
+      return { count: page.items.length };
+    },
   );
   await test(
     "Pagination",
@@ -743,21 +743,20 @@ export async function runConsumerScenarios(
     },
   );
   await test(
-    "Budgets",
-    "shared expression/text limits",
-    "INDEX_QUERY_BUDGET_EXCEEDED explicitly",
-    () =>
-      rejects(
-        () =>
-          api.list("CommunityPost", {
-            criteria: f(
-              "title",
-              "TEXT_PHRASE",
-              "one two three four five six seven",
-            ),
-          }),
-        "INDEX_QUERY_BUDGET_EXCEEDED",
-      ),
+    "Text",
+    "seven-token phrase",
+    "A valid phrase returns its actual match set",
+    async () => {
+      const page = await api.list("CommunityPost", {
+        criteria: f(
+          "title",
+          "TEXT_PHRASE",
+          "one two three four five six seven",
+        ),
+      });
+      equal(page.items, []);
+      return { count: page.items.length };
+    },
   );
   await test(
     "Mutations",

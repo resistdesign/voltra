@@ -40,8 +40,8 @@
       "operation": "DEEP_EQUALS",
       "expectation": [
         "INDEX_QUERY_NON_ADVANCING_SOURCE",
-        "INDEX_QUERY_BUDGET_EXCEEDED",
-        "INDEX_QUERY_BUDGET_EXCEEDED"
+        "INDEX_QUERY_INVALID_SOURCE_PAGE",
+        "provider failed"
       ]
     },
     {

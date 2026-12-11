@@ -5,22 +5,20 @@ export const encodeRelationalCursor = (
   state?: RelationalCursorState,
 ): string | undefined => {
   if (!state) return undefined;
-  const cursor = JSON.stringify({
+  return JSON.stringify({
     version: 2,
     scope: state.scope,
     after: state.lastId,
   });
-  if (cursor.length > 8192) throw new Error("RELATIONSHIP_CURSOR_TOO_LARGE");
-  return cursor;
 };
-/** Validate untrusted shape, scope and size without requiring the boundary still exist. */
+/** Validate untrusted shape and scope without requiring the boundary still exist. */
 export const decodeRelationalCursor = (
   cursor?: string,
   scope?: string,
 ): RelationalCursorState | undefined => {
   if (cursor === undefined) return undefined;
   try {
-    if (cursor.length > 8192) throw 0;
+    if (typeof cursor !== "string") throw 0;
     const value = JSON.parse(cursor);
     if (
       !value ||
@@ -28,6 +26,7 @@ export const decodeRelationalCursor = (
       value.version !== 2 ||
       typeof value.scope !== "string" ||
       typeof value.after !== "string" ||
+      !value.after ||
       (scope !== undefined && value.scope !== scope)
     )
       throw 0;

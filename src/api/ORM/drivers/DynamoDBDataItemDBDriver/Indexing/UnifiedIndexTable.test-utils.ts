@@ -397,16 +397,20 @@ export const runUnifiedIndexTableStaleBackfillMissingScenario = async () => {
     occupancyFields,
   });
   await structured.occupancyMaintenance.activateRebuild();
-  const page = await searchStructured(
-    structured.reader,
-    { type: "between", field: "age", lower: 20, upper: 29 },
-    {
-      limit: 10,
-      orderBy: { field: "name", optional: true },
-      occupancyFields,
-    },
-  );
-  return page.candidateIds;
+  try {
+    await searchStructured(
+      structured.reader,
+      { type: "between", field: "age", lower: 20, upper: 29 },
+      {
+        limit: 10,
+        orderBy: { field: "name", optional: true },
+        occupancyFields,
+      },
+    );
+    return "none";
+  } catch (error: any) {
+    return error.code;
+  }
 };
 
 export const runUnifiedIndexTableCoordinatedMutationScenario = async () => {
@@ -589,9 +593,8 @@ export const runUnifiedIndexTableLegacyFullTextUpgradeScenario = async () => {
     indexFieldQualified: indexField,
   });
   const missingBatchGets = client.batchGetCount;
-  const retainedMissingLossyToken = tokenizeLossyTrigrams(
-    nextMissingText,
-  ).tokens[0];
+  const retainedMissingLossyToken =
+    tokenizeLossyTrigrams(nextMissingText).tokens[0];
 
   const partialDocId = "partial";
   const previousPartialText = "legacy alpha";

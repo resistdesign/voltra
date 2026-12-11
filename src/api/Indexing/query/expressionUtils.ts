@@ -1,7 +1,5 @@
-import {
-  ComparisonOperators,
-  type SearchCriteria,
-} from "../../../common/SearchTypes";
+import { mapTree } from "../../../common/mapTree";
+import type { SearchCriteria } from "../../../common/SearchTypes";
 import { validateSearchCriteria } from "../../../common/SearchValidation";
 import { stableStringify } from "./Cursor";
 import {
@@ -9,25 +7,22 @@ import {
   IndexQueryErrorCode,
   type IndexExpression,
   type IndexSearchDiagnostics,
-  type IndexSearchLimits,
-  type IndexTextExpression,
 } from "./Types";
 const isBoolean = (
   expression: IndexExpression,
 ): expression is { and: IndexExpression[] } | { or: IndexExpression[] } =>
   "and" in expression || "or" in expression;
-const isText = (
-  expression: IndexExpression,
-): expression is IndexTextExpression =>
-  "type" in expression && expression.type === "text";
-/** Validate every indexed node and limit before source or storage work. */
-export const validateExpression = (
-  expression: IndexExpression,
-  limits: IndexSearchLimits,
-): void => {
-  let leaves = 0;
-  let orBranches = 0;
-  const visit = (node: IndexExpression, depth: number): void => {
+/** Validate every indexed node before source or storage work. */
+export const validateExpression = (expression: IndexExpression): void => {
+  const active = new Set<IndexExpression>();
+  const pending: Array<{ node: IndexExpression; exit?: true }> = [
+    { node: expression },
+  ];
+  const visit = ({ node, exit }: (typeof pending)[number]): void => {
+    if (exit) {
+      active.delete(node);
+      return;
+    }
     if (!node || typeof node !== "object" || Array.isArray(node))
       throw new IndexQueryError(
         IndexQueryErrorCode.UNSUPPORTED_EXPRESSION,
@@ -39,82 +34,27 @@ export const validateExpression = (
         IndexQueryErrorCode.UNSUPPORTED_EXPRESSION,
         "An indexed expression must have one discriminant.",
       );
-    if (depth > limits.maxExpressionDepth) {
+    if (active.has(node))
       throw new IndexQueryError(
-        IndexQueryErrorCode.BUDGET_EXCEEDED,
-        "Indexed query exceeds the maximum expression depth.",
+        IndexQueryErrorCode.UNSUPPORTED_EXPRESSION,
+        "Indexed expression is cyclic.",
       );
-    }
     if (isBoolean(node)) {
       const children = "and" in node ? node.and : node.or;
-      if (!Array.isArray(children) || children.length === 0) {
+      if (!Array.isArray(children) || children.length === 0)
         throw new IndexQueryError(
           IndexQueryErrorCode.UNSUPPORTED_EXPRESSION,
           "Indexed Boolean expressions cannot be empty.",
         );
-      }
-      if ("or" in node) {
-        orBranches += children.length;
-      }
-      if (
-        orBranches > limits.maxOrBranches ||
-        children.length > limits.maxLeafCount
-      )
-        throw new IndexQueryError(
-          IndexQueryErrorCode.BUDGET_EXCEEDED,
-          "Boolean expression exceeds its branch/leaf budget.",
-        );
-      children.forEach((child) => visit(child, depth + 1));
+      active.add(node);
+      pending.push({ node, exit: true });
+      for (let index = children.length - 1; index >= 0; index--)
+        pending.push({ node: children[index] });
       return;
     }
-    if ("type" in node && node.type === "canonical") {
-      const criteriaLeaves = validateSearchCriteria(node.criteria, {
-        maxDepth: limits.maxExpressionDepth - depth + 1,
-        maxLeaves: limits.maxLeafCount,
-        maxOrBranches: limits.maxOrBranches,
-      });
-      const countBranches = (criteria: SearchCriteria): void => {
-        if ("not" in criteria) countBranches(criteria.not!);
-        else if ("and" in criteria) criteria.and!.forEach(countBranches);
-        else if ("or" in criteria) {
-          orBranches += criteria.or!.length;
-          criteria.or!.forEach(countBranches);
-        }
-      };
-      countBranches(node.criteria);
-      for (const leaf of criteriaLeaves) {
-        if (
-          [
-            ComparisonOperators.LIKE,
-            ComparisonOperators.CASE_INSENSITIVE_CONTAINS,
-            ComparisonOperators.CASE_INSENSITIVE_EQUALS,
-            ComparisonOperators.TEXT_EXACT,
-            ComparisonOperators.TEXT_PHRASE,
-            ComparisonOperators.TEXT_PREFIX,
-            ComparisonOperators.TEXT_LOSSY,
-            ComparisonOperators.STARTS_WITH,
-          ].includes(leaf.operator) &&
-          typeof leaf.value === "string" &&
-          leaf.value.split(/\s+/).filter(Boolean).length > limits.maxTextTokens
-        ) {
-          throw new IndexQueryError(
-            IndexQueryErrorCode.BUDGET_EXCEEDED,
-            "Canonical text query exceeds its token budget.",
-          );
-        }
-      }
-      leaves += criteriaLeaves.length;
+    if (node.type === "canonical") {
+      validateSearchCriteria(node.criteria);
       return;
-    }
-    if (
-      isText(node) &&
-      typeof node.query === "string" &&
-      node.query.split(/\s+/).filter(Boolean).length > limits.maxTextTokens
-    ) {
-      throw new IndexQueryError(
-        IndexQueryErrorCode.BUDGET_EXCEEDED,
-        "Indexed text query exceeds the configured token budget.",
-      );
     }
     if (!isBoolean(node)) {
       if (!["all", "term", "between", "gte", "lte", "text"].includes(node.type))
@@ -188,20 +128,8 @@ export const validateExpression = (
         IndexQueryErrorCode.UNSUPPORTED_EXPRESSION,
         "Invalid text match mode.",
       );
-    leaves += 1;
-    if (leaves > limits.maxLeafCount)
-      throw new IndexQueryError(
-        IndexQueryErrorCode.BUDGET_EXCEEDED,
-        "Expression exceeds its leaf budget.",
-      );
   };
-  visit(expression, 1);
-  if (leaves > limits.maxLeafCount || orBranches > limits.maxOrBranches) {
-    throw new IndexQueryError(
-      IndexQueryErrorCode.BUDGET_EXCEEDED,
-      "Indexed query exceeds its configured expression budget.",
-    );
-  }
+  while (pending.length) visit(pending.pop()!);
 };
 
 /** Bounded non-sensitive expression shape for server diagnostics. */
@@ -209,18 +137,21 @@ export const collectKinds = (
   expression: IndexExpression,
 ): IndexSearchDiagnostics["expressionKinds"] => {
   const kinds = new Set<IndexSearchDiagnostics["expressionKinds"][number]>();
-  const visit = (node: IndexExpression): void => {
+  const pending = [expression];
+  while (pending.length) {
+    const node = pending.pop()!;
     if ("and" in node) {
       kinds.add("and");
-      node.and.forEach(visit);
+      for (let index = node.and.length - 1; index >= 0; index--)
+        pending.push(node.and[index]);
     } else if ("or" in node) {
       kinds.add("or");
-      node.or.forEach(visit);
+      for (let index = node.or.length - 1; index >= 0; index--)
+        pending.push(node.or[index]);
     } else {
       kinds.add(node.type);
     }
-  };
-  visit(expression);
+  }
   return Array.from(kinds);
 };
 
@@ -229,38 +160,52 @@ export const normalizeQueryExpression = (
   expression: IndexExpression,
 ): IndexExpression => {
   const ordered = <T>(children: T[]): T[] =>
-    children.sort((a, b) =>
-      stableStringify(a) < stableStringify(b)
-        ? -1
-        : stableStringify(a) > stableStringify(b)
-          ? 1
-          : 0,
+    children.length < 2
+      ? children
+      : children
+          .map((node) => ({ node, key: stableStringify(node) }))
+          .sort((a, b) => (a.key < b.key ? -1 : a.key > b.key ? 1 : 0))
+          .map(({ node }) => node);
+  const criteria = (root: SearchCriteria): SearchCriteria =>
+    mapTree(
+      root,
+      (node) => {
+        if ("and" in node) return node.and!;
+        if ("or" in node) return node.or!;
+        if ("not" in node) return [node.not!];
+        const nested =
+          "related" in node
+            ? node.related.criteria
+            : "inQuery" in node
+              ? node.inQuery.query.criteria
+              : undefined;
+        return nested ? [nested] : [];
+      },
+      (node, children: SearchCriteria[]): SearchCriteria => {
+        if ("and" in node) return { and: ordered(children) };
+        if ("or" in node) return { or: ordered(children) };
+        if ("not" in node) return { not: children[0] };
+        if ("related" in node && node.related.criteria)
+          return { related: { ...node.related, criteria: children[0] } };
+        if ("inQuery" in node && children.length)
+          return {
+            inQuery: {
+              ...node.inQuery,
+              query: { ...node.inQuery.query, criteria: children[0] },
+            },
+          };
+        return node;
+      },
     );
-  const criteria = (node: SearchCriteria): SearchCriteria => {
-    if ("and" in node) return { and: ordered(node.and!.map(criteria)) };
-    if ("or" in node) return { or: ordered(node.or!.map(criteria)) };
-    if ("not" in node) return { not: criteria(node.not!) };
-    if ("related" in node && node.related.criteria)
-      return {
-        related: { ...node.related, criteria: criteria(node.related.criteria) },
-      };
-    if ("inQuery" in node && node.inQuery.query.criteria)
-      return {
-        inQuery: {
-          ...node.inQuery,
-          query: {
-            ...node.inQuery.query,
-            criteria: criteria(node.inQuery.query.criteria),
-          },
-        },
-      };
-    return node;
-  };
-  if ("and" in expression)
-    return { and: ordered(expression.and.map(normalizeQueryExpression)) };
-  if ("or" in expression)
-    return { or: ordered(expression.or.map(normalizeQueryExpression)) };
-  if (expression.type === "canonical")
-    return { type: "canonical", criteria: criteria(expression.criteria) };
-  return expression;
+  return mapTree(
+    expression,
+    (node) => ("and" in node ? node.and : "or" in node ? node.or : []),
+    (node, children: IndexExpression[]): IndexExpression => {
+      if ("and" in node) return { and: ordered(children) };
+      if ("or" in node) return { or: ordered(children) };
+      if (node.type === "canonical")
+        return { type: "canonical", criteria: criteria(node.criteria) };
+      return node;
+    },
+  );
 };

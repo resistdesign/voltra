@@ -55,7 +55,7 @@ state. There is no cross-store snapshot/transaction promise.
 State, locator and mirror tombstones retain versions to prevent ABA. They are durable
 relationship lifecycle records, not query sessions. Do not purge them during
 normal concurrent operation; compaction requires a separately controlled clean
-rebuild. Physical tombstones and stale rows consume traversal/audit budgets.
+rebuild. Health audit batches account for physical tombstones and stale rows.
 
 Memory implements atomic version checks. DynamoDB uses strong base-table reads,
 strong batched authority membership, conditional PutItem and the existing
@@ -103,8 +103,11 @@ Public ORM relationship pages use the same planner's exact-shape v3
 contain only scope and last evaluated opposite ID; they are private source
 positions when used by the planner. No buffers, offsets, candidate collections,
 selection snapshots, secrets or persisted query state exist. Deleted/moved
-boundaries remain positions. Live traversal is not a snapshot. Shared budgets
-fail atomically instead of returning an incorrect truncated page.
+boundaries remain positions. Live traversal works against current data. Broken source contracts fail explicitly.
+
+Raw relationship pages examine the caller-requested number of records in
+bounded physical batches and may contain fewer live edges after verification.
+Raw membership checks batch authority reads independently of the input count.
 
 ## Canonical relationship collections
 
@@ -131,8 +134,8 @@ member order; complete authority IDs are only incident-cleanup positions. Both
 lookup families participate in the same snapshot-guarded Health inspection/repair.
 It never scans unrelated relationships during endpoint cleanup or a scoped native
 member query. A custom driver exposing only unordered incident discovery must
-advertise unordered candidates: bounded exact sorting or a root-ordered plan may
-satisfy a query, otherwise the existing unsupported-order error applies. Custom drivers missing required capabilities fail explicitly;
+advertise unordered candidates. The planner can select exact pages from those
+candidates in bounded working memory. Custom drivers missing required capabilities fail explicitly;
 normal deletion checks cleanup support before deleting the canonical item.
 Unsupported audit capabilities remain visible in Health. Standard cloud adjacency
 uses the native indexed relational backends.
@@ -147,10 +150,11 @@ of another type with the same raw ID. Memory uses ordered native maps; DynamoDB
 uses bounded strong base-table queries, never the maintenance GSI; S3 uses exact
 endpoint prefixes and StartAfter. Physical IO remains under `drivers/`.
 
-Existing `sourcePageSize`, `maxBackendPages` and `maxCandidates` bound cleanup;
-physical rows/tombstones consume the budget. Exhaustion or failed cleanup throws
-instead of claiming success. Retry the deletion before reusing the identity:
-missing canonical data is accepted on retry, relationship cleanup still runs and
+Cleanup reads bounded physical batches to authoritative exhaustion, including
+pages containing tombstones. Provider errors, failed conditional deletion and
+non-advancing sources surface as incomplete cleanup. Retry the deletion before
+reusing the identity. When the canonical item is already gone,
+relationship cleanup still runs and
 residual item indexes are removed. The boolean result describes whether this
 attempt deleted canonical data, so a completed retry may return false. The
 application cleanup hook remains available after native cleanup.
