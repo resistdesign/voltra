@@ -74,7 +74,7 @@ import {
 `@resistdesign/voltra/health` adds optional, infrastructure-neutral ORM/index
 health monitoring. A monitor receives the application's configured ORM plus one
 driver-backed Health store, then performs bounded/resumable integrity audits,
-schema-drift reconciliation, retention cleanup, and strongly validated repairs.
+retention cleanup, and strongly validated repairs based on current TypeInfo and canonical data.
 
 Slow or failed ORM operations can be recorded separately through
 `TypeInfoORMHealthOperationRecorder`. Native MCP helpers can expose bounded

@@ -184,20 +184,28 @@ jobs:
             exit 1
           fi
 
+          health_function_name="$(
+            aws cloudformation describe-stacks \
+              --stack-name "$AWS_STACK_NAME" \
+              --query "Stacks[0].Outputs[?OutputKey=='DemoHealthFunctionName'].OutputValue | [0]" \
+              --output text
+          )"
+          [[ -n "$health_function_name" && "$health_function_name" != "None" ]]
           echo "API_FUNCTION_NAME=$api_function_name" >> "$GITHUB_ENV"
+          echo "HEALTH_FUNCTION_NAME=$health_function_name" >> "$GITHUB_ENV"
 
-      - name: Deploy demo API
+      - name: Deploy demo API and Health worker
         shell: bash
         run: |
           set -euo pipefail
 
-          aws lambda update-function-code \
-            --function-name "$API_FUNCTION_NAME" \
-            --zip-file "fileb://$RUNNER_TEMP/api.zip" \
-            >/dev/null
-
-          aws lambda wait function-updated \
-            --function-name "$API_FUNCTION_NAME"
+          for function_name in "$API_FUNCTION_NAME" "$HEALTH_FUNCTION_NAME"; do
+            aws lambda update-function-code \
+              --function-name "$function_name" \
+              --zip-file "fileb://$RUNNER_TEMP/api.zip" \
+              >/dev/null
+            aws lambda wait function-updated --function-name "$function_name"
+          done
 
   deploy-app:
     name: Build and deploy app
@@ -226,6 +234,34 @@ jobs:
         uses: JamesIves/github-pages-deploy-action@v4
         with:
           folder: site-dist/app
+
+  verify-readiness:
+    name: Verify existing demo list readiness
+    needs: [deploy-api, deploy-app]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22.x
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          aws-region: ${{ env.AWS_REGION }}
+          role-session-name: voltra-demo-readiness
+      - name: Check bounded existing data sample and public RPC pages
+        shell: bash
+        run: |
+          set -euo pipefail
+          function_name="$(aws cloudformation describe-stacks --stack-name "$AWS_STACK_NAME" --query "Stacks[0].Outputs[?OutputKey=='APIFunctionName'].OutputValue | [0]" --output text)"
+          [[ -n "$function_name" && "$function_name" != "None" ]]
+          aws lambda invoke --function-name "$function_name" \
+            --cli-binary-format raw-in-base64-out --payload '{"voltraReadiness":true}' \
+            "$RUNNER_TEMP/demo-list-readiness.json" > "$RUNNER_TEMP/demo-list-invoke.json"
+          jq -e '.StatusCode == 200 and (has("FunctionError") | not)' "$RUNNER_TEMP/demo-list-invoke.json"
+          node scripts/live-e2e/readiness.ts "$RUNNER_TEMP/demo-list-readiness.json" "$GITHUB_SHA"
 
   confirm-live:
     name: Confirm deployed cloud behavior

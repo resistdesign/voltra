@@ -201,7 +201,7 @@ obsolete DAC/config/flat criteria/custom relation resolvers and audit trusted
 handlers. Existing #429 identity and #430 authority/locator/canonical-r2 rebuild
 requirements still apply to data from earlier contracts. This phase adds no
 persisted index format or physical resources. Adding an exact scalar projection
-index uses the ordinary writer/reindex/schema/Health lifecycle. Existing Health
+index uses the ordinary writer and current-state Health lifecycle. Existing Health
 handles missing/stale authority, mirrors, locators and identity membership;
 queries do not create a separate maintenance system or reconstruct intent from
 isolated mirrors. No consumer repositories or live data are migrated here.

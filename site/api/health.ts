@@ -49,7 +49,6 @@ export const addDemoHealthMCPToRouteMap = (
     indexProbeCount: 2,
     maxProbeIndexDocumentsPerRun: 100,
     maxRepairsPerRun: 0,
-    maxSchemaItemsPerRun: 50,
     indexPageSize: 50,
     retentionPageSize: 50,
   });

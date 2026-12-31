@@ -64,8 +64,10 @@ jobs:
       - name: Build demo app
         run: yarn site:build:app
 
-      - name: Build demo IaC
-        run: yarn site:build:iac
+      - name: Build and verify demo IaC
+        run: |
+          yarn site:build:iac
+          node scripts/live-e2e/check-iac.mjs
 
       - name: Run export checks
         run: yarn test:exports

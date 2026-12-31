@@ -89,7 +89,6 @@ const build = (storage: RelationalIndexStorage | undefined) => {
       maxIndexDocumentsPerRun: 2,
       maxCanonicalItemsPerRun: 2,
       maxRepairsPerRun: 1,
-      maxSchemaItemsPerRun: 2,
       indexProbeCount: 0,
     });
   const relationship = {
@@ -266,7 +265,7 @@ export const runCanonicalRelationshipHealth = async () => {
   return { single, repaired, removed: remaining.items.length === 0 };
 };
 
-/** Schema drift, ambiguous mirrors, and strong-evidence requirements use the same Health cycle. */
+/** Unscoped relationships, ambiguous mirrors, and strong-evidence requirements use the same Health cycle. */
 export const runRelationshipSchemaAndAmbiguity = async () => {
   const h = build(new InMemoryRelationalIndexStorage()),
     orm = h.orm();
@@ -283,14 +282,14 @@ export const runRelationshipSchemaAndAmbiguity = async () => {
     relation: canonicalRelationName("Source", "targets"),
   };
   delete h.map.Source.fields!.targets;
-  let schemaRepaired = false;
+  let unexpectedRepair = false;
   for (let i = 0; i < 40; i++) {
     const result = await h.monitor().repair();
-    schemaRepaired ||= result.repairedCount > 0;
-    if (!result.continuation && !(await h.backend!.hasEdge(key))) break;
+    unexpectedRepair ||= result.repairedCount > 0;
+    if (!result.continuation) break;
   }
-  const removedFieldInvalidated =
-    schemaRepaired && !(await h.backend!.hasEdge(key));
+  const removedFieldPreserved =
+    !unexpectedRepair && (await h.backend!.hasEdge(key));
   // A current valid schema with surviving mirror but no independent authority stays ambiguous.
   const orphan = {
     entityId: key.from,
@@ -339,7 +338,7 @@ export const runRelationshipSchemaAndAmbiguity = async () => {
     { repair: true },
   );
   return {
-    removedFieldInvalidated,
+    removedFieldPreserved,
     ambiguityReported,
     weakReadNoDelete:
       !weakResult.strong &&
@@ -456,8 +455,6 @@ export const runRelationshipSourceBoundary = async () => {
     { kind: "native", record },
     {
       repair: true,
-      allowSchemaRepair: true,
-      previousDescriptors: orm.getIndexMaintenanceTypeDescriptors(),
     },
   );
   const unscopedPreserved =
@@ -563,7 +560,7 @@ export const runCanonicalRelationshipSeek = async () => {
   };
 };
 
-/** Endpoint deletion during create is surfaced, and schema-identity drift cannot bypass confirmation. */
+/** Endpoint deletion during create is surfaced, and incompatible identities remain diagnostic. */
 export const runRelationshipMutationEvidence = async () => {
   const results = [];
   for (const storage of [undefined, new InMemoryRelationalIndexStorage()]) {
@@ -615,10 +612,10 @@ export const runRelationshipMutationEvidence = async () => {
   h.map.Target.fields!.id.type = "number";
   const preview = await orm.inspectRelationshipIndexRecord(
     { kind: "native", record },
-    { repair: true, allowSchemaRepair: false },
+    { repair: true },
   );
-  const schemaWaits =
-    preview.issues.includes("relationshipSchemaDrift") &&
+  const incompatibleEndpointPreserved =
+    preview.issues.includes("relationshipDefinitionMismatch") &&
     !preview.repaired &&
     (await h.backend!.hasEdge(key));
   const canonical = build(undefined);
@@ -640,7 +637,7 @@ export const runRelationshipMutationEvidence = async () => {
       fieldName: "targets",
       item: snapshot,
     },
-    { repair: true, allowSchemaRepair: true },
+    { repair: true },
   );
   const identityDriftReported =
     identity.issues.includes("ambiguousCanonicalIdentity") &&
@@ -648,7 +645,7 @@ export const runRelationshipMutationEvidence = async () => {
   return {
     canonicalCreateRace: results[0],
     nativeCreateRace: results[1],
-    schemaWaits,
+    incompatibleEndpointPreserved,
     identityDriftReported,
   };
 };

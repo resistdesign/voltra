@@ -1,3 +1,9 @@
+import { ComparisonOperators } from "../../../../common/SearchTypes";
+import { FullTextMemoryBackend } from "../InMemoryDataItemDBDriver/Indexing/FullTextMemoryBackend";
+import { FullTextDdbBackend } from "../DynamoDBDataItemDBDriver/Indexing/FullTextDdbBackend";
+import { FullTextS3Backend } from "../S3FileItemDBDriver/Indexing/FullTextS3Backend";
+import { qualifyIndexField } from "../../../Indexing/fieldQualification";
+import { buildStructuredRangeItem } from "../../../Indexing/structured/StructuredIndexRecords";
 import { ItemRelationshipInfoIdentifyingKeys } from "../../../../common/ItemRelationshipInfoTypes";
 import { TypeInfoORMHealthMonitor } from "../../../../health/TypeInfoORMHealthMonitor";
 import { DriverHealthStore } from "../../../../health/DriverHealthStore";
@@ -31,13 +37,18 @@ export const runTypeUniverseConformance = async () => {
     s3 = new StructuredS3Backend({ store });
   const variants = [
     {
+      text: new FullTextMemoryBackend(),
       reader: memory,
       writer: memory,
       erase: async (collection: string, key: { pk: string; sk: string }) => {
-        (memory as any).records.delete(JSON.stringify([key.pk, key.sk]));
+        (memory as any).delete(key);
       },
     },
     {
+      text: new FullTextDdbBackend({
+        client,
+        table: { tableName: "Universe" },
+      }),
       reader: ddb.reader,
       writer: ddb.writer,
       erase: async (_collection: string, key: { pk: string; sk: string }) => {
@@ -49,6 +60,7 @@ export const runTypeUniverseConformance = async () => {
       },
     },
     {
+      text: new FullTextS3Backend({ store }),
       reader: s3.reader,
       writer: s3.writer,
       erase: async (collection: string, key: { pk: string; sk: string }) => {
@@ -69,7 +81,23 @@ export const runTypeUniverseConformance = async () => {
         primaryField: "id",
         fields: { id: { ...scalar, type: "string" }, name: scalar },
       },
-      Other: { primaryField: "id", fields: { id: scalar, name: scalar } },
+      Other: {
+        primaryField: "id",
+        fields: {
+          id: scalar,
+          name: { ...scalar, tags: { indexed: { exact: true, text: true } } },
+          rank: {
+            ...scalar,
+            type: "number",
+            tags: { indexed: { range: true } },
+          },
+          tags: {
+            ...scalar,
+            array: true,
+            tags: { indexed: { membership: true } },
+          },
+        },
+      },
     };
     map.Numeric = {
       primaryField: "id",
@@ -94,7 +122,11 @@ export const runTypeUniverseConformance = async () => {
       getDriver: (type: string) => drivers[type],
       getRelationshipDriver: () => rel,
       indexing: getTypeInfoORMIndexingConfigFromTypeInfoMap(map, {
-        backend: { values: variant.reader, valueWriter: variant.writer },
+        backend: {
+          values: variant.reader,
+          valueWriter: variant.writer,
+          text: variant.text,
+        },
       }),
     };
     const service = () => new TypeInfoORMService(config);
@@ -107,7 +139,12 @@ export const runTypeUniverseConformance = async () => {
     ].sort(compareDocId);
     for (const id of [...identities].reverse())
       await service().create("Plain", { id, name: "value" });
-    await service().create("Other", { id: "1", name: "other" });
+    await service().create("Other", {
+      id: "1",
+      name: "other",
+      rank: 2,
+      tags: ["shared"],
+    });
     await service().create("Numeric", { id: 1, name: "number" });
     let reads = 0,
       scans = 0,
@@ -205,33 +242,143 @@ export const runTypeUniverseConformance = async () => {
         generateUniqueIdentifier: () => `health${++healthCounter}`,
       }),
     );
-    const monitor = new TypeInfoORMHealthMonitor({
-      orm: service(),
-      store: healthStore,
-      maxIndexDocumentsPerRun: 3000,
-      maxCanonicalItemsPerRun: 3000,
-      maxRepairsPerRun: 10,
+    // Reproduce a completely absent identity partition alongside partial damage.
+    await variant.erase(
+      "structured-term",
+      buildStructuredTermItem(typeIdentityField("Other"), true, "eq", "1"),
+    );
+    const beforeHeal = await service().list("Other", { itemsPerPage: 1 }, [
+      "id",
+    ]);
+    await healthStore.putRecord("health:index-schema:baseline", {
+      kind: "checkpoint",
+      status: "complete",
+      data: { signature: "historical", descriptors: [] },
     });
-    let healthRepaired = false;
-    for (let tick = 0; tick < 30; tick++) {
-      const result = await monitor.repair();
-      healthRepaired ||= result.reindexedItemCount > 0;
-      if (
-        await variant.reader.terms.has!(
-          typeIdentityField("Plain"),
-          "eq",
-          true,
-          target,
-        )
-      )
-        break;
+    const monitor = () =>
+      new TypeInfoORMHealthMonitor({
+        orm: service(),
+        store: healthStore,
+        maxIndexDocumentsPerRun: 3000,
+        maxCanonicalItemsPerRun: 3000,
+        maxRepairsPerRun: 1,
+      });
+    const canonicalBefore = await drivers.Other.readItem("1");
+    let repairs = 0;
+    for (let pass = 0; pass < 24 && repairs < 2; pass++) {
+      const apply = await monitor().repair();
+      repairs += apply.reindexedItemCount;
+      if (pass === 0) await monitor().preview();
     }
+    const afterHeal = await service().list("Other", { itemsPerPage: 1 }, [
+      "id",
+    ]);
+    const healthRepaired = repairs === 2;
+    const absentPartitionRecovered =
+      beforeHeal.items.length === 0 &&
+      afterHeal.items.length === 1 &&
+      afterHeal.items[0].id === "1" &&
+      JSON.stringify(canonicalBefore) ===
+        JSON.stringify(await drivers.Other.readItem("1"));
     const repaired = await variant.reader.terms.has!(
       typeIdentityField("Plain"),
       "eq",
       true,
       target,
     );
+    // Healthy mirrors conceal missing physical exact, range, membership and text entries.
+    const nameField = qualifyIndexField("Other", "name");
+    const rankField = qualifyIndexField("Other", "rank");
+    const tagsField = qualifyIndexField("Other", "tags");
+    await variant.erase(
+      "structured-term",
+      buildStructuredTermItem(nameField, "other", "eq", "1"),
+    );
+    await variant.erase(
+      "structured-range",
+      buildStructuredRangeItem(rankField, 2, "1"),
+    );
+    await variant.erase(
+      "structured-term",
+      buildStructuredTermItem(tagsField, "shared", "contains", "1"),
+    );
+    await variant.text.removeExactPositions("other", nameField, "1");
+    const postingIssues = await service().verifyStoredItemIndexesForMaintenance(
+      "Other",
+      "1",
+    );
+    // Finish the interrupted sweep and start another after the newly injected damage.
+    for (let pass = 0; pass < 6; pass++) {
+      await monitor().repair();
+      if (
+        (await service().verifyStoredItemIndexesForMaintenance("Other", "1"))
+          .issues.length === 0
+      )
+        break;
+    }
+    const postingIntegrity =
+      postingIssues.issues.some(({ kind }) => kind === "structuredMissing") &&
+      postingIssues.issues.some(({ kind }) => kind === "textMismatch") &&
+      (await service().verifyStoredItemIndexesForMaintenance("Other", "1"))
+        .issues.length === 0 &&
+      JSON.stringify(
+        await variant.text.loadExactPositions("other", nameField, "1"),
+      ) === "[0]";
+    await service().create("Other", {
+      id: "z",
+      name: "other",
+      rank: 1,
+      tags: ["shared"],
+    });
+    await service().create("Other", {
+      id: "excluded",
+      name: "else",
+      rank: 3,
+      tags: ["private"],
+    });
+    const filter: Parameters<TypeInfoORMService["list"]>[1] = {
+      itemsPerPage: 1,
+      sortFields: [{ field: "rank" }],
+      criteria: {
+        and: [
+          {
+            fieldName: "name",
+            operator: ComparisonOperators.EQUALS,
+            value: "other",
+          },
+          {
+            fieldName: "tags",
+            operator: ComparisonOperators.CONTAINS,
+            value: "shared",
+          },
+        ],
+      },
+    };
+    const textMatches = await service().list(
+      "Other",
+      {
+        itemsPerPage: 4,
+        criteria: {
+          fieldName: "name",
+          operator: ComparisonOperators.TEXT_EXACT,
+          value: "other",
+        },
+      },
+      ["id"],
+    );
+    const textQueryIntegrity =
+      JSON.stringify(textMatches.items.map((item) => item.id)) === '["1","z"]';
+    const filterFirst = await service().list("Other", filter, ["id"]);
+    const filterSecond = await service().list(
+      "Other",
+      { ...filter, cursor: filterFirst.cursor },
+      ["id"],
+    );
+    const filterPageIntegrity =
+      filterFirst.items[0]?.id === "z" &&
+      !!filterFirst.cursor &&
+      filterSecond.items[0]?.id === "1" &&
+      !filterSecond.cursor;
     await variant.writer.write("ghost", {}, { typeName: "Plain" });
     await variant.erase(
       "structured-document",
@@ -301,6 +448,10 @@ export const runTypeUniverseConformance = async () => {
         (issue) => issue.kind === "structuredMissing",
       ),
       healthRepaired,
+      absentPartitionRecovered,
+      postingIntegrity,
+      filterPageIntegrity,
+      textQueryIntegrity,
       repaired,
       orphanDiscovered: found,
       orphanRemoved: removed && cleanup.status === "cleaned",

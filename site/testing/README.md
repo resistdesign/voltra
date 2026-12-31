@@ -37,7 +37,7 @@ The Tests workflow uploads the normal offline rehearsal report as `voltra-offlin
 
 > **VOLTRA TESTING ONE-OFFS ONLY — NOT RECOMMENDED DRIVER USAGE:** [`DemoDataItemDriver`](../api/drivers/DemoDataItemDriver.ts) and [`MeasuredDemoDriver`](./drivers/fixtureStorage.ts) are demo-specific subclasses used solely for Voltra's own confirmation tests. They share a measured SDK client; the former also configures deterministic fixture identities. They are **not application examples and must not be treated as recommended ways to use or extend a Driver**. Applications should instantiate the standard `DynamoDBDataItemDBDriver` with its supported configuration. Do not copy their protected-client replacement pattern.
 
-The generated persisted domain adds CommunityMember, Community, CommunityPost, CommunityComment, CommunityCatalog, CommunityReceipt and CommunityRestricted. Two schema-valid synthetic Person/Car rows exercise the existing MCP contract without touching ambient demo records. It reuses ordinary canonical tables, the existing unified index and existing Health table/bucket. The numeric receipt table uses an `N` primary key; existing table key schemas remain `S`. All new tables use on-demand billing. No new GSI/index table/bucket/queue/scheduler/service is introduced. The shared persisted map still excludes request/response DTOs and retains the existing projection collections and Person/Car examples.
+The generated persisted domain adds CommunityMember, Community, CommunityPost, CommunityComment, CommunityCatalog, CommunityReceipt and CommunityRestricted. Two schema-valid synthetic Person/Car rows exercise the existing MCP contract without touching ambient demo records. It reuses ordinary canonical tables, the existing unified index and existing Health table/bucket. The numeric receipt table uses an `N` primary key; existing table key schemas remain `S`. All new tables use on-demand billing. The existing index and Health tables are reused by the scheduled Health worker. The shared persisted map still excludes request/response DTOs and retains the existing projection collections and Person/Car examples.
 
 There are 542 canonical rows and 66 relationships per run, including 520 preceding unrelated posts, and 40 unrelated editor edges sharing an endpoint with a small author set. Fixtures include duplicate scalar codes, false/zero/empty/absent values, tied timestamps, optional arrays, mixed literal/broad-string metadata, self edges, multiple fields to one target, same-named fields on different origins, identical raw IDs across types, and prefix/escaped/Unicode IDs. Numeric receipt zero and string member `"0"` are reserved conditionally: a pre-existing foreign zero blocks preparation; it is never overwritten or deleted. Their ownership is verified separately, and numeric endpoint cleanup must preserve the string member self-edge. Required mutable primary fields accept caller IDs; optional readonly Person/Car IDs keep UUID generation.
 
@@ -45,7 +45,7 @@ A cryptographically random **namespace only** identifies an exact deterministic 
 
 Preview/apply Health uses the actual monitor and persistent Health store. Only enumeration is scoped to the selected canonical fixture; inspection, strong verification and repair use real Voltra code. Its maximum four preview/four apply passes consume ordinary bounded checkpoints. Health keys have a run-specific namespace and a bounded durable recovery manifest written before record creation. Preview may write Health findings/progress; it must not change canonical/index evidence. This tests the scoped monitor, not a full shared-table sweep.
 
-Schema-drift evidence uses an invocation-local changed TypeInfo map and exact old descriptors against one owned relationship; it does not modify deployed shared schemas. Ordinary mirror/locator fault removal is conditional on the observed version and cannot delete authority. Authority is invalidated through the normal lifecycle and old observed evidence is tested against tombstone non-resurrection. Cross-store mutation is not claimed to be a snapshot or safe concurrent reincarnation.
+A partial invocation-local TypeInfo map demonstrates that Health preserves existing authority outside its relationship scope. Mirror and locator faults are conditional on the observed version. The ordinary relationship lifecycle tests tombstone non-resurrection independently.
 
 ## Coverage matrix
 
@@ -71,7 +71,7 @@ Names below match report scenarios. All deployed assertions have independent exa
 | Stale false-positive postings                  | phantom title posting yields []; finally restore canonical title indexes                                                                                                            | IAM fault + normal ORM list                            |
 | Structured/text/identity Health                | missing indexes independently detected; preview non-destructive; protected monitor apply restores no issues and no unsupported capabilities                                         | Exact owned fixture + real Health store                |
 | Relationship Health                            | missing incoming mirror/locator repaired from authority; preview leaves missing entry absent; invalidated authority not revived                                                     | Conditional exact driver fault + ORM Health primitives |
-| Orphan/schema drift                            | strong canonical absence and guarded cleanup; reuse no old edges; old/new definition preview, explicit schema apply, non-resurrection                                               | IAM, invocation-local schema drift                     |
+| Orphans and unscoped relationships | Strong canonical absence and guarded cleanup, preserved unscoped authority and tombstone non-resurrection | IAM and invocation-local model projection |
 | Static restrictions                            | denied type CRUD; hidden field filter/OR/NOT/order/projection/subquery; denied update; incompatible scalar types; request-only type rejected; implicit primary denial before any IO | RPC + private static TypeInfo variation                |
 | Public/protected routing                       | hello public; protected diagnostic read route rejects anonymous/forged bearer with 401; private helper has no HTTP route; successful support invocation proves existing IAM path    | Actual HTTP/Lambda boundaries                          |
 | MCP and file integration                       | only read-only application tools; no public Health repair tool; one conditional S3 upload/exact download/finally delete through existing file driver                                | HTTP MCP discovery + IAM S3 driver                     |
@@ -143,3 +143,32 @@ This visits only the reconstructed complete mutation inventory, exact reservatio
 Local rehearsal initially produced 34 PASS/2 FAIL: numeric-primary comparison with a string returned `{valid:false,error:{code:"NONE"},errorMap:{}}`, and an update of `CommunityMember.immutableLabel` returned INVALID_TYPE after losing the denial reason. The focused fixes preserve scalar validation descriptors in `validateSearchFields` and propagate the first denied field operation in `validateTypeOperationAllowed`. They do not allow previously denied requests or change query strategies. Nearby JSON regressions retain these reproductions for owner review. The runner/router rehearsal additionally found that the demo error filter hid typed cursor/order codes; it now exposes only known IndexQueryErrorCode values. These are diagnostic corrections, not an authorization or query-planning refactor. Final local results are recorded in the completed implementation plan. No cloud execution is implied by this record.
 
 The owner-authorized planner correction admits bounded lazy expansions to conjunction selectivity probes instead of automatically letting a broad exact scope win. It preserves selective singleton/text drivers, passive diagnostics, bounded replay and logical positions. The regression assertions and fixture size were not changed; the [archived regression findings](../../planning/complete/issue-433-live-cloud-e2e.md#historical-planner-selectivity-regression) record the original evidence and added native and generic coverage.
+
+
+## Scheduled Health and deployment readiness
+
+The deployment installs one IAM-only worker with concurrency set to one. It
+uses the demo API bundle and authoritative persisted map, then runs one apply
+pass every 15 minutes. Each invocation budgets 25 canonical items, 40
+deterministic index records and 8 repair attempts. It uses the existing index
+and Health tables and grants canonical read access only. The public MCP Health
+preview has its own checkpoint.
+
+`yarn test:live:local` invokes the same worker handler with isolated in-memory
+drivers. It removes existing Person and Car index entries, then exercises
+bounded resume, interleaved preview, independent sample counts, RPC-shaped
+listing, filtered cursors, canonical snapshots and the valid Person–Car edge.
+
+The automatic deployment job verifies the selected Lambda and public API/app
+revisions. It scans up to eight existing canonical records per type, checks
+every sampled identity membership and checks up to two ordinary RPC list
+pages per type. A zero-row canonical sample is recorded separately. A nonempty
+sample with missing memberships fails the job even if the list itself is
+nonempty. The sample covers only the records it checked. The manual `#433`
+cloud confirmation retains its own dispatch and fixture lifecycle.
+
+After an authorized deployment, verify the EventBridge target and inspect the
+worker's CloudWatch logs for scheduled apply passes and advancing run IDs or
+pass numbers. Use the readiness report and consumer pages to confirm existing
+data is visible. Live damage injection and live repair verification require
+separate owner authorization.

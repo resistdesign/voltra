@@ -1,12 +1,8 @@
 import { FC, useState } from "react";
-import {
-  DEMO_HEALTH_MCP_ROUTE_PATH,
-  DOMAINS,
-} from "../../../common/Constants";
+import { DEMO_HEALTH_MCP_ROUTE_PATH, DOMAINS } from "../../../common/Constants";
 
 const MCP_PROTOCOL_VERSION = "2026-07-28";
-const HEALTH_MCP_ENDPOINT =
-  `https://${DOMAINS.API}${DEMO_HEALTH_MCP_ROUTE_PATH}`;
+const HEALTH_MCP_ENDPOINT = `https://${DOMAINS.API}${DEMO_HEALTH_MCP_ROUTE_PATH}`;
 
 type HealthPreviewResult = {
   runId: string;
@@ -15,9 +11,6 @@ type HealthPreviewResult = {
   orphanFindingCount: number;
   confirmedOrphanCount: number;
   repairedCount: number;
-  schemaDriftFindingCount: number;
-  confirmedSchemaDriftCount: number;
-  schemaReconciledItemCount: number;
   missingIndexFindingCount: number;
   reindexedItemCount: number;
   slowOperationFindingCount: number;
@@ -57,8 +50,7 @@ export const HealthDemo: FC = () => {
             name: "healthPreview",
             arguments: {},
             _meta: {
-              "io.modelcontextprotocol/protocolVersion":
-                MCP_PROTOCOL_VERSION,
+              "io.modelcontextprotocol/protocolVersion": MCP_PROTOCOL_VERSION,
               "io.modelcontextprotocol/clientInfo": {
                 name: "Voltra Health Demo",
                 version: "1.0.0",
@@ -136,10 +128,6 @@ export const HealthDemo: FC = () => {
             <tr>
               <td>Confirmed orphans</td>
               <td>{result.confirmedOrphanCount}</td>
-            </tr>
-            <tr>
-              <td>Schema drift findings</td>
-              <td>{result.schemaDriftFindingCount}</td>
             </tr>
             <tr>
               <td>Missing/mismatched index findings</td>

@@ -24,6 +24,7 @@ import {
 } from "../common/DemoCollections";
 import { INDEXING_TABLE_ENV_VAR } from "../common/IndexingTable";
 import { HEALTH_TABLE_ENV_VAR } from "../common/HealthTable";
+import { DEMO_HEALTH_EVENT } from "../api/healthPass";
 
 const moduleDirname =
   typeof __dirname === "string"
@@ -131,35 +132,122 @@ export const IaC = new SimpleCFT({
       keys: { id: "HASH" },
     });
 
+    const tables = Object.fromEntries(
+      DEMO_COLLECTION_TYPE_NAMES.map((type) => [
+        `TABLE_${type.toUpperCase()}`,
+        { Ref: `${type}Table` },
+      ]),
+    );
+    const dataEnvironment = {
+      NODE_OPTIONS: "--enable-source-maps",
+      ...tables,
+      [INDEXING_TABLE_ENV_VAR]: { Ref: indexingTableId },
+      [HEALTH_TABLE_ENV_VAR]: { Ref: healthTableId },
+    };
     cft.applyPack(addCloudFunction, {
       id: IDS.API.FUNCTION,
       environment: {
         Variables: {
-          NODE_OPTIONS: "--enable-source-maps",
+          ...dataEnvironment,
           CLIENT_ORIGIN: `https://${DOMAINS.APP}`,
           DEV_CLIENT_ORIGIN: `https://${DOMAINS.APP_LOCAL}:4321`,
-          S3_API_BUCKET_NAME: {
-            Ref: IDS.API.FILE_STORAGE,
-          },
-          ...DEMO_COLLECTION_TYPE_NAMES.reduce<Record<string, { Ref: string }>>(
-            (acc, typeName) => {
-              acc[`TABLE_${typeName.toUpperCase()}`] = {
-                Ref: `${typeName}Table`,
-              };
-              return acc;
-            },
-            {},
-          ),
-          [INDEXING_TABLE_ENV_VAR]: {
-            Ref: indexingTableId,
-          },
-          [HEALTH_TABLE_ENV_VAR]: {
-            Ref: healthTableId,
-          },
+          S3_API_BUCKET_NAME: { Ref: IDS.API.FILE_STORAGE },
         },
       },
       runtime: "nodejs20.x" as any,
       memorySize: 512,
+    });
+    cft.applyPack(addCloudFunction, {
+      id: "DemoHealthFunction",
+      environment: { Variables: dataEnvironment },
+      handler: "index.healthHandler",
+      code: {
+        ZipFile:
+          'exports.healthHandler = async () => ({ status: "awaiting code activation" });',
+      },
+      runtime: "nodejs20.x" as any,
+      memorySize: 512,
+      timeout: 120,
+      policies: [
+        {
+          PolicyName: "demo-index-health",
+          PolicyDocument: {
+            Version: "2012-10-17",
+            Statement: [
+              {
+                Effect: "Allow",
+                Action: [
+                  "dynamodb:GetItem",
+                  "dynamodb:BatchGetItem",
+                  "dynamodb:Scan",
+                ],
+                Resource: DEMO_COLLECTION_TYPE_NAMES.map((type) => ({
+                  "Fn::GetAtt": [`${type}Table`, "Arn"],
+                })),
+              },
+              {
+                Effect: "Allow",
+                Action: [
+                  "dynamodb:GetItem",
+                  "dynamodb:BatchGetItem",
+                  "dynamodb:Query",
+                  "dynamodb:Scan",
+                  "dynamodb:PutItem",
+                  "dynamodb:UpdateItem",
+                  "dynamodb:DeleteItem",
+                  "dynamodb:BatchWriteItem",
+                ],
+                Resource: [
+                  { "Fn::GetAtt": [indexingTableId, "Arn"] },
+                  { "Fn::Sub": "${IndexingTable.Arn}/index/*" },
+                  { "Fn::GetAtt": [healthTableId, "Arn"] },
+                ],
+              },
+            ],
+          },
+        },
+      ],
+    });
+    cft.patch({
+      Resources: {
+        DemoHealthFunction: { Properties: { ReservedConcurrentExecutions: 1 } },
+        DemoHealthSchedule: {
+          Type: "AWS::Events::Rule",
+          Properties: {
+            ScheduleExpression: "rate(15 minutes)",
+            State: "ENABLED",
+            Targets: [
+              {
+                Arn: { "Fn::GetAtt": ["DemoHealthFunction", "Arn"] },
+                Id: "Health",
+                Input: JSON.stringify(DEMO_HEALTH_EVENT),
+                RetryPolicy: {
+                  MaximumEventAgeInSeconds: 300,
+                  MaximumRetryAttempts: 0,
+                },
+              },
+            ],
+          },
+        },
+        DemoHealthInvocation: {
+          Type: "AWS::Lambda::Permission",
+          Properties: {
+            Action: "lambda:InvokeFunction",
+            FunctionName: { Ref: "DemoHealthFunction" },
+            Principal: "events.amazonaws.com",
+            SourceArn: { "Fn::GetAtt": ["DemoHealthSchedule", "Arn"] },
+          },
+        },
+        DemoHealthAsync: {
+          Type: "AWS::Lambda::EventInvokeConfig",
+          Properties: {
+            FunctionName: { Ref: "DemoHealthFunction" },
+            Qualifier: "$LATEST",
+            MaximumEventAgeInSeconds: 300,
+            MaximumRetryAttempts: 0,
+          },
+        },
+      },
     });
   })
   .applyPack(addGateway, {
@@ -183,6 +271,11 @@ export const IaC = new SimpleCFT({
         Value: {
           Ref: IDS.API.FUNCTION,
         },
+      },
+      DemoHealthFunctionName: {
+        Description:
+          "AWS Lambda function for the trusted scheduled demo Health pass.",
+        Value: { Ref: "DemoHealthFunction" },
       },
       MCPDemoEndpoint: {
         Description: "Public read-only MCP endpoint for the Voltra demo API.",

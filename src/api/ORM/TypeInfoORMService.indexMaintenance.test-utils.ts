@@ -655,17 +655,6 @@ export const runSharedStructuredDocumentIdentityScenario = async () => {
     structuredVersion: orphanVersion,
   });
   const afterOrphanCleanup = await snapshot();
-  await orm.indexItemIndexes("Book", { id, rating: 3 });
-  const removedVersion = (
-    await values.documents?.list?.({ limit: 10 })
-  )?.documents.find((doc) => doc.typeName === "Book")?.version;
-  const previousDescriptor = orm
-    .getIndexMaintenanceTypeDescriptors()
-    .find((doc) => doc.typeName === "Book")!;
-  const removedCleanup = await orm.cleanupRemovedTypeIndexState(id, {
-    previousDescriptor,
-    structuredVersion: removedVersion,
-  });
   return {
     afterIndex,
     afterUpdates,
@@ -674,7 +663,5 @@ export const runSharedStructuredDocumentIdentityScenario = async () => {
     afterRemove,
     afterOrphanCleanup,
     cleanupStatus: cleanup.status,
-    afterRemovedTypeCleanup: await snapshot(),
-    removedCleanupStatus: removedCleanup.status,
   };
 };

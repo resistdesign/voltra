@@ -9,9 +9,13 @@ import {
   PRIMITIVE_ERROR_MESSAGE_CONSTANTS,
   TypeInfoORMServiceError,
 } from "../../src/common";
-import { ROUTE_MAP_WITH_DB } from "./routeMap";
+import { DEMO_ORM_CONFIG, ROUTE_MAP_WITH_DB } from "./routeMap";
 import { handlePrivateSupport } from "../testing/drivers/nativeSupport";
 import { isPrivateSupportEvent } from "../testing/privateEvent";
+import { demoHealthStore } from "./health";
+import { createDemoHealthHandler } from "./healthPass";
+import { readDemoListReadiness } from "./readiness";
+
 declare const __VOLTRA_DEPLOYED_REVISION__: string;
 
 const allowedErrors = new Set<string>([
@@ -55,6 +59,18 @@ const allowClientError = (error: unknown): boolean => {
  * Cloud function entrypoint that delegates to the shared router and route map.
  */
 export const handler = async (event: any): Promise<CloudFunctionResponse> => {
+  if (
+    event &&
+    Object.keys(event).length === 1 &&
+    event.voltraReadiness === true
+  ) {
+    const samples = await readDemoListReadiness(DEMO_ORM_CONFIG);
+    return {
+      statusCode: 200,
+      headers: {},
+      body: JSON.stringify({ revision: __VOLTRA_DEPLOYED_REVISION__, samples }),
+    };
+  }
   if (isPrivateSupportEvent(event)) {
     const result = await handlePrivateSupport(
       event,
@@ -74,3 +90,9 @@ export const handler = async (event: any): Promise<CloudFunctionResponse> => {
     false, // Keep fixture values and raw cursor arguments out of cloud logs.
   );
 };
+
+/** Handler for the IAM-only scheduled worker. */
+export const healthHandler = createDemoHealthHandler(
+  DEMO_ORM_CONFIG,
+  demoHealthStore,
+);

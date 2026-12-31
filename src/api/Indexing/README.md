@@ -354,17 +354,13 @@ deletes remove it even after a missing mirror or partial derived failure. No new
 record family, query collection or infrastructure is added. Index-free configs
 are distinct from standard indexed configs and do not gain imaginary seek costs.
 
-Before using this alpha against existing indexes, rebuild/reindex every canonical
-TypeInfo type through the existing maintenance APIs, including types with no
-indexed user fields. There is no legacy scan fallback for an unbuilt identity
-stream. The normal unified index table/bucket provisioning is sufficient.
-Maintenance descriptors, schema reconciliation and removed-type cleanup include
-membership. Canonical inspection checks the actual term, and bounded ordinary
-term maintenance discovers orphan membership without a mirror. Health repairs
-only after authoritative canonical validation and retains strong-read, version,
-preview/apply and post-cleanup race safeguards. Index maintenance receipts are
-bounded physical positions, never pending query results. No live rebuild is run
-by this implementation.
+A trusted Health worker can restore missing identity memberships in existing
+data, including empty type partitions. Queries use the identity stream for
+indexed list operations. Health walks canonical rows independently and seeks
+the identity partitions of maintained types to discover orphan membership even
+when its mirror is absent. Existing unified index storage is sufficient.
+Repairs retain strong reads, observed mirror-version guards and post-cleanup
+checks. See the [Health setup and verification guide](../../health/README.md).
 
 ### Native relationship sets and Health
 

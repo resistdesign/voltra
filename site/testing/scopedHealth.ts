@@ -32,10 +32,6 @@ export async function confirmScopedHealth(
       unsupportedCapabilities: verified.unsupportedCapabilities,
     };
   };
-  // Schema reconciliation would require a separate explicitly scoped scenario.
-  orm.reconcileStoredTypeIndexesPage = async () => {
-    throw new Error("UNEXPECTED_SCHEMA_RECONCILIATION");
-  };
   const monitor = new TypeInfoORMHealthMonitor({
     orm,
     store,
@@ -43,7 +39,6 @@ export async function confirmScopedHealth(
     indexProbeCount: 0,
     maxCanonicalItemsPerRun: 1,
     maxRepairsPerRun: 1,
-    maxSchemaItemsPerRun: 1,
     indexPageSize: 1,
     retentionPageSize: 1,
   });
@@ -58,8 +53,11 @@ export async function confirmScopedHealth(
   );
   if (!before.issues.length) throw new Error("MISSING_INJECTED_FAULT");
   let apply = await monitor.repair();
-  for (let pass = 1; apply.continuation && pass < 4; pass++)
+  let reindexedItemCount = apply.reindexedItemCount;
+  for (let pass = 1; apply.continuation && pass < 4; pass++) {
     apply = await monitor.repair();
+    reindexedItemCount += apply.reindexedItemCount;
+  }
   if (apply.continuation) throw new Error("SCOPED_HEALTH_APPLY_BUDGET");
   equal((await orm.verifyStoredItemIndexesForMaintenance(type, id)).issues, []);
   return {
@@ -67,6 +65,6 @@ export async function confirmScopedHealth(
       missingIndexFindingCount: preview.missingIndexFindingCount,
       reindexedItemCount: preview.reindexedItemCount,
     },
-    apply: { reindexedItemCount: apply.reindexedItemCount },
+    apply: { reindexedItemCount },
   };
 }

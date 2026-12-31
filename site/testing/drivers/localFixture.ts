@@ -8,9 +8,12 @@ import { TypeInfoORMService } from "../../../src/api/ORM/TypeInfoORMService";
 import { DemoCollectionTypeInfoMap } from "../../common/DemoCollections";
 import { fixtureManifest } from "../fixtures";
 
-export async function localFixture(run: string) {
-  const m = fixtureManifest(run),
-    drivers = new Map<string, InMemoryDataItemDBDriver<any, string>>();
+export async function localFixture(
+  run: string,
+  selection?: Pick<ReturnType<typeof fixtureManifest>, "rows" | "edges">,
+) {
+  const m = selection ?? fixtureManifest(run);
+  const drivers = new Map<string, InMemoryDataItemDBDriver<any, string>>();
   const getDriver = (type: string) => {
     if (!drivers.has(type))
       drivers.set(

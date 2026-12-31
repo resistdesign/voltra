@@ -11,7 +11,7 @@ import {
   type HealthRecord,
 } from "@resistdesign/voltra/health";
 
-// Use the same fully configured ORM dependencies as the application API.
+// Use the authoritative persisted model map and the same drivers as the API.
 declare const orm: TypeInfoORMService;
 
 // Health uses one normal driver-backed record collection.
@@ -23,13 +23,11 @@ const store = new DriverHealthStore(healthDriver);
 const monitor = new TypeInfoORMHealthMonitor({
   orm,
   store,
-  // Keep a deterministic sweep for guaranteed eventual coverage.
+  repairMode: "apply",
+  maxCanonicalItemsPerRun: 25,
+  // Keep a deterministic sweep for complete traversal.
   maxIndexDocumentsPerRun: 100,
-  // Add bounded opportunistic probes for faster discovery in large indexes.
-  indexProbeCount: 3,
-  maxProbeIndexDocumentsPerRun: 300,
   maxRepairsPerRun: 20,
-  maxSchemaItemsPerRun: 100,
 });
 
 // Attach once in the application process. Only slow or failed operations are
@@ -44,20 +42,23 @@ operationRecorder.attach(orm);
 export const previewHealth = async () => monitor.preview();
 
 // Suitable for a frequent scheduled job (for example every 15 minutes).
-// Each call performs bounded random probes plus a resumable deterministic sweep.
+// Serialize apply invocations for this index. Reuse its Health store to resume.
 export const runHealthJob = async () => monitor.repair();
+export const readApplyProgress = async () => monitor.progress("apply");
 
-// The same monitor can be exposed to agents through Voltra's native MCP
-// RouteMap integration. Authentication/roles remain application-owned.
+// Expose preview and its progress to authorized operators with a separate checkpoint.
+const diagnostics = new TypeInfoORMHealthMonitor({
+  orm,
+  store,
+  repairMode: "preview",
+});
 export const addHealthMCP = (routeMap: RouteMap): RouteMap =>
   addTypeInfoORMHealthMCPToRouteMap(routeMap, {
-    monitor,
+    monitor: diagnostics,
     path: "health-mcp",
     name: "My App Health",
     version: "1.0.0",
     authConfig: {
       allowedRoles: ["HealthAdmin"],
     },
-    // Destructive MCP repair is deliberately opt-in.
-    enableRepairTool: true,
   });
