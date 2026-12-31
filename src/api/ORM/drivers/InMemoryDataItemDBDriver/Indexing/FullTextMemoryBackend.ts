@@ -84,16 +84,16 @@ export class FullTextMemoryBackend
     });
   }
 
-  private documentFieldKey(docId: DocId, indexField: string): string {
+  private documentFieldKey = (docId: DocId, indexField: string): string => {
     return JSON.stringify([encodeIndexScalarIdentity(docId), indexField]);
-  }
+  };
 
-  private setMembership(
+  private setMembership = (
     docId: DocId,
     indexField: string,
     token: string,
     present: boolean,
-  ): void {
+  ): void => {
     const key = this.documentFieldKey(docId, indexField);
     const state = this.documentFields.get(key);
     if (present) {
@@ -108,13 +108,13 @@ export class FullTextMemoryBackend
       state.tokens.delete(token);
       if (!state.tokens.size && !state.content) this.documentFields.delete(key);
     }
-  }
+  };
 
-  private syncMembership(
+  private syncMembership = (
     docId: DocId,
     indexField: string,
     token: string,
-  ): void {
+  ): void => {
     this.setMembership(
       docId,
       indexField,
@@ -122,13 +122,13 @@ export class FullTextMemoryBackend
       this.LossyIndex.hasPosting(token, indexField, docId) ||
         !!this.ExactIndex.getPositions(token, indexField, docId),
     );
-  }
+  };
 
-  private async applyDocumentMutation(
+  private applyDocumentMutation = async (
     docId: DocId,
     indexField: string,
     mutation: FullTextDocumentMutation,
-  ): Promise<void> {
+  ): Promise<void> => {
     const affected = new Set<string>();
 
     for (const token of mutation.removeLossyTokens) {
@@ -174,7 +174,7 @@ export class FullTextMemoryBackend
     state.content = mutation.normalizedContent;
     if (state.content || state.tokens.size) this.documentFields.set(key, state);
     else this.documentFields.delete(key);
-  }
+  };
 
   /** Apply generic full-text document semantics to in-memory persistence. */
   reconcileDocumentArtifacts = (
@@ -327,15 +327,15 @@ export class FullTextMemoryBackend
    * @param keys Token keys to load positions for.
    * @returns Positions arrays aligned with the input keys.
    */
-  async batchLoadExactPositions(
+  batchLoadExactPositions = async (
     keys: DocTokenKey[],
-  ): Promise<(number[] | undefined)[]> {
+  ): Promise<(number[] | undefined)[]> => {
     return Promise.all(
       keys.map(({ docId, indexField, token }) =>
         this.loadExactPositions(token, indexField, docId),
       ),
     );
-  }
+  };
 
   /**
    * Load token stats for a token.
@@ -360,39 +360,39 @@ export class FullTextMemoryBackend
    * @param token Token value to check.
    * @returns True when the document contains the token.
    */
-  async hasDocToken(
+  hasDocToken = async (
     docId: DocId,
     indexField: string,
     token: string,
-  ): Promise<boolean> {
+  ): Promise<boolean> => {
     return (
       this.documentFields
         .get(this.documentFieldKey(docId, indexField))
         ?.tokens.has(token) ?? false
     );
-  }
+  };
 
   /**
    * Batch check whether documents contain tokens.
    * @param keys Token keys to check.
    * @returns Booleans aligned with the input keys.
    */
-  async batchHasDocTokens(keys: DocTokenKey[]): Promise<boolean[]> {
+  batchHasDocTokens = async (keys: DocTokenKey[]): Promise<boolean[]> => {
     return Promise.all(
       keys.map(({ docId, indexField, token }) =>
         this.hasDocToken(docId, indexField, token),
       ),
     );
-  }
+  };
 
   /**
    * Enumerate indexed document/field pairs for bounded maintenance.
    * @param options Paging options.
    * @returns A deterministic page of text-index document mirrors.
    */
-  async listDocuments(
+  listDocuments = async (
     options: TextIndexDocumentListOptions = {},
-  ): Promise<TextIndexDocumentPage> {
+  ): Promise<TextIndexDocumentPage> => {
     const page = this.documentFields.page({
       limit: Math.max(1, options.limit ?? 100),
       after: options.cursor,
@@ -408,7 +408,7 @@ export class FullTextMemoryBackend
           ? this.documentFieldKey(last.docId, last.indexField)
           : undefined,
     };
-  }
+  };
 
   /**
    * Read normalized indexed content reconstructed from exact token positions.
@@ -416,10 +416,10 @@ export class FullTextMemoryBackend
    * @param indexField Fully qualified persisted index field.
    * @returns Normalized indexed content, or undefined when missing.
    */
-  async readDocumentIndex(
+  readDocumentIndex = async (
     docId: DocId,
     indexField: string,
-  ): Promise<string | undefined> {
+  ): Promise<string | undefined> => {
     const state = this.documentFields.get(
       this.documentFieldKey(docId, indexField),
     );
@@ -446,7 +446,7 @@ export class FullTextMemoryBackend
       .join(" ");
 
     return tokenize(normalized).normalized || undefined;
-  }
+  };
 
   /**
    * Remove every in-memory text-index artifact for one document/field pair.
@@ -454,7 +454,10 @@ export class FullTextMemoryBackend
    * @param indexField Fully qualified persisted index field.
    * @returns Promise resolved when cleanup is complete.
    */
-  async removeDocumentIndex(docId: DocId, indexField: string): Promise<void> {
+  removeDocumentIndex = async (
+    docId: DocId,
+    indexField: string,
+  ): Promise<void> => {
     const key = this.documentFieldKey(docId, indexField);
     const state = this.documentFields.get(key);
     for (const token of state?.tokens ?? []) {
@@ -462,5 +465,5 @@ export class FullTextMemoryBackend
       this.ExactIndex.removePositions(token, indexField, docId);
     }
     this.documentFields.delete(key);
-  }
+  };
 }

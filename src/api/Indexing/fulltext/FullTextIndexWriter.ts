@@ -203,12 +203,12 @@ export class FullTextIndexWriter implements DocumentIndexWriter {
   ) {}
 
   /** Inspect expected and mirror-attributable postings and optionally reconcile their actual state. */
-  async reconcileDocumentArtifacts(
+  reconcileDocumentArtifacts = async (
     docId: DocId,
     indexField: string,
     content: string,
     repair: boolean,
-  ): Promise<boolean | undefined> {
+  ): Promise<boolean | undefined> => {
     if (!this.dependencies.loadDocumentArtifacts) return undefined;
     const mirror = await this.dependencies.loadDocumentContent(
       docId,
@@ -246,7 +246,7 @@ export class FullTextIndexWriter implements DocumentIndexWriter {
       });
     }
     return matches;
-  }
+  };
 
   async writeDocument(
     document: DocumentRecord,

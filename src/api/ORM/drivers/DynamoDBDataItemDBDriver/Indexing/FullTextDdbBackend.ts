@@ -310,12 +310,12 @@ export class FullTextDdbWriter {
     return typeof raw === "string" ? raw : undefined;
   }
 
-  private async loadPersistedIndexState(
+  private loadPersistedIndexState = async (
     docId: DocId,
     indexField: string,
     lossyTokens: string[],
     exactTokens: string[],
-  ): Promise<FullTextDocumentState> {
+  ): Promise<FullTextDocumentState> => {
     const postingKey = (token: string, kind: "lossy" | "exact") => ({
       pk: encodeTokenKey(indexField, token, kind),
       sk: encodeTokenDocSortKey(docId),
@@ -385,7 +385,7 @@ export class FullTextDdbWriter {
         return [{ token, positions }];
       }),
     };
-  }
+  };
 
   protected async applyDocumentMutation(
     docId: DocId,

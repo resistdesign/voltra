@@ -253,11 +253,11 @@ export class FullTextS3Backend
     await this.updateTokenStats(indexField, token, -1);
   }
 
-  private async applyDocumentMutation(
+  private applyDocumentMutation = async (
     docId: DocId,
     indexField: string,
     mutation: FullTextDocumentMutation,
-  ): Promise<void> {
+  ): Promise<void> => {
     const previous = (await this.loadState(docId, indexField)) ?? {
       lossyTokens: [],
       exactTokens: [],
@@ -295,7 +295,7 @@ export class FullTextS3Backend
         indexField,
       } satisfies StoredDocumentState);
     }
-  }
+  };
 
   reconcileDocumentArtifacts = (
     docId: DocId,
