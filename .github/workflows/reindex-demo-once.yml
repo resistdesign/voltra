@@ -1,0 +1,76 @@
+name: One-time demo identity reindex (2026-12-31)
+
+on:
+  push:
+    branches:
+      - ops/reindex-demo-2026-12-31
+    paths:
+      - ".github/workflows/reindex-demo-once.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: voltra-demo-production
+  cancel-in-progress: false
+
+jobs:
+  reindex:
+    if: ${{ github.event.head_commit.message == 'ops: run authorized one-time demo identity reindex' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      AWS_REGION: us-east-1
+      AWS_STACK_NAME: ${{ secrets.AWS_STACK_NAME }}
+      EXPECTED_REVISION: e4928a6344f6e24ca11e63cdcb44500c0d2529c5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20.x
+          cache: yarn
+      - name: Confirm deployed contract and unchanged core source
+        shell: bash
+        run: |
+          set -euo pipefail
+          git diff --exit-code "$EXPECTED_REVISION" HEAD -- src site/common site/api/routeMap.ts site/api/indexing.ts site/api/health.ts site/api/ddbClient.ts site/api/drivers package.json yarn.lock
+          node --input-type=module -e '
+            const r = await fetch("https://api.voltra.app/revision", { method: "POST", headers: {"content-type":"application/json"}, body:"[]" });
+            if (!r.ok) throw new Error("Unable to confirm live API revision");
+            const result = await r.json();
+            if (result.revision !== process.env.EXPECTED_REVISION || result.contract !== "set-orm-v3-authority-locator") throw new Error("Live revision or contract mismatch");
+            console.log("Confirmed live API revision " + result.revision);
+          '
+      - name: Install dependencies
+        run: yarn install --frozen-lockfile
+        env:
+          CI: true
+      - name: Build demo TypeInfo
+        run: yarn site:build:demo-types
+      - name: Configure existing AWS credentials
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          aws-region: ${{ env.AWS_REGION }}
+          role-session-name: voltra-demo-identity-reindex
+      - name: Resolve and validate exact demo table mapping
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$AWS_STACK_NAME" == "VoltraDemoAPI" ]]
+          [[ "$(aws sts get-caller-identity --query Account --output text)" == "392431797102" ]]
+          table() {
+            local value
+            value="$(aws cloudformation describe-stack-resource --stack-name "$AWS_STACK_NAME" --logical-resource-id "$1" --query StackResourceDetail.PhysicalResourceId --output text)"
+            [[ "$value" == VoltraDemoAPI-"$1"-* ]]
+            echo "$value"
+          }
+          echo "TABLE_PERSON=$(table PersonTable)" >> "$GITHUB_ENV"
+          echo "TABLE_CAR=$(table CarTable)" >> "$GITHUB_ENV"
+          echo "INDEXING_TABLE=$(table IndexingTable)" >> "$GITHUB_ENV"
+          echo "HEALTH_TABLE=$(table HealthTable)" >> "$GITHUB_ENV"
+      - name: Reindex stored people and cars with Voltra ORM
+        run: yarn tsx ./site/api/reindexDemoOnce.ts
