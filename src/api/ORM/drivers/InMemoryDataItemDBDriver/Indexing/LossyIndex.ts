@@ -139,6 +139,13 @@ export class LossyIndex {
     }
   }
 
+  /** Point-check a posting without copying the token's document list. */
+  hasPosting(token: string, indexField: string, docId: DocId): boolean {
+    const list = this.postings.get(this.buildTokenKey(indexField, token));
+    if (!list) return false;
+    return list[findStartIndex(list, docId) - 1] === docId;
+  }
+
   /**
    * Add a document by inserting postings for each unique token.
    * @param docId Document id to add.

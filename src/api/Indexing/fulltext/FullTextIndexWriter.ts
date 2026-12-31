@@ -16,6 +16,8 @@ export type FullTextDocumentState = {
   lossyTokens: string[];
   /** Exact token positions currently represented by the index. */
   exactTokens: FullTextExactTokenState[];
+  /** Observed reverse membership when stored separately from postings. */
+  membershipTokens?: string[];
 };
 
 /** Storage-neutral mutation planned for one indexed document field. */
@@ -34,6 +36,10 @@ export type FullTextDocumentMutation = {
   addMembershipTokens: string[];
   /** Document-token membership records that must be removed. */
   removeMembershipTokens: string[];
+  /** Logical frequency changes when rewriting independently damaged postings. */
+  frequencyChanges?: { add: string[]; remove: string[] };
+  /** Complete mirror state during physical reconciliation. */
+  reconciledState?: FullTextDocumentState;
 };
 
 /**
@@ -87,9 +93,7 @@ const buildPositionMap = (tokens: string[]): Map<string, number[]> => {
   return positions;
 };
 
-const exactStateMap = (
-  state: FullTextDocumentState,
-): Map<string, number[]> =>
+const exactStateMap = (state: FullTextDocumentState): Map<string, number[]> =>
   new Map(state.exactTokens.map(({ token, positions }) => [token, positions]));
 
 const positionsEqual = (left: number[], right: number[]): boolean =>
@@ -123,14 +127,13 @@ export const planFullTextDocumentMutation = (
   const nextLossy = new Set(next.lossyTokens);
   const previousExact = exactStateMap(previous);
   const nextExact = exactStateMap(next);
-  const previousMembership = new Set([
-    ...previous.lossyTokens,
-    ...previousExact.keys(),
-  ]);
-  const nextMembership = new Set([
-    ...next.lossyTokens,
-    ...nextExact.keys(),
-  ]);
+  const previousMembership = new Set(
+    previous.membershipTokens ?? [
+      ...previous.lossyTokens,
+      ...previousExact.keys(),
+    ],
+  );
+  const nextMembership = new Set([...next.lossyTokens, ...nextExact.keys()]);
 
   const addLossyTokens = Array.from(nextLossy).filter(
     (token) => !previousLossy.has(token),
@@ -146,9 +149,7 @@ export const planFullTextDocumentMutation = (
     positions,
   })).filter(({ token, positions }) => {
     const previousPositions = previousExact.get(token);
-    return (
-      !previousPositions || !positionsEqual(previousPositions, positions)
-    );
+    return !previousPositions || !positionsEqual(previousPositions, positions);
   });
 
   const addMembershipTokens = Array.from(nextMembership).filter(
@@ -200,6 +201,52 @@ export class FullTextIndexWriter implements DocumentIndexWriter {
   constructor(
     private readonly dependencies: FullTextDocumentWriterDependencies,
   ) {}
+
+  /** Inspect expected and mirror-attributable postings and optionally reconcile their actual state. */
+  async reconcileDocumentArtifacts(
+    docId: DocId,
+    indexField: string,
+    content: string,
+    repair: boolean,
+  ): Promise<boolean | undefined> {
+    if (!this.dependencies.loadDocumentArtifacts) return undefined;
+    const mirror = await this.dependencies.loadDocumentContent(
+      docId,
+      indexField,
+    );
+    const previous = buildFullTextDocumentState(mirror ?? "");
+    const next = buildFullTextDocumentState(content);
+    const actual = await this.dependencies.loadDocumentArtifacts(
+      docId,
+      indexField,
+      mergeCandidateTokens(previous, next),
+    );
+    const mutation = planFullTextDocumentMutation(actual, next);
+    const matches =
+      mirror === next.normalizedContent &&
+      !mutation.addLossyTokens.length &&
+      !mutation.removeLossyTokens.length &&
+      !mutation.putExactTokens.length &&
+      !mutation.removeExactTokens.length &&
+      !mutation.addMembershipTokens.length &&
+      !mutation.removeMembershipTokens.length;
+    if (!matches && repair) {
+      const logicalChange = planFullTextDocumentMutation(previous, next);
+      await this.dependencies.applyDocumentMutation(docId, indexField, {
+        ...mutation,
+        reconciledState: next,
+        ...(mirror === undefined
+          ? {}
+          : {
+              frequencyChanges: {
+                add: logicalChange.addLossyTokens,
+                remove: logicalChange.removeLossyTokens,
+              },
+            }),
+      });
+    }
+    return matches;
+  }
 
   async writeDocument(
     document: DocumentRecord,

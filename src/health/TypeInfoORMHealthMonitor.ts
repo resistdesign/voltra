@@ -71,8 +71,6 @@ export type TypeInfoORMHealthProgressResult = {
   relationshipComplete: boolean;
   /** Whether canonical-item inspection is complete. */
   canonicalComplete: boolean;
-  /** Whether confirmed schema reconciliation is complete. */
-  schemaReconcileComplete: boolean;
   /** Type names encountered in the most recent structured-index pass. */
   structuredTypeNames: string[];
   /** Type names encountered in the most recent text-index pass. */
@@ -81,7 +79,7 @@ export type TypeInfoORMHealthProgressResult = {
   canonicalTypeName?: string;
   /** True when Health retention has more records to inspect opportunistically. */
   retentionPending: boolean;
-  /** True when the actual index/schema audit requires another bounded pass. */
+  /** True when the actual index audit requires another bounded pass. */
   continuation: boolean;
   /** Last persisted update timestamp for the logical cycle/checkpoint. */
   updatedAt?: number;
@@ -152,15 +150,9 @@ export type TypeInfoORMHealthMonitorRunResult = {
   orphanFindingCount: number;
   /** Findings confirmed with strongly consistent canonical reads. */
   confirmedOrphanCount: number;
-  /** Guarded orphan/removed-type repairs completed. */
+  /** Guarded orphan, obsolete-field and relationship repairs completed. */
   repairedCount: number;
-  /** Index-relevant TypeInfo schema changes observed. */
-  schemaDriftFindingCount: number;
-  /** Schema changes confirmed across repeated monitor runs. */
-  confirmedSchemaDriftCount: number;
-  /** Canonical items reconciled to the confirmed current schema. */
-  schemaReconciledItemCount: number;
-  /** Canonical items found with missing or mismatched current index state. */
+  /** Canonical items with observed index discrepancies. */
   missingIndexFindingCount: number;
   /** Canonical items reindexed from fresh stored state during this run. */
   reindexedItemCount: number;
@@ -174,7 +166,7 @@ export type TypeInfoORMHealthMonitorRunResult = {
   suspiciousCount: number;
   /** Expired Health records removed during bounded retention cleanup. */
   expiredRecordCount: number;
-  /** True when the current index/schema audit cycle requires another run. Retention cleanup continues opportunistically without blocking audit completion. */
+  /** True when the current index audit cycle requires another run. Retention cleanup continues opportunistically without blocking audit completion. */
   continuation: boolean;
 };
 
@@ -192,8 +184,6 @@ export type TypeInfoORMHealthMonitorOptions = {
   random?: () => number;
   /** Maximum destructive repairs applied in one run. */
   maxRepairsPerRun?: number;
-  /** Maximum canonical items reindexed for schema reconciliation in one run. */
-  maxSchemaItemsPerRun?: number;
   /** Maximum canonical items inspected for missing indexes in one run. */
   maxCanonicalItemsPerRun?: number;
   /** Maximum physical index records requested per backend page. */
@@ -239,10 +229,6 @@ type AuditCheckpointData = {
   relationshipCursor?: string;
   relationshipComplete?: boolean;
   retentionCursor?: string;
-  schemaSignature?: string;
-  schemaTypeName?: string;
-  schemaCursor?: string;
-  schemaReconcileComplete?: boolean;
   canonicalTypeName?: string;
   canonicalCursor?: string;
   canonicalComplete?: boolean;
@@ -256,22 +242,11 @@ type AuditCandidate = {
   source: AuditSource;
   structuredVersion?: number;
   textIndexFields?: string[];
+  obsoleteTextField?: string;
 };
 
-type SchemaDriftState = {
-  baselineDescriptors: TypeInfoORMIndexMaintenanceTypeDescriptor[];
-  currentDescriptors: TypeInfoORMIndexMaintenanceTypeDescriptor[];
-  signature: string;
-  changedTypeNames: string[];
-  removedDescriptors: TypeInfoORMIndexMaintenanceTypeDescriptor[];
-  findingCount: number;
-  confirmedCount: number;
-  confirmed: boolean;
-};
-
-const INDEX_AUDIT_CHECKPOINT_ID = "health:index-audit";
-const INDEX_SCHEMA_BASELINE_ID = "health:index-schema:baseline";
-const INDEX_SCHEMA_CANDIDATE_ID = "health:index-schema:candidate";
+const auditCheckpointId = (mode: TypeInfoORMHealthRepairMode) =>
+  `health:index-audit:${mode}`;
 /**
  * Version of Health's persisted structured/text maintenance cursor contract.
  *
@@ -279,7 +254,7 @@ const INDEX_SCHEMA_CANDIDATE_ID = "health:index-schema:candidate";
  * Voltra release changes the backend cursor contract so persisted checkpoints
  * restart enumeration instead of replaying an incompatible token.
  */
-const INDEX_AUDIT_CURSOR_VERSION = 4;
+const INDEX_AUDIT_CURSOR_VERSION = 5;
 const DEFAULT_RECORD_RETENTION_MS = 7 * 24 * 60 * 60 * 1000;
 
 const identityKey = (typeName: string, docId: DocId): string =>
@@ -322,9 +297,6 @@ const operationStatsId = (record: HealthRecord): string =>
 const operationFindingId = (statsId: string): string =>
   `health:finding:operation:${statsId.slice("health:stats:operation:".length)}`;
 
-const schemaFindingId = (typeName: string): string =>
-  `health:finding:schema:${encodeURIComponent(typeName)}`;
-
 const missingIndexFindingId = (
   typeName: string,
   primaryFieldValue: string | number | boolean | null,
@@ -343,6 +315,11 @@ const inspectionCapabilityFindingId = (
     typeName,
   )}:${capability}`;
 
+const isCurrentFinding = (record: HealthRecord) =>
+  record.kind === "finding" &&
+  record.scope !== "indexSchemaDrift" &&
+  record.scope !== "removedTypeIndex";
+
 const auditProgressFindingId = (source: "structured" | "text"): string =>
   `health:finding:index-audit-progress:${source}`;
 
@@ -353,46 +330,6 @@ const readStringArray = (value: unknown): string[] =>
   Array.isArray(value)
     ? value.filter((entry): entry is string => typeof entry === "string")
     : [];
-
-const schemaSignature = (
-  descriptors: TypeInfoORMIndexMaintenanceTypeDescriptor[],
-): string =>
-  JSON.stringify(
-    descriptors
-      .map((descriptor) => [descriptor.typeName, descriptor.indexFingerprint])
-      .sort(([left], [right]) =>
-        String(left) < String(right)
-          ? -1
-          : String(left) > String(right)
-            ? 1
-            : 0,
-      ),
-  );
-
-const readDescriptorData = (
-  value: unknown,
-): TypeInfoORMIndexMaintenanceTypeDescriptor[] => {
-  if (!Array.isArray(value)) {
-    return [];
-  }
-
-  return value.filter(
-    (entry): entry is TypeInfoORMIndexMaintenanceTypeDescriptor => {
-      if (typeof entry !== "object" || entry === null) {
-        return false;
-      }
-      const record = entry as Record<string, unknown>;
-      return (
-        typeof record.typeName === "string" &&
-        typeof record.primaryField === "string" &&
-        typeof record.qualifiedFieldPrefix === "string" &&
-        typeof record.indexFingerprint === "string" &&
-        Array.isArray(record.structuredFields) &&
-        Array.isArray(record.textFields)
-      );
-    },
-  );
-};
 
 /**
  * Audit and repair TypeInfoORM operational health in bounded scheduled passes.
@@ -430,7 +367,6 @@ export class TypeInfoORMHealthMonitor {
       ),
       random: config.random ?? Math.random,
       maxRepairsPerRun: Math.max(0, config.maxRepairsPerRun ?? 20),
-      maxSchemaItemsPerRun: Math.max(1, config.maxSchemaItemsPerRun ?? 100),
       maxCanonicalItemsPerRun: Math.max(
         1,
         config.maxCanonicalItemsPerRun ?? 100,
@@ -469,7 +405,7 @@ export class TypeInfoORMHealthMonitor {
     let failedRunCount = 0;
 
     for (const record of page.records) {
-      if (record.kind === "finding") {
+      if (isCurrentFinding(record)) {
         if (record.status === "open") {
           openFindingCount += 1;
         } else if (record.status === "confirmed") {
@@ -507,12 +443,14 @@ export class TypeInfoORMHealthMonitor {
     };
   };
 
-  /** Read the active audit-cycle progress without running maintenance work. */
-  progress = async (): Promise<TypeInfoORMHealthProgressResult> => {
+  /** Read audit progress for the requested mode, defaulting to the configured mode. */
+  progress = async (
+    repairMode = this.options.repairMode,
+  ): Promise<TypeInfoORMHealthProgressResult> => {
     const checkpointRecord = await this.store.readRecord(
-      INDEX_AUDIT_CHECKPOINT_ID,
+      auditCheckpointId(repairMode),
     );
-    const checkpoint = await this.readCheckpoint();
+    const checkpoint = await this.readCheckpoint(repairMode);
     const runRecord = checkpoint.runId
       ? await this.store.readRecord(checkpoint.runId)
       : undefined;
@@ -526,11 +464,18 @@ export class TypeInfoORMHealthMonitor {
           ? runData.repairMode
           : undefined,
       passCount: readFiniteNumber(runData.passCount),
-      structuredComplete: checkpoint.structuredComplete === true,
-      textComplete: checkpoint.textComplete === true,
-      relationshipComplete: checkpoint.relationshipComplete === true,
-      canonicalComplete: checkpoint.canonicalComplete === true,
-      schemaReconcileComplete: checkpoint.schemaReconcileComplete === true,
+      structuredComplete:
+        checkpointRecord?.status === "complete" ||
+        checkpoint.structuredComplete === true,
+      textComplete:
+        checkpointRecord?.status === "complete" ||
+        checkpoint.textComplete === true,
+      relationshipComplete:
+        checkpointRecord?.status === "complete" ||
+        checkpoint.relationshipComplete === true,
+      canonicalComplete:
+        checkpointRecord?.status === "complete" ||
+        checkpoint.canonicalComplete === true,
       structuredTypeNames: readStringArray(runData.structuredTypeNames),
       textTypeNames: readStringArray(runData.textTypeNames),
       canonicalTypeName: checkpoint.canonicalTypeName,
@@ -549,7 +494,7 @@ export class TypeInfoORMHealthMonitor {
       cursor: options.cursor,
     });
     const findings = page.records
-      .filter((record) => record.kind === "finding")
+      .filter(isCurrentFinding)
       .filter((record) => !options.status || record.status === options.status)
       .filter(
         (record) => !options.typeName || record.typeName === options.typeName,
@@ -599,7 +544,7 @@ export class TypeInfoORMHealthMonitor {
   ): Promise<TypeInfoORMHealthMonitorRunResult> => {
     const repairMode = options.repairMode ?? this.options.repairMode;
     const now = this.options.now();
-    const checkpoint = await this.readCheckpoint();
+    const checkpoint = await this.readCheckpoint(repairMode);
 
     if (checkpoint.indexCursorVersion !== INDEX_AUDIT_CURSOR_VERSION) {
       checkpoint.indexCursorVersion = INDEX_AUDIT_CURSOR_VERSION;
@@ -637,7 +582,7 @@ export class TypeInfoORMHealthMonitor {
         },
       });
       checkpoint.runId = runId;
-      await this.writeCheckpoint(checkpoint, "running");
+      await this.writeCheckpoint(repairMode, checkpoint, "running");
       runRecord = await this.store.readRecord(runId);
     } else {
       await this.store.updateRecord(runId, {
@@ -666,25 +611,10 @@ export class TypeInfoORMHealthMonitor {
     );
 
     try {
-      const schemaState = await this.evaluateSchemaDrift(now, runId);
-
-      if (checkpoint.schemaSignature !== schemaState.signature) {
-        checkpoint.relationshipCursor = undefined;
-        checkpoint.relationshipComplete = false;
-        checkpoint.schemaSignature = schemaState.signature;
-        checkpoint.schemaTypeName = undefined;
-        checkpoint.schemaCursor = undefined;
-        checkpoint.schemaReconcileComplete = false;
-        checkpoint.canonicalTypeName = undefined;
-        checkpoint.canonicalCursor = undefined;
-        checkpoint.canonicalComplete = false;
-      }
-
       let examinedCount = 0;
       let orphanFindingCount = 0;
       let confirmedOrphanCount = 0;
       let repairedCount = 0;
-      let schemaReconciledItemCount = 0;
       let missingIndexFindingCount = 0;
       let reindexedItemCount = 0;
       let suspiciousCount = 0;
@@ -693,77 +623,271 @@ export class TypeInfoORMHealthMonitor {
       const structuredTypeNames = new Set<string>();
       const textTypeNames = new Set<string>();
       let repairDeferred = false;
+      let repairAttemptCount = 0;
+      const appliesRepairs =
+        repairMode === "apply" && this.options.maxRepairsPerRun > 0;
+      const remainingRepairs = () =>
+        this.options.maxRepairsPerRun - repairAttemptCount;
+      const pageLimit = (budget: number) =>
+        Math.min(
+          budget,
+          this.options.indexPageSize,
+          appliesRepairs ? Math.max(1, remainingRepairs()) : Infinity,
+        );
+      const reportUnsupportedSweep = async (source: AuditSource) => {
+        suspiciousCount++;
+        await this.store.putRecord(
+          `health:finding:unsupported-index-sweep:${source}`,
+          {
+            kind: "finding",
+            status: "open",
+            scope: "indexInspectionUnsupported",
+            correlationId: runId,
+            expiresAt: now + this.options.recordRetentionMs,
+            data: { source, enumerationSupported: false },
+          },
+        );
+      };
       let remainingBudget = this.options.maxIndexDocumentsPerRun;
 
-      if (
-        schemaState.confirmed &&
-        repairMode === "apply" &&
-        !checkpoint.schemaReconcileComplete
-      ) {
-        const baselineByType = new Map(
-          schemaState.baselineDescriptors.map((descriptor) => [
-            descriptor.typeName,
-            descriptor,
-          ]),
-        );
-        const currentByType = new Map(
-          schemaState.currentDescriptors.map((descriptor) => [
-            descriptor.typeName,
-            descriptor,
-          ]),
-        );
-        const typesToReconcile = schemaState.changedTypeNames.filter(
-          (typeName) => currentByType.has(typeName),
-        );
-        let remainingSchemaBudget = this.options.maxSchemaItemsPerRun;
-        let typeIndex = checkpoint.schemaTypeName
-          ? Math.max(0, typesToReconcile.indexOf(checkpoint.schemaTypeName))
+      if (!checkpoint.canonicalComplete) {
+        const typeNames = this.descriptors
+          .filter(
+            ({ structuredFields, textFields }) =>
+              structuredFields.length || textFields.length,
+          )
+          .map(({ typeName }) => typeName);
+        let remainingCanonicalBudget = this.options.maxCanonicalItemsPerRun;
+        let typeIndex = checkpoint.canonicalTypeName
+          ? Math.max(0, typeNames.indexOf(checkpoint.canonicalTypeName))
           : 0;
 
         if (
-          checkpoint.schemaTypeName &&
-          !typesToReconcile.includes(checkpoint.schemaTypeName)
+          checkpoint.canonicalTypeName &&
+          !typeNames.includes(checkpoint.canonicalTypeName)
         ) {
-          checkpoint.schemaTypeName = undefined;
-          checkpoint.schemaCursor = undefined;
+          checkpoint.canonicalTypeName = undefined;
+          checkpoint.canonicalCursor = undefined;
           typeIndex = 0;
         }
 
         while (
-          typeIndex < typesToReconcile.length &&
-          remainingSchemaBudget > 0
+          typeIndex < typeNames.length &&
+          remainingCanonicalBudget > 0 &&
+          (!appliesRepairs || remainingRepairs() > 0)
         ) {
-          const typeName = typesToReconcile[typeIndex];
-          const page = await this.orm.reconcileStoredTypeIndexesPage(typeName, {
-            previousDescriptor: baselineByType.get(typeName),
-            itemsPerPage: Math.min(
-              this.options.indexPageSize,
-              remainingSchemaBudget,
-            ),
-            cursor:
-              checkpoint.schemaTypeName === typeName
-                ? checkpoint.schemaCursor
-                : undefined,
+          const typeName = typeNames[typeIndex];
+          const pageStartCursor =
+            checkpoint.canonicalTypeName === typeName
+              ? checkpoint.canonicalCursor
+              : undefined;
+          const page = await this.orm.inspectStoredTypeIndexesPage(typeName, {
+            itemsPerPage: pageLimit(remainingCanonicalBudget),
+            cursor: pageStartCursor,
           });
+          remainingCanonicalBudget -= Math.max(1, page.processedCount);
 
-          schemaReconciledItemCount += page.processedCount;
-          remainingSchemaBudget -= page.processedCount;
+          for (const capability of page.unsupportedCapabilities) {
+            suspiciousCount += 1;
+            await this.store.putRecord(
+              inspectionCapabilityFindingId(typeName, capability),
+              {
+                kind: "finding",
+                status: "open",
+                typeName,
+                scope: "indexInspectionUnsupported",
+                correlationId: runId,
+                expiresAt: now + this.options.recordRetentionMs,
+                data: {
+                  findingType: "indexInspectionUnsupported",
+                  capability,
+                },
+              },
+            );
+          }
+
+          for (const unhealthy of page.unhealthyItems) {
+            const healthItemId =
+              typeof unhealthy.primaryFieldValue === "number"
+                ? unhealthy.primaryFieldValue
+                : String(unhealthy.primaryFieldValue);
+            const currentFindingId = missingIndexFindingId(
+              typeName,
+              unhealthy.primaryFieldValue,
+            );
+            const verification =
+              await this.orm.verifyStoredItemIndexesForMaintenance(
+                typeName,
+                unhealthy.primaryFieldValue,
+              );
+
+            if (!verification.exists) {
+              await this.store.putRecord(currentFindingId, {
+                kind: "finding",
+                status: "open",
+                typeName,
+                itemId: healthItemId,
+                scope: "canonicalIndexMismatch",
+                correlationId: runId,
+                expiresAt: now + this.options.recordRetentionMs,
+                data: {
+                  findingType: "canonicalIndexMismatch",
+                  concurrentCanonicalDelete: true,
+                },
+              });
+              continue;
+            }
+
+            if (verification.issues.length === 0) {
+              const existing = await this.store.readRecord(currentFindingId);
+              if (existing) {
+                await this.store.updateRecord(currentFindingId, {
+                  status: "dismissed",
+                  correlationId: runId,
+                });
+              }
+              continue;
+            }
+
+            missingIndexFindingCount += 1;
+            const stronglyConfirmed = verification.consistency === "strong";
+            await this.store.putRecord(currentFindingId, {
+              kind: "finding",
+              status: stronglyConfirmed ? "confirmed" : "open",
+              typeName,
+              itemId: healthItemId,
+              scope: "canonicalIndexMismatch",
+              correlationId: runId,
+              expiresAt: now + this.options.recordRetentionMs,
+              data: {
+                findingType: "canonicalIndexMismatch",
+                issues: verification.issues,
+                consistency: verification.consistency,
+                unsupportedCapabilities: verification.unsupportedCapabilities,
+              },
+            });
+
+            if (
+              !stronglyConfirmed ||
+              verification.issues.some(
+                (issue) =>
+                  issue.kind === "incompatibleCanonicalValue" ||
+                  issue.kind === "unscopedStructuredState",
+              )
+            ) {
+              suspiciousCount += 1;
+              continue;
+            }
+
+            if (!appliesRepairs) continue;
+
+            repairAttemptCount++;
+            try {
+              await this.orm.reindexStoredItem(
+                typeName,
+                unhealthy.primaryFieldValue,
+                { repairArtifacts: true },
+              );
+
+              const postRepair =
+                await this.orm.verifyStoredItemIndexesForMaintenance(
+                  typeName,
+                  unhealthy.primaryFieldValue,
+                );
+
+              if (
+                postRepair.exists &&
+                postRepair.consistency === "strong" &&
+                postRepair.issues.length === 0
+              ) {
+                reindexedItemCount += 1;
+                await this.store.updateRecord(currentFindingId, {
+                  status: "repaired",
+                  correlationId: runId,
+                  data: {
+                    findingType: "canonicalIndexMismatch",
+                    issues: verification.issues,
+                    consistency: verification.consistency,
+                    postRepairVerified: true,
+                  },
+                });
+              } else {
+                suspiciousCount += 1;
+                await this.store.updateRecord(currentFindingId, {
+                  status: "open",
+                  correlationId: runId,
+                  data: {
+                    findingType: "canonicalIndexMismatch",
+                    issues: postRepair.issues,
+                    consistency: postRepair.consistency,
+                    postRepairVerified: false,
+                    concurrentCanonicalDelete: !postRepair.exists,
+                  },
+                });
+              }
+            } catch (error: any) {
+              if (
+                error?.message === DATA_ITEM_DB_DRIVER_ERRORS.ITEM_NOT_FOUND
+              ) {
+                await this.store.updateRecord(currentFindingId, {
+                  status: "open",
+                  correlationId: runId,
+                  data: {
+                    findingType: "canonicalIndexMismatch",
+                    issues: verification.issues,
+                    concurrentCanonicalDelete: true,
+                  },
+                });
+                continue;
+              }
+
+              suspiciousCount++;
+              await this.store.updateRecord(currentFindingId, {
+                status: "open",
+                correlationId: runId,
+                data: {
+                  findingType: "canonicalIndexMismatch",
+                  issues: verification.issues,
+                  repairFailed: true,
+                },
+              });
+            }
+          }
+
+          if (page.cursor && page.cursor === pageStartCursor) {
+            suspiciousCount += 1;
+            await this.store.putRecord(
+              inspectionCapabilityFindingId(typeName, "structured"),
+              {
+                kind: "finding",
+                status: "open",
+                typeName,
+                scope: "canonicalAuditNonProgress",
+                correlationId: runId,
+                expiresAt: now + this.options.recordRetentionMs,
+                data: {
+                  findingType: "canonicalAuditNonProgress",
+                },
+              },
+            );
+            typeIndex += 1;
+            checkpoint.canonicalTypeName = typeNames[typeIndex];
+            checkpoint.canonicalCursor = undefined;
+            continue;
+          }
 
           if (page.cursor) {
-            checkpoint.schemaTypeName = typeName;
-            checkpoint.schemaCursor = page.cursor;
-            break;
+            checkpoint.canonicalTypeName = typeName;
+            checkpoint.canonicalCursor = page.cursor;
+            continue;
           }
 
           typeIndex += 1;
-          checkpoint.schemaTypeName = typesToReconcile[typeIndex];
-          checkpoint.schemaCursor = undefined;
+          checkpoint.canonicalTypeName = typeNames[typeIndex];
+          checkpoint.canonicalCursor = undefined;
         }
 
-        checkpoint.schemaReconcileComplete =
-          typeIndex >= typesToReconcile.length;
-      } else if (!schemaState.confirmed) {
-        checkpoint.schemaReconcileComplete = schemaState.findingCount === 0;
+        checkpoint.canonicalComplete = typeIndex >= typeNames.length;
       }
 
       const auditCandidate = async (
@@ -776,6 +900,37 @@ export class TypeInfoORMHealthMonitor {
         examinedCount += 1;
 
         if (verification.exists) {
+          const field = candidate.obsoleteTextField;
+          if (!field) return;
+          const strong = verification.consistency === "strong";
+          let repaired = false;
+          if (strong && appliesRepairs && remainingRepairs() > 0) {
+            repairAttemptCount++;
+            try {
+              repaired = await this.orm.cleanupObsoleteTextIndex(
+                candidate.typeName,
+                candidate.docId,
+                field,
+              );
+            } catch {
+              // Report the unresolved artifact and retry during a later sweep.
+            }
+          }
+          if (repaired) repairedCount++;
+          else suspiciousCount++;
+          await this.store.putRecord(
+            `health:finding:obsolete-text:${compactHealthKeyHash(JSON.stringify([field, candidate.docId]))}`,
+            {
+              kind: "finding",
+              status: repaired ? "repaired" : strong ? "confirmed" : "open",
+              typeName: candidate.typeName,
+              itemId: candidate.docId,
+              scope: "obsoleteTextIndex",
+              correlationId: runId,
+              expiresAt: now + this.options.recordRetentionMs,
+              data: { indexField: field },
+            },
+          );
           return;
         }
 
@@ -806,29 +961,20 @@ export class TypeInfoORMHealthMonitor {
           },
         );
 
-        if (
-          repairMode !== "apply" ||
-          !confirmed ||
-          repairedCount >= this.options.maxRepairsPerRun
-        ) {
-          if (
-            repairMode === "apply" &&
-            confirmed &&
-            repairedCount >= this.options.maxRepairsPerRun
-          ) {
+        if (!appliesRepairs || !confirmed || remainingRepairs() <= 0) {
+          if (appliesRepairs && confirmed && remainingRepairs() <= 0) {
             repairDeferred = true;
           }
           return;
         }
 
-        const cleanup = await this.orm.cleanupOrphanedIndexState(
-          candidate.typeName,
-          candidate.docId,
-          {
+        repairAttemptCount++;
+        const cleanup = await this.orm
+          .cleanupOrphanedIndexState(candidate.typeName, candidate.docId, {
             structuredVersion: candidate.structuredVersion,
             textIndexFields: candidate.textIndexFields,
-          },
-        );
+          })
+          .catch(() => ({ status: "repairFailed" as const }));
 
         await this.store.createRecord({
           kind: "repair",
@@ -857,106 +1003,8 @@ export class TypeInfoORMHealthMonitor {
               correlationId: runId,
             },
           );
-        } else if (
-          cleanup.status === "maintenanceUnsupported" ||
-          cleanup.status === "strongConsistencyUnavailable"
-        ) {
-          suspiciousCount += 1;
-        }
-      };
-
-      const descriptorForField = (
-        field: string,
-      ):
-        | {
-            descriptor: TypeInfoORMIndexMaintenanceTypeDescriptor;
-            removed: boolean;
-          }
-        | undefined => {
-        const currentMatches = this.descriptors.filter((descriptor) =>
-          field.startsWith(descriptor.qualifiedFieldPrefix),
-        );
-        if (currentMatches.length === 1) {
-          return { descriptor: currentMatches[0], removed: false };
-        }
-
-        const removedMatches = schemaState.removedDescriptors.filter(
-          (descriptor) => field.startsWith(descriptor.qualifiedFieldPrefix),
-        );
-        return removedMatches.length === 1
-          ? { descriptor: removedMatches[0], removed: true }
-          : undefined;
-      };
-
-      const auditRemovedTypeCandidate = async (
-        descriptor: TypeInfoORMIndexMaintenanceTypeDescriptor,
-        candidate: Omit<AuditCandidate, "typeName">,
-      ): Promise<void> => {
-        examinedCount += 1;
-
-        await this.store.putRecord(
-          `health:finding:removed-type-index:${encodeURIComponent(
-            descriptor.typeName,
-          )}:${encodeURIComponent(
-            JSON.stringify([typeof candidate.docId, candidate.docId]),
-          )}`,
-          {
-            kind: "finding",
-            status: schemaState.confirmed ? "confirmed" : "open",
-            typeName: descriptor.typeName,
-            itemId: candidate.docId,
-            scope: "removedTypeIndex",
-            correlationId: runId,
-            expiresAt: now + this.options.recordRetentionMs,
-            data: {
-              findingType: "removedTypeIndex",
-              source: candidate.source,
-              ...(candidate.structuredVersion !== undefined
-                ? { structuredVersion: candidate.structuredVersion }
-                : {}),
-              ...(candidate.textIndexFields
-                ? { textIndexFields: candidate.textIndexFields }
-                : {}),
-            },
-          },
-        );
-
-        if (
-          repairMode !== "apply" ||
-          !schemaState.confirmed ||
-          repairedCount >= this.options.maxRepairsPerRun
-        ) {
-          if (repairMode === "apply" && schemaState.confirmed) {
-            repairDeferred = true;
-          }
-          return;
-        }
-
-        const cleanup = await this.orm.cleanupRemovedTypeIndexState(
-          candidate.docId,
-          {
-            previousDescriptor: descriptor,
-            structuredVersion: candidate.structuredVersion,
-            textIndexFields: candidate.textIndexFields,
-          },
-        );
-
-        await this.store.createRecord({
-          kind: "repair",
-          status: cleanup.status === "cleaned" ? "repaired" : "open",
-          typeName: descriptor.typeName,
-          itemId: candidate.docId,
-          operation: "removedTypeIndexCleanup",
-          correlationId: runId,
-          expiresAt: now + this.options.recordRetentionMs,
-          data: cleanup,
-        });
-
-        if (cleanup.status === "cleaned") {
-          repairedCount += 1;
         } else {
           suspiciousCount += 1;
-          repairDeferred = true;
         }
       };
 
@@ -969,53 +1017,24 @@ export class TypeInfoORMHealthMonitor {
         }>,
       ): Promise<void> => {
         for (const document of documents) {
-          const scopedMatches = Object.keys(document.fields)
-            .map((field) => descriptorForField(field))
-            .filter(
-              (
-                value,
-              ): value is {
-                descriptor: TypeInfoORMIndexMaintenanceTypeDescriptor;
-                removed: boolean;
-              } => !!value,
-            );
-          const uniqueMatches = Array.from(
-            new Map(
-              scopedMatches.map((match) => [
-                `${match.removed ? "removed" : "current"}:${
-                  match.descriptor.typeName
-                }`,
-                match,
-              ]),
-            ).values(),
+          const descriptor = this.descriptors.find(
+            (entry) => entry.typeName === document.typeName,
           );
-
           if (
-            uniqueMatches.length === 1 &&
-            document.typeName === uniqueMatches[0].descriptor.typeName
-          ) {
-            const match = uniqueMatches[0];
-            structuredTypeNames.add(match.descriptor.typeName);
-
-            if (match.removed) {
-              await auditRemovedTypeCandidate(match.descriptor, {
-                docId: document.docId,
-                source: "structured",
-                structuredVersion: document.version,
-              });
-            } else {
-              await auditCandidate({
-                typeName: match.descriptor.typeName,
-                docId: document.docId,
-                source: "structured",
-                structuredVersion: document.version,
-              });
-            }
-          } else if (
+            descriptor &&
             Object.keys(document.fields).length > 0 &&
-            (uniqueMatches.length !== 1 ||
-              document.typeName !== uniqueMatches[0].descriptor.typeName)
+            Object.keys(document.fields).every((field) =>
+              field.startsWith(descriptor.qualifiedFieldPrefix),
+            )
           ) {
+            structuredTypeNames.add(descriptor.typeName);
+            await auditCandidate({
+              typeName: descriptor.typeName,
+              docId: document.docId,
+              source: "structured",
+              structuredVersion: document.version,
+            });
+          } else if (Object.keys(document.fields).length > 0) {
             suspiciousCount += 1;
             await this.store.createRecord({
               kind: "finding",
@@ -1037,23 +1056,22 @@ export class TypeInfoORMHealthMonitor {
         documents: Array<{ docId: DocId; indexField: string }>,
       ): Promise<void> => {
         for (const document of documents) {
-          const match = descriptorForField(document.indexField);
-          if (match) {
-            textTypeNames.add(match.descriptor.typeName);
-          }
-
-          if (match?.removed) {
-            await auditRemovedTypeCandidate(match.descriptor, {
-              docId: document.docId,
-              source: "text",
-              textIndexFields: [document.indexField],
-            });
-          } else if (match) {
+          const matches = this.descriptors.filter((descriptor) =>
+            document.indexField.startsWith(descriptor.qualifiedFieldPrefix),
+          );
+          if (matches.length === 1) {
+            const [descriptor] = matches;
+            textTypeNames.add(descriptor.typeName);
             await auditCandidate({
-              typeName: match.descriptor.typeName,
+              typeName: descriptor.typeName,
               docId: document.docId,
               source: "text",
               textIndexFields: [document.indexField],
+              obsoleteTextField: descriptor.textFields.includes(
+                document.indexField,
+              )
+                ? undefined
+                : document.indexField,
             });
           } else {
             suspiciousCount += 1;
@@ -1081,12 +1099,12 @@ export class TypeInfoORMHealthMonitor {
         let cursor: string | undefined;
         let firstPage = true;
 
-        while (remaining > 0 && !repairDeferred) {
+        while (remaining > 0 && (!appliesRepairs || remainingRepairs() > 0)) {
           const pageStartCursor = cursor;
           const page = await this.orm.listStructuredIndexDocuments({
             cursor,
             ...(firstPage ? { probe } : {}),
-            limit: Math.min(this.options.indexPageSize, remaining),
+            limit: pageLimit(remaining),
           });
 
           if (!page || page.documents.length === 0) {
@@ -1095,7 +1113,10 @@ export class TypeInfoORMHealthMonitor {
 
           structuredDocumentsProcessedCount +=
             page.evaluatedCount ?? page.documents.length;
-          remaining -= page.documents.length;
+          remaining -= Math.max(
+            1,
+            page.evaluatedCount ?? page.documents.length,
+          );
           await auditStructuredDocuments(page.documents);
 
           if (!page.cursor || page.cursor === pageStartCursor) {
@@ -1117,12 +1138,12 @@ export class TypeInfoORMHealthMonitor {
         let cursor: string | undefined;
         let firstPage = true;
 
-        while (remaining > 0 && !repairDeferred) {
+        while (remaining > 0 && (!appliesRepairs || remainingRepairs() > 0)) {
           const pageStartCursor = cursor;
           const page = await this.orm.listTextIndexDocuments({
             cursor,
             ...(firstPage ? { probe } : {}),
-            limit: Math.min(this.options.indexPageSize, remaining),
+            limit: pageLimit(remaining),
           });
 
           if (!page || page.documents.length === 0) {
@@ -1144,14 +1165,25 @@ export class TypeInfoORMHealthMonitor {
         return budget - remaining;
       };
 
-      while (!checkpoint.structuredComplete && remainingBudget > 0) {
+      while (
+        !checkpoint.structuredComplete &&
+        remainingBudget > 0 &&
+        (!appliesRepairs || remainingRepairs() > 0)
+      ) {
         const pageStartCursor = checkpoint.structuredCursor;
         const page = await this.orm.listStructuredIndexDocuments({
           cursor: pageStartCursor,
-          limit: Math.min(this.options.indexPageSize, remainingBudget),
+          limit: pageLimit(remainingBudget),
         });
 
         if (!page) {
+          if (
+            this.descriptors.some(
+              ({ structuredFields }) => structuredFields.length,
+            )
+          ) {
+            await reportUnsupportedSweep("structured");
+          }
           checkpoint.structuredComplete = true;
         } else {
           structuredDocumentsProcessedCount +=
@@ -1190,14 +1222,21 @@ export class TypeInfoORMHealthMonitor {
         }
       }
 
-      if (!checkpoint.textComplete && remainingBudget > 0 && !repairDeferred) {
+      if (
+        !checkpoint.textComplete &&
+        remainingBudget > 0 &&
+        (!appliesRepairs || remainingRepairs() > 0)
+      ) {
         const pageStartCursor = checkpoint.textCursor;
         const page = await this.orm.listTextIndexDocuments({
           cursor: pageStartCursor,
-          limit: Math.min(this.options.indexPageSize, remainingBudget),
+          limit: pageLimit(remainingBudget),
         });
 
         if (!page) {
+          if (this.descriptors.some(({ textFields }) => textFields.length)) {
+            await reportUnsupportedSweep("text");
+          }
           checkpoint.textComplete = true;
         } else {
           textDocumentsProcessedCount += page.documents.length;
@@ -1236,13 +1275,12 @@ export class TypeInfoORMHealthMonitor {
       while (
         !checkpoint.relationshipComplete &&
         remainingBudget > 0 &&
-        !repairDeferred
+        (!appliesRepairs || remainingRepairs() > 0)
       ) {
         const start = checkpoint.relationshipCursor;
         const page = await this.orm.listRelationshipIndexRecords({
-          previousDescriptors: schemaState.baselineDescriptors,
           cursor: start,
-          limit: Math.min(this.options.indexPageSize, remainingBudget),
+          limit: pageLimit(remainingBudget),
         });
         if (!page) {
           checkpoint.relationshipComplete = true;
@@ -1279,13 +1317,9 @@ export class TypeInfoORMHealthMonitor {
                   version: undefined,
                   diagnosticId: undefined,
                 };
-          const canRepair =
-            repairMode === "apply" &&
-            repairedCount < this.options.maxRepairsPerRun;
+          const canRepair = appliesRepairs && remainingRepairs() > 0;
           const result = await this.orm.inspectRelationshipIndexRecord(entry, {
             repair: canRepair,
-            allowSchemaRepair: schemaState.confirmed,
-            previousDescriptors: schemaState.baselineDescriptors,
           });
           examinedCount++;
           const id = `health:finding:relationship:${encodeURIComponent(record.diagnosticId ?? JSON.stringify([record.entityId, record.relation, record.direction, record.otherId]))}`;
@@ -1298,6 +1332,8 @@ export class TypeInfoORMHealthMonitor {
               });
             continue;
           }
+          if ("repairAttempted" in result && result.repairAttempted)
+            repairAttemptCount++;
           suspiciousCount++;
           await this.store.putRecord(id, {
             kind: "finding",
@@ -1327,7 +1363,7 @@ export class TypeInfoORMHealthMonitor {
               expiresAt: now + this.options.recordRetentionMs,
               data: { findingId: id, issues: result.issues },
             });
-          } else if (repairMode === "apply" && !canRepair) {
+          } else if (appliesRepairs && !canRepair) {
             repairDeferred = true;
             deferred = true;
           }
@@ -1395,249 +1431,6 @@ export class TypeInfoORMHealthMonitor {
         remainingProbeBudget -= structuredUsed + textUsed;
       }
 
-      if (schemaState.findingCount === 0 && !checkpoint.canonicalComplete) {
-        const typeNames = this.descriptors.map(
-          (descriptor) => descriptor.typeName,
-        );
-        let remainingCanonicalBudget = this.options.maxCanonicalItemsPerRun;
-        let typeIndex = checkpoint.canonicalTypeName
-          ? Math.max(0, typeNames.indexOf(checkpoint.canonicalTypeName))
-          : 0;
-
-        if (
-          checkpoint.canonicalTypeName &&
-          !typeNames.includes(checkpoint.canonicalTypeName)
-        ) {
-          checkpoint.canonicalTypeName = undefined;
-          checkpoint.canonicalCursor = undefined;
-          typeIndex = 0;
-        }
-
-        while (typeIndex < typeNames.length && remainingCanonicalBudget > 0) {
-          const typeName = typeNames[typeIndex];
-          const pageStartCursor =
-            checkpoint.canonicalTypeName === typeName
-              ? checkpoint.canonicalCursor
-              : undefined;
-          const page = await this.orm.inspectStoredTypeIndexesPage(typeName, {
-            itemsPerPage: Math.min(
-              this.options.indexPageSize,
-              remainingCanonicalBudget,
-            ),
-            cursor: pageStartCursor,
-          });
-          remainingCanonicalBudget -= page.processedCount;
-
-          for (const capability of page.unsupportedCapabilities) {
-            suspiciousCount += 1;
-            await this.store.putRecord(
-              inspectionCapabilityFindingId(typeName, capability),
-              {
-                kind: "finding",
-                status: "open",
-                typeName,
-                scope: "indexInspectionUnsupported",
-                correlationId: runId,
-                expiresAt: now + this.options.recordRetentionMs,
-                data: {
-                  findingType: "indexInspectionUnsupported",
-                  capability,
-                },
-              },
-            );
-          }
-
-          let deferredInPage = false;
-
-          for (const unhealthy of page.unhealthyItems) {
-            const healthItemId =
-              typeof unhealthy.primaryFieldValue === "number"
-                ? unhealthy.primaryFieldValue
-                : String(unhealthy.primaryFieldValue);
-            const currentFindingId = missingIndexFindingId(
-              typeName,
-              unhealthy.primaryFieldValue,
-            );
-            const verification =
-              await this.orm.verifyStoredItemIndexesForMaintenance(
-                typeName,
-                unhealthy.primaryFieldValue,
-              );
-
-            if (!verification.exists) {
-              await this.store.putRecord(currentFindingId, {
-                kind: "finding",
-                status: "open",
-                typeName,
-                itemId: healthItemId,
-                scope: "canonicalIndexMismatch",
-                correlationId: runId,
-                expiresAt: now + this.options.recordRetentionMs,
-                data: {
-                  findingType: "canonicalIndexMismatch",
-                  concurrentCanonicalDelete: true,
-                },
-              });
-              continue;
-            }
-
-            if (verification.issues.length === 0) {
-              const existing = await this.store.readRecord(currentFindingId);
-              if (existing) {
-                await this.store.updateRecord(currentFindingId, {
-                  status: "dismissed",
-                  correlationId: runId,
-                });
-              }
-              continue;
-            }
-
-            missingIndexFindingCount += 1;
-            const stronglyConfirmed = verification.consistency === "strong";
-            await this.store.putRecord(currentFindingId, {
-              kind: "finding",
-              status: stronglyConfirmed ? "confirmed" : "open",
-              typeName,
-              itemId: healthItemId,
-              scope: "canonicalIndexMismatch",
-              correlationId: runId,
-              expiresAt: now + this.options.recordRetentionMs,
-              data: {
-                findingType: "canonicalIndexMismatch",
-                issues: verification.issues,
-                consistency: verification.consistency,
-                unsupportedCapabilities: verification.unsupportedCapabilities,
-              },
-            });
-
-            if (!stronglyConfirmed) {
-              suspiciousCount += 1;
-              continue;
-            }
-
-            if (repairMode !== "apply") {
-              continue;
-            }
-
-            if (
-              repairedCount + reindexedItemCount >=
-              this.options.maxRepairsPerRun
-            ) {
-              repairDeferred = true;
-              deferredInPage = true;
-              continue;
-            }
-
-            try {
-              await this.orm.reindexStoredItem(
-                typeName,
-                unhealthy.primaryFieldValue,
-              );
-
-              const postRepair =
-                await this.orm.verifyStoredItemIndexesForMaintenance(
-                  typeName,
-                  unhealthy.primaryFieldValue,
-                );
-
-              if (
-                postRepair.exists &&
-                postRepair.consistency === "strong" &&
-                postRepair.issues.length === 0
-              ) {
-                reindexedItemCount += 1;
-                await this.store.updateRecord(currentFindingId, {
-                  status: "repaired",
-                  correlationId: runId,
-                  data: {
-                    findingType: "canonicalIndexMismatch",
-                    issues: verification.issues,
-                    consistency: verification.consistency,
-                    postRepairVerified: true,
-                  },
-                });
-              } else {
-                suspiciousCount += 1;
-                repairDeferred = true;
-                deferredInPage = true;
-                await this.store.updateRecord(currentFindingId, {
-                  status: "open",
-                  correlationId: runId,
-                  data: {
-                    findingType: "canonicalIndexMismatch",
-                    issues: postRepair.issues,
-                    consistency: postRepair.consistency,
-                    postRepairVerified: false,
-                    concurrentCanonicalDelete: !postRepair.exists,
-                  },
-                });
-              }
-            } catch (error: any) {
-              if (
-                error?.message === DATA_ITEM_DB_DRIVER_ERRORS.ITEM_NOT_FOUND
-              ) {
-                await this.store.updateRecord(currentFindingId, {
-                  status: "open",
-                  correlationId: runId,
-                  data: {
-                    findingType: "canonicalIndexMismatch",
-                    issues: verification.issues,
-                    concurrentCanonicalDelete: true,
-                  },
-                });
-                continue;
-              }
-
-              throw error;
-            }
-          }
-
-          if (deferredInPage) {
-            checkpoint.canonicalTypeName = typeName;
-            checkpoint.canonicalCursor = pageStartCursor;
-            break;
-          }
-
-          if (page.cursor && page.cursor === pageStartCursor) {
-            suspiciousCount += 1;
-            await this.store.putRecord(
-              inspectionCapabilityFindingId(typeName, "structured"),
-              {
-                kind: "finding",
-                status: "open",
-                typeName,
-                scope: "canonicalAuditNonProgress",
-                correlationId: runId,
-                expiresAt: now + this.options.recordRetentionMs,
-                data: {
-                  findingType: "canonicalAuditNonProgress",
-                },
-              },
-            );
-            typeIndex += 1;
-            checkpoint.canonicalTypeName = typeNames[typeIndex];
-            checkpoint.canonicalCursor = undefined;
-            continue;
-          }
-
-          if (page.cursor) {
-            checkpoint.canonicalTypeName = typeName;
-            checkpoint.canonicalCursor = page.cursor;
-            break;
-          }
-
-          typeIndex += 1;
-          checkpoint.canonicalTypeName = typeNames[typeIndex];
-          checkpoint.canonicalCursor = undefined;
-        }
-
-        checkpoint.canonicalComplete = typeIndex >= typeNames.length;
-      } else if (schemaState.findingCount > 0) {
-        checkpoint.canonicalTypeName = undefined;
-        checkpoint.canonicalCursor = undefined;
-        checkpoint.canonicalComplete = false;
-      }
-
       const retention = await this.inspectHealthRecords(
         checkpoint.retentionCursor,
         now,
@@ -1648,75 +1441,17 @@ export class TypeInfoORMHealthMonitor {
         !!checkpoint.structuredComplete &&
         !!checkpoint.textComplete &&
         !!checkpoint.relationshipComplete;
-      const canonicalCycleComplete =
-        schemaState.findingCount > 0 || !!checkpoint.canonicalComplete;
-      const schemaRepairComplete =
-        schemaState.findingCount === 0 ||
-        (repairMode === "apply" &&
-          schemaState.confirmed &&
-          checkpoint.schemaReconcileComplete === true &&
-          indexCycleComplete &&
-          !repairDeferred);
-
-      if (schemaState.findingCount > 0 && schemaRepairComplete) {
-        await this.store.putRecord(INDEX_SCHEMA_BASELINE_ID, {
-          kind: "checkpoint",
-          status: "complete",
-          operation: "indexSchemaBaseline",
-          data: {
-            signature: schemaState.signature,
-            descriptors: schemaState.currentDescriptors,
-          },
-        });
-        await this.store.deleteRecord(INDEX_SCHEMA_CANDIDATE_ID);
-
-        for (const typeName of schemaState.changedTypeNames) {
-          await this.store.updateRecord(schemaFindingId(typeName), {
-            status: "repaired",
-            correlationId: runId,
-          });
-        }
-
-        checkpoint.schemaSignature = schemaState.signature;
-        checkpoint.schemaTypeName = undefined;
-        checkpoint.schemaCursor = undefined;
-        checkpoint.schemaReconcileComplete = true;
-      }
-
-      if (repairDeferred && indexCycleComplete) {
-        checkpoint.structuredCursor = undefined;
-        checkpoint.structuredComplete = false;
-        checkpoint.textCursor = undefined;
-        checkpoint.textComplete = false;
-        checkpoint.relationshipCursor = undefined;
-        checkpoint.relationshipComplete = false;
-      }
-
       const continuation =
-        !indexCycleComplete ||
-        !canonicalCycleComplete ||
-        (repairMode === "apply" &&
-          schemaState.confirmed &&
-          (!checkpoint.schemaReconcileComplete || repairDeferred));
-
-      const preserveSchemaProgress =
-        repairMode === "apply" &&
-        schemaState.confirmed &&
-        schemaState.findingCount > 0 &&
-        !schemaRepairComplete;
-
+        !indexCycleComplete || !checkpoint.canonicalComplete || repairDeferred;
       await this.writeCheckpoint(
-        indexCycleComplete &&
-          canonicalCycleComplete &&
-          !repairDeferred &&
-          !preserveSchemaProgress
-          ? {
+        repairMode,
+        continuation
+          ? checkpoint
+          : {
+              runId,
               indexCursorVersion: checkpoint.indexCursorVersion,
               retentionCursor: checkpoint.retentionCursor,
-              schemaSignature: checkpoint.schemaSignature,
-              schemaReconcileComplete: checkpoint.schemaReconcileComplete,
-            }
-          : checkpoint,
+            },
         continuation ? "running" : "complete",
       );
 
@@ -1746,9 +1481,6 @@ export class TypeInfoORMHealthMonitor {
         orphanFindingCount,
         confirmedOrphanCount,
         repairedCount,
-        schemaDriftFindingCount: schemaState.findingCount,
-        confirmedSchemaDriftCount: schemaState.confirmedCount,
-        schemaReconciledItemCount,
         missingIndexFindingCount,
         reindexedItemCount,
         slowOperationFindingCount: retention.slowOperationFindingCount,
@@ -1790,148 +1522,12 @@ export class TypeInfoORMHealthMonitor {
     }
   };
 
-  private evaluateSchemaDrift = async (
-    now: number,
-    runId: string,
-  ): Promise<SchemaDriftState> => {
-    const currentDescriptors = this.descriptors;
-    const signature = schemaSignature(currentDescriptors);
-    const baselineRecord = await this.store.readRecord(
-      INDEX_SCHEMA_BASELINE_ID,
+  private readCheckpoint = async (
+    repairMode: TypeInfoORMHealthRepairMode,
+  ): Promise<AuditCheckpointData> => {
+    const checkpoint = await this.store.readRecord(
+      auditCheckpointId(repairMode),
     );
-
-    if (!baselineRecord) {
-      await this.store.putRecord(INDEX_SCHEMA_BASELINE_ID, {
-        kind: "checkpoint",
-        status: "complete",
-        operation: "indexSchemaBaseline",
-        data: {
-          signature,
-          descriptors: currentDescriptors,
-        },
-      });
-
-      return {
-        baselineDescriptors: currentDescriptors,
-        currentDescriptors,
-        signature,
-        changedTypeNames: [],
-        removedDescriptors: [],
-        findingCount: 0,
-        confirmedCount: 0,
-        confirmed: false,
-      };
-    }
-
-    const baselineDescriptors = readDescriptorData(
-      baselineRecord.data?.descriptors,
-    );
-    const baselineSignature =
-      typeof baselineRecord.data?.signature === "string"
-        ? baselineRecord.data.signature
-        : schemaSignature(baselineDescriptors);
-
-    if (baselineSignature === signature) {
-      const candidate = await this.store.readRecord(INDEX_SCHEMA_CANDIDATE_ID);
-      if (candidate) {
-        await this.store.deleteRecord(INDEX_SCHEMA_CANDIDATE_ID);
-      }
-
-      return {
-        baselineDescriptors,
-        currentDescriptors,
-        signature,
-        changedTypeNames: [],
-        removedDescriptors: [],
-        findingCount: 0,
-        confirmedCount: 0,
-        confirmed: false,
-      };
-    }
-
-    const baselineByType = new Map(
-      baselineDescriptors.map((descriptor) => [
-        descriptor.typeName,
-        descriptor,
-      ]),
-    );
-    const currentByType = new Map(
-      currentDescriptors.map((descriptor) => [descriptor.typeName, descriptor]),
-    );
-    const changedTypeNames = Array.from(
-      new Set([...baselineByType.keys(), ...currentByType.keys()]),
-    )
-      .filter(
-        (typeName) =>
-          baselineByType.get(typeName)?.indexFingerprint !==
-          currentByType.get(typeName)?.indexFingerprint,
-      )
-      .sort();
-    const removedDescriptors = changedTypeNames
-      .filter((typeName) => !currentByType.has(typeName))
-      .map((typeName) => baselineByType.get(typeName))
-      .filter(
-        (descriptor): descriptor is TypeInfoORMIndexMaintenanceTypeDescriptor =>
-          !!descriptor,
-      );
-
-    const candidate = await this.store.readRecord(INDEX_SCHEMA_CANDIDATE_ID);
-    const observations =
-      candidate?.data?.signature === signature
-        ? Math.max(1, candidate.count ?? 1) + 1
-        : 1;
-    const confirmed = observations >= 2;
-
-    await this.store.putRecord(INDEX_SCHEMA_CANDIDATE_ID, {
-      kind: "checkpoint",
-      status: confirmed ? "confirmed" : "open",
-      operation: "indexSchemaCandidate",
-      count: observations,
-      data: {
-        signature,
-        descriptors: currentDescriptors,
-      },
-    });
-
-    for (const typeName of changedTypeNames) {
-      const previousDescriptor = baselineByType.get(typeName);
-      const currentDescriptor = currentByType.get(typeName);
-
-      await this.store.putRecord(schemaFindingId(typeName), {
-        kind: "finding",
-        status: confirmed ? "confirmed" : "open",
-        typeName,
-        scope: "indexSchemaDrift",
-        correlationId: runId,
-        expiresAt: now + this.options.recordRetentionMs,
-        data: {
-          findingType: "indexSchemaDrift",
-          change: !previousDescriptor
-            ? "typeAdded"
-            : !currentDescriptor
-              ? "typeRemoved"
-              : "typeChanged",
-          previousDescriptor,
-          currentDescriptor,
-          observations,
-        },
-      });
-    }
-
-    return {
-      baselineDescriptors,
-      currentDescriptors,
-      signature,
-      changedTypeNames,
-      removedDescriptors,
-      findingCount: changedTypeNames.length,
-      confirmedCount: confirmed ? changedTypeNames.length : 0,
-      confirmed,
-    };
-  };
-
-  private readCheckpoint = async (): Promise<AuditCheckpointData> => {
-    const checkpoint = await this.store.readRecord(INDEX_AUDIT_CHECKPOINT_ID);
     const data = checkpoint?.data;
 
     if (!data || typeof data !== "object") {
@@ -1961,17 +1557,6 @@ export class TypeInfoORMHealthMonitor {
         typeof data.retentionCursor === "string"
           ? data.retentionCursor
           : undefined,
-      schemaSignature:
-        typeof data.schemaSignature === "string"
-          ? data.schemaSignature
-          : undefined,
-      schemaTypeName:
-        typeof data.schemaTypeName === "string"
-          ? data.schemaTypeName
-          : undefined,
-      schemaCursor:
-        typeof data.schemaCursor === "string" ? data.schemaCursor : undefined,
-      schemaReconcileComplete: data.schemaReconcileComplete === true,
       canonicalTypeName:
         typeof data.canonicalTypeName === "string"
           ? data.canonicalTypeName
@@ -1985,10 +1570,11 @@ export class TypeInfoORMHealthMonitor {
   };
 
   private writeCheckpoint = async (
+    repairMode: TypeInfoORMHealthRepairMode,
     data: AuditCheckpointData,
     status: HealthRecord["status"],
   ): Promise<void> => {
-    await this.store.putRecord(INDEX_AUDIT_CHECKPOINT_ID, {
+    await this.store.putRecord(auditCheckpointId(repairMode), {
       kind: "checkpoint",
       status,
       operation: "indexAudit",
@@ -2018,7 +1604,7 @@ export class TypeInfoORMHealthMonitor {
 
     for (const record of page.records) {
       if (
-        record.id !== INDEX_AUDIT_CHECKPOINT_ID &&
+        !record.id.startsWith("health:index-audit") &&
         record.expiresAt !== undefined &&
         record.expiresAt <= now
       ) {

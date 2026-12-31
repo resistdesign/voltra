@@ -130,17 +130,8 @@ export type TypeInfoORMIndexMaintenanceTypeDescriptor = {
   primaryField: string;
   /** Prefix shared by every persisted qualified index field for this type. */
   qualifiedFieldPrefix: string;
-  /** Deterministic identity for the current index-relevant TypeInfo schema. */
-  indexFingerprint: string;
   /** Current structured exact/membership/range fields for this type. */
   structuredFields: string[];
-  /** Relationship definitions retained in Health schema baselines for removed/retyped-field auditing. */
-  relationshipFields?: {
-    fieldName: string;
-    toTypeName: string;
-    single: boolean;
-    relation?: string;
-  }[];
   /** Current full-text fields for this type. */
   textFields: string[];
 };
@@ -169,7 +160,9 @@ export type TypeInfoORMStoredItemIndexIssue = {
     | "structuredMissing"
     | "structuredMismatch"
     | "textMissing"
-    | "textMismatch";
+    | "textMismatch"
+    | "incompatibleCanonicalValue"
+    | "unscopedStructuredState";
   /** Persisted qualified field when the issue is field-specific. */
   indexField?: string;
 };
@@ -214,42 +207,6 @@ export type TypeInfoORMInspectStoredTypeIndexesPageResult = {
   unsupportedCapabilities: Array<"structured" | "text">;
   /** Opaque continuation token when more canonical items remain. */
   cursor?: string;
-};
-
-/** Options for one bounded TypeInfo index-schema reconciliation page. */
-export type TypeInfoORMReconcileStoredTypeIndexesPageConfig = {
-  /** Prior descriptor captured before the schema changed. */
-  previousDescriptor?: TypeInfoORMIndexMaintenanceTypeDescriptor;
-  /** Maximum canonical items to reconcile in this page. */
-  itemsPerPage?: number;
-  /** Opaque canonical-driver continuation token. */
-  cursor?: string;
-};
-
-/** Result of one bounded TypeInfo index-schema reconciliation page. */
-export type TypeInfoORMReconcileStoredTypeIndexesPageResult = {
-  /** Canonical items reconciled in this page. */
-  processedCount: number;
-  /** Opaque continuation token when more canonical items remain. */
-  cursor?: string;
-};
-
-/** Options for removed-Type index cleanup. */
-export type TypeInfoORMRemovedTypeIndexCleanupConfig = {
-  /** Prior TypeInfo descriptor for the removed type. */
-  previousDescriptor: TypeInfoORMIndexMaintenanceTypeDescriptor;
-  /** Audited structured mirror version, when cleaning structured state. */
-  structuredVersion?: number;
-  /** Persisted text fields observed for this id. */
-  textIndexFields?: string[];
-};
-
-/** Result of one removed-Type index cleanup attempt. */
-export type TypeInfoORMRemovedTypeIndexCleanupResult = {
-  /** Outcome of the guarded index-only cleanup. */
-  status: "cleaned" | "indexChanged" | "maintenanceUnsupported";
-  /** Whether any index mutation was attempted. */
-  cleanupAttempted: boolean;
 };
 
 /**
@@ -318,6 +275,8 @@ export type TypeInfoORMManualIndexingConfig = {
  * Optional field overrides for manual index replacement/reindex operations.
  */
 export type TypeInfoORMReplaceIndexingConfig = {
+  /** Reconcile physical text postings during trusted maintenance. */
+  repairArtifacts?: boolean;
   /**
    * Indexed field name(s) to remove from the previous snapshot.
    */

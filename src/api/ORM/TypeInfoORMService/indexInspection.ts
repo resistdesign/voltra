@@ -1,4 +1,8 @@
-import { typeIdentityField } from "../../Indexing/typeIdentity";
+import {
+  buildRangeEntries,
+  buildTermEntries,
+} from "../../Indexing/structured/StructuredWriter";
+import { validateKeywordType } from "../../../common/TypeParsing/Validation";
 /** Internal index inspection for TypeInfoORMService. */
 
 import { TypeInfoORMServiceError } from "../../../common/TypeInfoORM";
@@ -19,7 +23,7 @@ import type {
 } from "./Types";
 import { getDriverInternal } from "./driverUtils";
 import { buildIndexValueFields } from "./indexFields";
-import { getIndexedFieldCapabilities } from "./typeInfoUtils";
+import { getIndexedFieldCapabilities, getTypeInfo } from "./typeInfoUtils";
 
 export const stableIndexMaintenanceValue = (value: unknown): unknown => {
   if (Array.isArray(value)) {
@@ -80,13 +84,62 @@ export const inspectStoredItemIndexState = async (
   const textMaintenance = service.config.indexing?.backend.text;
   const capabilities = getIndexedFieldCapabilities(service, typeName);
   const expectedStructured = buildIndexValueFields(service, typeName, item);
-  const expectedStructuredCount = Object.keys(expectedStructured).length;
-  const terms = service.config.indexing?.backend.values.terms;
-  if (descriptor.structuredFields.includes(typeIdentityField(typeName))) {
-    if (!terms?.has) unsupportedCapabilities.add("structured");
-    else if (!(await terms.has(typeIdentityField(typeName), "eq", true, docId)))
-      if (!issues.some((issue) => issue.kind === "structuredMissing"))
-        issues.push({ kind: "structuredMissing" });
+  for (const [field, value] of Object.entries(expectedStructured)) {
+    if (Array.isArray(value))
+      expectedStructured[field] = Array.from(new Set(value));
+  }
+  const typeInfo = getTypeInfo(service, typeName);
+  for (const fieldName of Object.keys(capabilities)) {
+    const value = item[fieldName];
+    const info = typeInfo.fields?.[fieldName];
+    if (
+      info &&
+      value != null &&
+      (Boolean(info.array) !== Array.isArray(value) ||
+        !(Array.isArray(value) ? value : [value]).every((entry) =>
+          validateKeywordType(entry, info.type),
+        ))
+    ) {
+      issues.push({
+        kind: "incompatibleCanonicalValue",
+        indexField: fieldName,
+      });
+    }
+  }
+  if (issues.length) return { issues, unsupportedCapabilities: [] };
+  const values = service.config.indexing?.backend.values;
+  const terms = buildTermEntries(docId, expectedStructured, {
+    tokenizer: service.config.indexing?.tokenizer ?? values?.tokenizer,
+  });
+  const ranges = buildRangeEntries(docId, expectedStructured);
+  if (descriptor.structuredFields.length && values?.hasPostings) {
+    if (!(await values.hasPostings([...terms, ...ranges])))
+      issues.push({ kind: "structuredMissing" });
+  } else if (descriptor.structuredFields.length) {
+    if (terms.length && !values?.terms.has)
+      unsupportedCapabilities.add("structured");
+    if (ranges.length && !values?.ranges.has)
+      unsupportedCapabilities.add("structured");
+    for (const { field, mode, value } of terms) {
+      if (
+        values?.terms.has &&
+        !(await values.terms.has(field, mode, value, docId))
+      ) {
+        issues.push({ kind: "structuredMissing", indexField: field });
+        break;
+      }
+    }
+    if (!issues.length) {
+      for (const { field, value } of ranges) {
+        if (
+          values?.ranges.has &&
+          !(await values.ranges.has(field, value, docId))
+        ) {
+          issues.push({ kind: "structuredMissing", indexField: field });
+          break;
+        }
+      }
+    }
   }
 
   if (descriptor.structuredFields.length > 0) {
@@ -94,21 +147,18 @@ export const inspectStoredItemIndexState = async (
       unsupportedCapabilities.add("structured");
     } else {
       const actualStructured = await documents.get(docId, typeName);
-      if (
-        expectedStructuredCount > 0 &&
-        typeof actualStructured === "undefined"
-      ) {
-        if (!issues.some((issue) => issue.kind === "structuredMissing"))
+      if (actualStructured === undefined) {
+        if (!issues.some((issue) => issue.kind === "structuredMissing")) {
           issues.push({ kind: "structuredMissing" });
+        }
       } else if (
-        actualStructured &&
-        !indexMaintenanceValuesEqual(expectedStructured, actualStructured)
+        Object.keys(actualStructured).some(
+          (field) => !field.startsWith(descriptor.qualifiedFieldPrefix),
+        )
       ) {
-        issues.push({ kind: "structuredMismatch" });
+        issues.push({ kind: "unscopedStructuredState" });
       } else if (
-        expectedStructuredCount === 0 &&
-        actualStructured &&
-        Object.keys(actualStructured).length > 0
+        !indexMaintenanceValuesEqual(expectedStructured, actualStructured)
       ) {
         issues.push({ kind: "structuredMismatch" });
       }
@@ -128,26 +178,26 @@ export const inspectStoredItemIndexState = async (
           capability.field ?? fieldName,
         );
         const rawValue = item[fieldName as keyof TypeInfoDataItem];
-        const expectedText = tokenize(
-          rawValue === null || typeof rawValue === "undefined"
-            ? ""
-            : String(rawValue),
-        ).normalized;
+        const content = rawValue == null ? "" : String(rawValue);
+        const expectedText = tokenize(content).normalized;
         const actualText = await textMaintenance.readDocumentIndex(
           docId,
           qualifiedField,
         );
-
-        if (expectedText && typeof actualText === "undefined") {
-          issues.push({
-            kind: "textMissing",
-            indexField: qualifiedField,
-          });
+        if (expectedText && actualText === undefined) {
+          issues.push({ kind: "textMissing", indexField: qualifiedField });
         } else if ((actualText ?? "") !== expectedText) {
-          issues.push({
-            kind: "textMismatch",
-            indexField: qualifiedField,
-          });
+          issues.push({ kind: "textMismatch", indexField: qualifiedField });
+        } else {
+          const matches = await textMaintenance.reconcileDocumentArtifacts?.(
+            docId,
+            qualifiedField,
+            content,
+            false,
+          );
+          if (matches === false)
+            issues.push({ kind: "textMismatch", indexField: qualifiedField });
+          if (matches === undefined) unsupportedCapabilities.add("text");
         }
       }
     }

@@ -4,6 +4,7 @@
  * In-memory fulltext backend that combines lossy and exact indexes plus
  * doc-token membership checks. Useful for tests and local development.
  */
+import { OrderedKeyMap } from "../../common/OrderedKeyMap";
 import { ExactIndex } from "./ExactIndex";
 import { LossyIndex } from "./LossyIndex";
 import { tokenize } from "../../../../Indexing/tokenize";
@@ -12,10 +13,7 @@ import {
   type FullTextDocumentMutation,
   type FullTextDocumentState,
 } from "../../../../Indexing/fulltext/FullTextIndexWriter";
-import {
-  decodeIndexScalarIdentity,
-  encodeIndexScalarIdentity,
-} from "../../../../Indexing/IndexTable";
+import { encodeIndexScalarIdentity } from "../../../../Indexing/IndexTable";
 import type {
   DocId,
   DocTokenBatchReader,
@@ -38,7 +36,15 @@ export class FullTextMemoryBackend
 {
   private LossyIndex = new LossyIndex();
   private ExactIndex = new ExactIndex();
-  private docTokenMembership = new Set<string>();
+  private documentFields = new OrderedKeyMap<
+    string,
+    {
+      docId: DocId;
+      indexField: string;
+      tokens: Set<string>;
+      content?: string;
+    }
+  >();
   private readonly documentWriter: FullTextIndexWriter;
 
   constructor() {
@@ -51,7 +57,7 @@ export class FullTextMemoryBackend
         candidates,
       ): Promise<FullTextDocumentState> => {
         const lossyTokens = candidates.lossyTokens.filter((token) =>
-          this.LossyIndex.getPostings(token, indexField).docIds.includes(docId),
+          this.LossyIndex.hasPosting(token, indexField, docId),
         );
         const exactTokens = candidates.exactTokens.flatMap((token) => {
           const positions = this.ExactIndex.getPositions(
@@ -61,23 +67,47 @@ export class FullTextMemoryBackend
           );
           return positions ? [{ token, positions: [...positions] }] : [];
         });
-        return { lossyTokens, exactTokens };
+        return {
+          lossyTokens,
+          exactTokens,
+          membershipTokens: Array.from(
+            new Set([...candidates.lossyTokens, ...candidates.exactTokens]),
+          ).filter((token) =>
+            this.documentFields
+              .get(this.documentFieldKey(docId, indexField))
+              ?.tokens.has(token),
+          ),
+        };
       },
       applyDocumentMutation: (docId, indexField, mutation) =>
         this.applyDocumentMutation(docId, indexField, mutation),
     });
   }
 
-  private createMembershipKey(
+  private documentFieldKey(docId: DocId, indexField: string): string {
+    return JSON.stringify([encodeIndexScalarIdentity(docId), indexField]);
+  }
+
+  private setMembership(
     docId: DocId,
     indexField: string,
     token: string,
-  ): string {
-    return JSON.stringify([
-      encodeIndexScalarIdentity(docId),
-      indexField,
-      token,
-    ]);
+    present: boolean,
+  ): void {
+    const key = this.documentFieldKey(docId, indexField);
+    const state = this.documentFields.get(key);
+    if (present) {
+      if (state) state.tokens.add(token);
+      else
+        this.documentFields.set(key, {
+          docId,
+          indexField,
+          tokens: new Set([token]),
+        });
+    } else if (state) {
+      state.tokens.delete(token);
+      if (!state.tokens.size && !state.content) this.documentFields.delete(key);
+    }
   }
 
   private syncMembership(
@@ -85,16 +115,13 @@ export class FullTextMemoryBackend
     indexField: string,
     token: string,
   ): void {
-    const key = this.createMembershipKey(docId, indexField, token);
-    const inLossy = this.LossyIndex.getPostings(token, indexField).docIds.includes(
+    this.setMembership(
       docId,
+      indexField,
+      token,
+      this.LossyIndex.hasPosting(token, indexField, docId) ||
+        !!this.ExactIndex.getPositions(token, indexField, docId),
     );
-    const inExact = !!this.ExactIndex.getPositions(token, indexField, docId);
-    if (inLossy || inExact) {
-      this.docTokenMembership.add(key);
-    } else {
-      this.docTokenMembership.delete(key);
-    }
   }
 
   private async applyDocumentMutation(
@@ -122,14 +149,10 @@ export class FullTextMemoryBackend
     }
 
     for (const token of mutation.removeMembershipTokens) {
-      this.docTokenMembership.delete(
-        this.createMembershipKey(docId, indexField, token),
-      );
+      this.setMembership(docId, indexField, token, false);
     }
     for (const token of mutation.addMembershipTokens) {
-      this.docTokenMembership.add(
-        this.createMembershipKey(docId, indexField, token),
-      );
+      this.setMembership(docId, indexField, token, true);
     }
 
     // Preserve membership for tokens whose exact/lossy representation changed
@@ -142,9 +165,31 @@ export class FullTextMemoryBackend
         this.syncMembership(docId, indexField, token);
       }
     }
+    const key = this.documentFieldKey(docId, indexField);
+    const state = this.documentFields.get(key) ?? {
+      docId,
+      indexField,
+      tokens: new Set<string>(),
+    };
+    state.content = mutation.normalizedContent;
+    if (state.content || state.tokens.size) this.documentFields.set(key, state);
+    else this.documentFields.delete(key);
   }
 
   /** Apply generic full-text document semantics to in-memory persistence. */
+  reconcileDocumentArtifacts = (
+    docId: DocId,
+    indexField: string,
+    content: string,
+    repair: boolean,
+  ) =>
+    this.documentWriter.reconcileDocumentArtifacts(
+      docId,
+      indexField,
+      content,
+      repair,
+    );
+
   async writeDocument(
     document: Record<string, unknown>,
     primaryField: string,
@@ -285,14 +330,11 @@ export class FullTextMemoryBackend
   async batchLoadExactPositions(
     keys: DocTokenKey[],
   ): Promise<(number[] | undefined)[]> {
-    return keys.map((key) => {
-      const positions = this.ExactIndex.getPositions(
-        key.token,
-        key.indexField,
-        key.docId,
-      );
-      return positions ? [...positions] : undefined;
-    });
+    return Promise.all(
+      keys.map(({ docId, indexField, token }) =>
+        this.loadExactPositions(token, indexField, docId),
+      ),
+    );
   }
 
   /**
@@ -323,8 +365,10 @@ export class FullTextMemoryBackend
     indexField: string,
     token: string,
   ): Promise<boolean> {
-    return this.docTokenMembership.has(
-      this.createMembershipKey(docId, indexField, token),
+    return (
+      this.documentFields
+        .get(this.documentFieldKey(docId, indexField))
+        ?.tokens.has(token) ?? false
     );
   }
 
@@ -334,9 +378,9 @@ export class FullTextMemoryBackend
    * @returns Booleans aligned with the input keys.
    */
   async batchHasDocTokens(keys: DocTokenKey[]): Promise<boolean[]> {
-    return keys.map((key) =>
-      this.docTokenMembership.has(
-        this.createMembershipKey(key.docId, key.indexField, key.token),
+    return Promise.all(
+      keys.map(({ docId, indexField, token }) =>
+        this.hasDocToken(docId, indexField, token),
       ),
     );
   }
@@ -349,50 +393,20 @@ export class FullTextMemoryBackend
   async listDocuments(
     options: TextIndexDocumentListOptions = {},
   ): Promise<TextIndexDocumentPage> {
-    const pairs = new Map<
-      string,
-      { docId: DocId; indexField: string; identity: string }
-    >();
-
-    for (const key of this.docTokenMembership) {
-      const parsed = JSON.parse(key) as [string, string, string];
-      const [encodedDocId, indexField] = parsed;
-      const identity = JSON.stringify([encodedDocId, indexField]);
-      if (!pairs.has(identity)) {
-        pairs.set(identity, {
-          docId: decodeIndexScalarIdentity(encodedDocId),
-          indexField,
-          identity,
-        });
-      }
-    }
-
-    const ordered = Array.from(pairs.values()).sort((left, right) =>
-      left.identity < right.identity ? -1 : left.identity > right.identity ? 1 : 0,
-    );
-    const probe =
-      !options.cursor &&
-      typeof options.probe === "number" &&
-      Number.isFinite(options.probe)
-        ? Math.max(0, Math.min(0.9999999999999999, options.probe))
-        : undefined;
-    const start = options.cursor
-      ? Math.max(
-          0,
-          ordered.findIndex((entry) => entry.identity === options.cursor) + 1,
-        )
-      : probe === undefined
-        ? 0
-        : Math.floor(probe * ordered.length);
-    const limit = Math.max(1, options.limit ?? 100);
-    const page = ordered.slice(start, start + limit);
-    const last = page[page.length - 1];
-
+    const page = this.documentFields.page({
+      limit: Math.max(1, options.limit ?? 100),
+      after: options.cursor,
+    });
+    const last = page.values.at(-1);
     return {
-      documents: page.map(({ docId, indexField }) => ({ docId, indexField })),
-      ...(last && start + page.length < ordered.length
-        ? { cursor: last.identity }
-        : {}),
+      documents: page.values.map(({ docId, indexField }) => ({
+        docId,
+        indexField,
+      })),
+      cursor:
+        last && page.hasMore
+          ? this.documentFieldKey(last.docId, last.indexField)
+          : undefined,
     };
   }
 
@@ -406,16 +420,11 @@ export class FullTextMemoryBackend
     docId: DocId,
     indexField: string,
   ): Promise<string | undefined> {
-    const encodedDocId = encodeIndexScalarIdentity(docId);
-    const tokens = new Set<string>();
-
-    for (const key of this.docTokenMembership) {
-      const parsed = JSON.parse(key) as [string, string, string];
-      if (parsed[0] === encodedDocId && parsed[1] === indexField) {
-        tokens.add(parsed[2]);
-      }
-    }
-
+    const state = this.documentFields.get(
+      this.documentFieldKey(docId, indexField),
+    );
+    if (state?.content !== undefined) return state.content;
+    const tokens = state?.tokens ?? [];
     const byPosition = new Map<number, string>();
     for (const token of tokens) {
       const positions = this.ExactIndex.getPositions(token, indexField, docId);
@@ -445,24 +454,13 @@ export class FullTextMemoryBackend
    * @param indexField Fully qualified persisted index field.
    * @returns Promise resolved when cleanup is complete.
    */
-  async removeDocumentIndex(
-    docId: DocId,
-    indexField: string,
-  ): Promise<void> {
-    const encodedDocId = encodeIndexScalarIdentity(docId);
-    const matching: Array<{ key: string; token: string }> = [];
-
-    for (const key of this.docTokenMembership) {
-      const parsed = JSON.parse(key) as [string, string, string];
-      if (parsed[0] === encodedDocId && parsed[1] === indexField) {
-        matching.push({ key, token: parsed[2] });
-      }
-    }
-
-    for (const { key, token } of matching) {
+  async removeDocumentIndex(docId: DocId, indexField: string): Promise<void> {
+    const key = this.documentFieldKey(docId, indexField);
+    const state = this.documentFields.get(key);
+    for (const token of state?.tokens ?? []) {
       this.LossyIndex.removePosting(token, indexField, docId);
       this.ExactIndex.removePositions(token, indexField, docId);
-      this.docTokenMembership.delete(key);
     }
+    this.documentFields.delete(key);
   }
 }

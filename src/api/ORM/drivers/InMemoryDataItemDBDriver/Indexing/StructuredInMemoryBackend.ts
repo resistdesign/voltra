@@ -16,6 +16,7 @@ import {
   buildStructuredRangeKey,
   buildStructuredRangePartitionKey,
   buildStructuredTermItem,
+  buildStructuredRangeItem,
   buildStructuredTermKey,
   serializeStructuredValue,
   type StructuredDocFieldsItem,
@@ -321,6 +322,8 @@ export class StructuredInMemoryBackend
   };
   /** Native tuple seek in one range partition; no query-sized sorting or copy. */
   readonly ranges: StructuredSearchDependencies["ranges"] = {
+    has: async (field, value, id) =>
+      this.records.has(recordKey(buildStructuredRangeItem(field, value, id))),
     between: async (field, lower, upper, options = {}) =>
       this.rangePage(field, lower, upper, options),
     gte: async (field, lower, options = {}) =>

@@ -1,5 +1,9 @@
 import type { DocId } from "../Types";
-import type { StructuredDocFieldsRecord } from "./StructuredIndexRecords";
+import type {
+  StructuredDocFieldsRecord,
+  StructuredTermIndexItem,
+  StructuredRangeIndexItem,
+} from "./StructuredIndexRecords";
 import type { StructuredOccupancyPage } from "./StructuredOccupancy";
 import { searchIndex } from "../query/SearchIndex";
 import { normalizeOrderValue } from "../query/ordering";
@@ -86,6 +90,8 @@ type StructuredTermIndex = {
 };
 
 type StructuredRangeIndex = {
+  /** Point-check a document’s ordered value row. */
+  has?(field: string, value: WhereValue, id: DocId): Promise<boolean>;
   between(
     field: string,
     lower: WhereValue,
@@ -134,6 +140,10 @@ export type StructuredSearchDependencies = {
   supportsSeek?: true;
   /** Term query dependency for equality/contains lookups. */
   terms: StructuredTermIndex;
+  /** Batch-check known physical postings without enumerating a query partition. */
+  hasPostings?(
+    postings: readonly (StructuredTermIndexItem | StructuredRangeIndexItem)[],
+  ): Promise<boolean>;
   /** Range and globally ordered field traversal dependency. */
   ranges: StructuredRangeIndex;
   /** Canonical structured fields used for exact candidate verification. */

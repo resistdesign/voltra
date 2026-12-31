@@ -51,6 +51,7 @@ export const mutateItemIndexPlan = async (
         next: Partial<TypeInfoDataItem>;
         previousFields?: string[];
         nextFields?: string[];
+        repairArtifacts?: boolean;
       },
 ): Promise<void> => {
   const indexing = service.config.indexing;
@@ -92,18 +93,35 @@ export const mutateItemIndexPlan = async (
 
     if (previous && next && sameTextFields) {
       for (const field of nextText) {
+        const indexFieldQualified = qualifyIndexField(
+          typeName,
+          capabilities[field]?.field ?? field,
+        );
         textOperations.push(
-          replaceFullTextDocumentIndex({
-            backend: textBackend,
-            previousDocument: previous,
-            nextDocument: next,
-            primaryField: primaryFieldName,
-            indexField: field,
-            indexFieldQualified: qualifyIndexField(
-              typeName,
-              capabilities[field]?.field ?? field,
-            ),
-          }),
+          (async () => {
+            if (
+              action.type === "replace" &&
+              action.repairArtifacts &&
+              textBackend.reconcileDocumentArtifacts
+            ) {
+              const value = next[field];
+              const result = await textBackend.reconcileDocumentArtifacts(
+                docId,
+                indexFieldQualified,
+                value == null ? "" : String(value),
+                true,
+              );
+              if (result !== undefined) return;
+            }
+            await replaceFullTextDocumentIndex({
+              backend: textBackend,
+              previousDocument: previous,
+              nextDocument: next,
+              primaryField: primaryFieldName,
+              indexField: field,
+              indexFieldQualified,
+            });
+          })(),
         );
       }
     } else {
@@ -256,6 +274,7 @@ export const replaceItemIndexes = async (
       next: nextIndexedItem,
       previousFields: config.previousIndexFields,
       nextFields: config.nextIndexFields,
+      repairArtifacts: config.repairArtifacts,
     });
   };
   const coordinator = service.config.indexing?.mutationCoordinator;
@@ -289,6 +308,7 @@ export const reindexStoredItem = async (
   await service.api.replaceItemIndexes(typeName, previousItem, currentItem, {
     previousIndexFields: config.previousIndexFields,
     nextIndexFields: config.nextIndexFields,
+    repairArtifacts: config.repairArtifacts,
   });
 
   return true;

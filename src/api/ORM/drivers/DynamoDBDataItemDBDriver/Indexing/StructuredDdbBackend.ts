@@ -176,6 +176,7 @@ export class StructuredDdbReader implements StructuredSearchDependencies {
       !!(
         await this.client.getItem({
           TableName: this.termTableName,
+          ConsistentRead: true,
           Key: {
             pk: buildStructuredTermKey(field, value, mode),
             sk: buildStructuredTermItem(field, value, mode, id).sk,
@@ -231,10 +232,42 @@ export class StructuredDdbReader implements StructuredSearchDependencies {
     },
   };
 
+  hasPostings: NonNullable<StructuredSearchDependencies["hasPostings"]> =
+    async (postings) => {
+      const keys = postings.map(({ pk, sk }) => ({ pk, sk }));
+      const table = this.termTableName;
+      for (
+        let offset = 0;
+        offset < keys.length;
+        offset += STRUCTURED_DOCUMENT_BATCH_GET_LIMIT
+      ) {
+        const batch = keys.slice(
+          offset,
+          offset + STRUCTURED_DOCUMENT_BATCH_GET_LIMIT,
+        );
+        let pending: Record<string, KeysAndAttributes> | undefined = {
+          [table]: { Keys: batch, ConsistentRead: true },
+        };
+        let found = 0;
+        for (let attempt = 0; pending?.[table]?.Keys.length; attempt++) {
+          if (attempt >= STRUCTURED_DOCUMENT_BATCH_GET_MAX_ATTEMPTS) {
+            throw new Error("Structured posting read did not complete");
+          }
+          const result = await this.client.batchGetItem({
+            RequestItems: pending,
+          });
+          found += result.Responses?.[table]?.length ?? 0;
+          pending = result.UnprocessedKeys;
+        }
+        if (found !== batch.length) return false;
+      }
+      return true;
+    };
+
   /**
    * Range query implementation for structured search.
    */
-  ranges = {
+  ranges: StructuredSearchDependencies["ranges"] = {
     /**
      * @param field Field name to query.
      * @param lower Inclusive lower bound.
@@ -529,6 +562,7 @@ export class StructuredDdbReader implements StructuredSearchDependencies {
       const response = await this.client.getItem({
         TableName: this.docFieldsTableName,
         Key: buildStructuredDocFieldsKey(docId, typeName),
+        ConsistentRead: true,
       });
       return (response.Item as StructuredDocFieldsItem | undefined)?.fields;
     },

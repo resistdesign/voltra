@@ -1,8 +1,7 @@
 import { relationshipDescriptors } from "./relationshipMaintenance";
-import {
-  typeFromIdentityField,
-  typeIdentityField,
-} from "../../Indexing/typeIdentity";
+import { typeIdentityField } from "../../Indexing/typeIdentity";
+import { compareDocId } from "../../Indexing/docId";
+import type { DocId } from "../../Indexing/Types";
 /** Internal maintenance descriptors for TypeInfoORMService. */
 
 import { TypeInfoORMServiceError } from "../../../common/TypeInfoORM";
@@ -33,6 +32,9 @@ export const getIndexMaintenanceTypeDescriptors = (
 ): TypeInfoORMIndexMaintenanceTypeDescriptor[] => {
   const descriptors: TypeInfoORMIndexMaintenanceTypeDescriptor[] = [];
 
+  const relationshipTypes = new Set(
+    relationshipDescriptors(service).map(({ fromTypeName }) => fromTypeName),
+  );
   for (const typeName of Object.keys(service.config.typeInfoMap).sort()) {
     const typeInfo = getTypeInfo(service, typeName);
     const capabilities = getIndexedFieldCapabilities(service, typeName);
@@ -41,12 +43,6 @@ export const getIndexMaintenanceTypeDescriptors = (
       ? [typeIdentityField(typeName)]
       : [];
     const textFields: string[] = [];
-    const relations = relationshipDescriptors(service)
-      .filter((d) => d.fromTypeName === typeName)
-      .map(({ fromTypeName, ...definition }) => definition)
-      .sort((a, b) =>
-        a.fieldName < b.fieldName ? -1 : a.fieldName > b.fieldName ? 1 : 0,
-      );
 
     for (const [fieldName, capability] of Object.entries(capabilities)) {
       const qualifiedField = qualifyIndexField(
@@ -66,68 +62,16 @@ export const getIndexMaintenanceTypeDescriptors = (
     if (
       structuredFields.length === 0 &&
       textFields.length === 0 &&
-      relations.length === 0
+      !relationshipTypes.has(typeName) &&
+      !service.config.indexing?.backend.text
     ) {
       continue;
     }
-
-    const sortedCapabilities = Object.entries(capabilities)
-      .sort(([left], [right]) => (left < right ? -1 : left > right ? 1 : 0))
-      .map(([fieldName, capability]) => [
-        fieldName,
-        {
-          field: capability.field ?? fieldName,
-          collection: capability.collection === true,
-          exact: capability.exact === true,
-          membership: capability.membership === true,
-          range: capability.range
-            ? {
-                valueType: capability.range.valueType,
-                decimal: capability.range.decimal === true,
-              }
-            : undefined,
-          text: capability.text
-            ? Object.entries(capability.text)
-                .filter(([, enabled]) => enabled === true)
-                .map(([mode]) => mode)
-                .sort()
-            : undefined,
-          optional: capability.optional === true,
-        },
-      ]);
-    const sortedTypeFields = Object.entries(typeInfo.fields ?? {})
-      .filter(
-        ([fieldName]) =>
-          fieldName === String(typeInfo.primaryField) ||
-          Object.prototype.hasOwnProperty.call(capabilities, fieldName),
-      )
-      .sort(([left], [right]) => (left < right ? -1 : left > right ? 1 : 0))
-      .map(([fieldName, field]) => [
-        fieldName,
-        {
-          type: field.type,
-          typeReference: field.typeReference,
-          array: field.array === true,
-          readonly: field.readonly === true,
-          optional: field.optional === true,
-          indexed: field.tags?.indexed,
-        },
-      ]);
 
     descriptors.push({
       typeName,
       primaryField: String(typeInfo.primaryField),
       qualifiedFieldPrefix: qualifyIndexField(typeName, ""),
-      indexFingerprint: JSON.stringify({
-        identityVersion: service.config.indexing?.backend.valueWriter
-          ? 1
-          : undefined,
-        ...(relations.length ? { relationships: relations } : {}),
-        primaryField: String(typeInfo.primaryField),
-        typeFields: sortedTypeFields,
-        indexCapabilities: sortedCapabilities,
-      }),
-      ...(relations.length ? { relationshipFields: relations } : {}),
       structuredFields: Array.from(new Set(structuredFields)).sort(),
       textFields: Array.from(new Set(textFields)).sort(),
     });
@@ -147,50 +91,67 @@ export const listStructuredIndexDocuments = async (
 ): Promise<StructuredDocumentPage | undefined> => {
   const backend = service.config.indexing?.backend.values;
   if (!backend?.documents?.list) return undefined;
+  const types =
+    service.config.indexing?.backend.valueWriter && backend.supportsSeek
+      ? Object.keys(service.config.typeInfoMap).sort()
+      : [];
+  const start = types[0]
+    ? JSON.stringify({ phase: "identity", typeName: types[0] })
+    : undefined;
   const position = options.cursor
-    ? JSON.parse(options.cursor)
-    : { phase: "documents" };
+    ? (JSON.parse(options.cursor) as
+        | { phase: "documents"; cursor?: string }
+        | { phase: "identity"; typeName: string; after?: DocId })
+    : { phase: "documents" as const };
   if (position.phase === "documents") {
     const page = await backend.documents.list({
       ...options,
       cursor: position.cursor,
     });
-    if (page.cursor || page.documents.length > 0 || !backend.terms.list)
-      return {
-        ...page,
-        cursor: page.cursor
-          ? JSON.stringify({ phase: "documents", cursor: page.cursor })
-          : backend.terms.list
-            ? JSON.stringify({ phase: "terms" })
-            : undefined,
-      };
-    position.phase = "terms";
-    position.cursor = undefined;
+    return {
+      ...page,
+      cursor: page.cursor
+        ? JSON.stringify({ phase: "documents", cursor: page.cursor })
+        : start,
+    };
   }
-  if (position.phase !== "terms" || !backend.terms.list)
+  if (position.phase !== "identity")
     throw new Error("Invalid structured maintenance position.");
-  const page = await backend.terms.list({
-    ...options,
-    cursor: position.cursor,
+  const typeName = types.find((type) => type >= position.typeName);
+  if (!typeName) return { documents: [], evaluatedCount: 0 };
+  const nextType = types.find((type) => type > typeName);
+  const after = typeName === position.typeName ? position.after : undefined;
+  const field = typeIdentityField(typeName);
+  const limit = options.limit ?? 100;
+  const page = await backend.terms.query(field, "eq", true, {
+    limit,
+    after: after === undefined ? undefined : { id: after },
   });
   const documents: StructuredDocumentPage["documents"] = [];
-  for (const row of page.items) {
-    const typeName = typeFromIdentityField(row.field);
-    if (typeName === undefined) continue;
-    const mirror = await backend.documents.get(row.docId, typeName);
-    if (!mirror?.[row.field])
-      documents.push({
-        typeName,
-        docId: row.docId,
-        fields: { [row.field]: true },
-      });
+  let previous = after;
+  for (const docId of page.candidateIds) {
+    if (previous !== undefined && compareDocId(previous, docId) >= 0) {
+      throw new Error("Non-advancing identity maintenance source.");
+    }
+    previous = docId;
+    const mirror = await backend.documents.get(docId, typeName);
+    if (!mirror?.[field])
+      documents.push({ typeName, docId, fields: { [field]: true } });
+  }
+  if (
+    page.candidateIds.length > limit ||
+    (page.lastEvaluatedKey && !page.candidateIds.length)
+  ) {
+    throw new Error("Invalid identity maintenance page.");
   }
   return {
     documents,
-    evaluatedCount: page.evaluatedCount ?? page.items.length,
-    cursor: page.cursor
-      ? JSON.stringify({ phase: "terms", cursor: page.cursor })
-      : undefined,
+    evaluatedCount: page.candidateIds.length,
+    cursor: page.lastEvaluatedKey
+      ? JSON.stringify({ phase: "identity", typeName, after: previous })
+      : nextType
+        ? JSON.stringify({ phase: "identity", typeName: nextType })
+        : undefined,
   };
 };
 
