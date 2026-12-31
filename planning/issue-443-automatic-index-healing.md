@@ -90,6 +90,9 @@ The implementation and local checks are complete. The owner can verify the Event
 
 ## Health monitor decomposition review
 
-- [~] Move the monitor implementation into cohesive companion modules on #444 while preserving the public API and audit behavior.
-- [ ] Verify source-file sizes, operation order, and the existing test, type, build, and export checks on the combined stack.
-- [ ] Update both PRs and issue #443 with the results, keeping the active plan and the existing dependent scope on #445.
+- [x] Decompose the monitor in core PR #444. The public entrypoint is 219 lines, down from 1,732, and the `run` member is 77 lines, down from 982. The largest companion file is 277 lines. PR #444 records counts for all 13 files.
+- [x] Review operation order and compare the public type declarations, original-path re-exports, constructor and public member signatures. The refactor preserves startup, canonical inspection, structured and text sweeps, relationship audit, probes, retention, checkpoint completion and failure handling in order. The positions, IDs, repair-budget rules and record shapes are carried forward.
+- [x] Verify the combined stack. `yarn test` passed 1,083 core and 58 native VEST cases. `yarn test:live:types` and `yarn test:live:local` passed, including the seven-pass scheduled rehearsal and its two verified repairs. `yarn build`, `yarn test:exports`, `yarn test:consumer`, the demo API, app and IaC builds, and the generated IaC check passed.
+- [x] Verify and report the stack in #444, #445 and issue #443. #444 contains the monitor refactor. The 32-file #445 patch remains dependent on #444 and changes only this plan relative to its previous scope. [Core-only CI](https://github.com/resistdesign/voltra/actions/runs/53037070760) reproduced eight legacy test failures and one removed-method error. The relevant test updates remain in #445.
+
+Live verification remains pending owner-authorized deployment.
