@@ -317,6 +317,16 @@ export type TextIndexDocumentPage = {
  * repair tooling does not need a deleted canonical item snapshot.
  */
 export type TextIndexMaintenance = {
+  /**
+   * Check the expected and mirror-attributable document postings. With repair
+   * enabled, correct differing artifacts. Undefined means unsupported.
+   */
+  reconcileDocumentArtifacts?(
+    docId: DocId,
+    indexField: string,
+    content: string,
+    repair: boolean,
+  ): Promise<boolean | undefined>;
   /** Enumerate a bounded page of indexed document/field mirrors. */
   listDocuments(
     options?: TextIndexDocumentListOptions,

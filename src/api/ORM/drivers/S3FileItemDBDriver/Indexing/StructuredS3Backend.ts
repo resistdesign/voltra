@@ -20,6 +20,7 @@ import {
   buildStructuredRangeKey,
   buildStructuredRangePartitionKey,
   buildStructuredTermItem,
+  buildStructuredRangeItem,
   buildStructuredTermKey,
   serializeStructuredValue,
   type StructuredDocFieldsItem,
@@ -174,6 +175,11 @@ class StructuredS3Reader implements StructuredSearchDependencies {
   };
 
   readonly ranges: StructuredSearchDependencies["ranges"] = {
+    has: async (field, value, id) =>
+      !!(await this.records.get(
+        COLLECTION_RANGE,
+        buildStructuredRangeItem(field, value, id),
+      )),
     between: (field, lower, upper, options = {}) =>
       this.rangePage(
         field,

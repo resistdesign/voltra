@@ -1,3 +1,4 @@
+import type { DocId } from "../Indexing/Types";
 import {
   listCanonicalRelationshipSnapshots,
   inspectCanonicalRelationship,
@@ -51,7 +52,6 @@ import * as observability from "./TypeInfoORMService/observability";
 import { wrapObservedOperation } from "./TypeInfoORMService/observability";
 import * as queries from "./TypeInfoORMService/queries";
 import * as relationships from "./TypeInfoORMService/relationships";
-import * as schemaReconciliation from "./TypeInfoORMService/schemaReconciliation";
 import type { ORMServiceContext } from "./TypeInfoORMService/ServiceContext";
 import type {
   TypeInfoORMIndexMaintenanceTypeDescriptor,
@@ -61,13 +61,9 @@ import type {
   TypeInfoORMManualIndexingConfig,
   TypeInfoORMOrphanIndexCleanupConfig,
   TypeInfoORMOrphanIndexCleanupResult,
-  TypeInfoORMReconcileStoredTypeIndexesPageConfig,
-  TypeInfoORMReconcileStoredTypeIndexesPageResult,
   TypeInfoORMReindexStoredItemConfig,
   TypeInfoORMReindexStoredTypeConfig,
   TypeInfoORMReindexStoredTypeResults,
-  TypeInfoORMRemovedTypeIndexCleanupConfig,
-  TypeInfoORMRemovedTypeIndexCleanupResult,
   TypeInfoORMReplaceIndexingConfig,
   TypeInfoORMServiceConfig,
   TypeInfoORMStoredItemIndexVerification,
@@ -146,7 +142,6 @@ export class TypeInfoORMService implements TypeInfoORMAPI {
   listRelationshipIndexRecords = async (options: {
     limit: number;
     cursor?: string;
-    previousDescriptors?: TypeInfoORMIndexMaintenanceTypeDescriptor[];
   }): Promise<
     | import("./TypeInfoORMService/Types").TypeInfoORMRelationshipAuditPage
     | undefined
@@ -176,8 +171,6 @@ export class TypeInfoORMService implements TypeInfoORMAPI {
       | { kind: "native"; record: RelationalStorageRecord },
     options: {
       repair?: boolean;
-      allowSchemaRepair?: boolean;
-      previousDescriptors?: TypeInfoORMIndexMaintenanceTypeDescriptor[];
     } = {},
   ) =>
     entry.kind === "canonical"
@@ -185,16 +178,8 @@ export class TypeInfoORMService implements TypeInfoORMAPI {
           this.service,
           entry,
           options.repair === true,
-          options.allowSchemaRepair,
-          options.previousDescriptors,
         )
-      : inspectRelationshipRecord(
-          this.service,
-          entry.record,
-          options.repair,
-          options.allowSchemaRepair,
-          options.previousDescriptors,
-        );
+      : inspectRelationshipRecord(this.service, entry.record, options.repair);
 
   /** Return all configured collection descriptors, including relationship schema identity. */
   getIndexMaintenanceTypeDescriptors =
@@ -306,47 +291,17 @@ export class TypeInfoORMService implements TypeInfoORMAPI {
       config,
     );
 
-  /**
-   * Reconcile one bounded page of canonical items after an index-relevant
-   * TypeInfo schema change.
-   *
-   * Structured writes replace the persisted structured mirror, which removes
-   * fields no longer indexed. Full-text fields removed from the schema are
-   * deleted through document-level maintenance before current fields are
-   * reindexed.
-   *
-   * @param typeName Current TypeInfo type.
-   * @param config Previous schema descriptor and paging state.
-   * @returns Processed count and continuation token.
-   */
-  reconcileStoredTypeIndexesPage = async (
+  /** Remove a persisted text field that is outside the current index definition for this type. */
+  cleanupObsoleteTextIndex = (
     typeName: string,
-    config: TypeInfoORMReconcileStoredTypeIndexesPageConfig = {},
-  ): Promise<TypeInfoORMReconcileStoredTypeIndexesPageResult> =>
-    schemaReconciliation.reconcileStoredTypeIndexesPage(
+    docId: DocId,
+    indexField: string,
+  ) =>
+    indexCleanup.cleanupObsoleteTextIndex(
       this.service,
       typeName,
-      config,
-    );
-
-  /**
-   * Remove one removed-Type index identity after the schema removal has been
-   * independently confirmed by Health monitoring.
-   *
-   * This method never touches canonical data. It only removes index artifacts
-   * belonging to the prior type namespace.
-   *
-   * @param primaryFieldValue Persisted document identity.
-   * @param config Prior type descriptor and audited index state.
-   */
-  cleanupRemovedTypeIndexState = async (
-    primaryFieldValue: LiteralValue,
-    config: TypeInfoORMRemovedTypeIndexCleanupConfig,
-  ): Promise<TypeInfoORMRemovedTypeIndexCleanupResult> =>
-    indexCleanup.cleanupRemovedTypeIndexState(
-      this.service,
-      primaryFieldValue,
-      config,
+      docId,
+      indexField,
     );
 
   /**

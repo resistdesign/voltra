@@ -56,19 +56,13 @@ const decodeDocSegment = (value: string): DocId => {
 
 const lossyPrefix = (indexField: string, token: string): string =>
   `fulltext/lossy/${segment(indexField)}/${segment(token)}/`;
-const lossyKey = (
-  indexField: string,
-  token: string,
-  docId: DocId,
-): string => `${lossyPrefix(indexField, token)}${docSegment(docId)}.json`;
+const lossyKey = (indexField: string, token: string, docId: DocId): string =>
+  `${lossyPrefix(indexField, token)}${docSegment(docId)}.json`;
 
 const exactPrefix = (indexField: string, token: string): string =>
   `fulltext/exact/${segment(indexField)}/${segment(token)}/`;
-const exactKey = (
-  indexField: string,
-  token: string,
-  docId: DocId,
-): string => `${exactPrefix(indexField, token)}${docSegment(docId)}.json`;
+const exactKey = (indexField: string, token: string, docId: DocId): string =>
+  `${exactPrefix(indexField, token)}${docSegment(docId)}.json`;
 
 const statePrefix = "fulltext/state/";
 const stateKey = (indexField: string, docId: DocId): string =>
@@ -104,10 +98,7 @@ const applyMutationToState = (
   }
 
   const exact = new Map(
-    previous.exactTokens.map(({ token, positions }) => [
-      token,
-      [...positions],
-    ]),
+    previous.exactTokens.map(({ token, positions }) => [token, [...positions]]),
   );
   for (const token of mutation.removeExactTokens) {
     exact.delete(token);
@@ -198,9 +189,9 @@ export class FullTextS3Backend
     indexField: string,
   ): Promise<StoredDocumentState | undefined> {
     this.recordRead();
-    return (await this.store.get<StoredDocumentState>(
-      stateKey(indexField, docId),
-    ))?.value;
+    return (
+      await this.store.get<StoredDocumentState>(stateKey(indexField, docId))
+    )?.value;
   }
 
   private async updateTokenStats(
@@ -224,9 +215,7 @@ export class FullTextS3Backend
           df: nextDf,
           version: (current?.value.version ?? 0) + 1,
         } satisfies TokenStatsRecord,
-        current?.etag
-          ? { ifMatch: current.etag }
-          : { ifNoneMatch: true },
+        current?.etag ? { ifMatch: current.etag } : { ifNoneMatch: true },
       );
       if (!result.conditionFailed) {
         return;
@@ -264,16 +253,15 @@ export class FullTextS3Backend
     await this.updateTokenStats(indexField, token, -1);
   }
 
-  private async applyDocumentMutation(
+  private applyDocumentMutation = async (
     docId: DocId,
     indexField: string,
     mutation: FullTextDocumentMutation,
-  ): Promise<void> {
-    const previous =
-      (await this.loadState(docId, indexField)) ?? {
-        lossyTokens: [],
-        exactTokens: [],
-      };
+  ): Promise<void> => {
+    const previous = (await this.loadState(docId, indexField)) ?? {
+      lossyTokens: [],
+      exactTokens: [],
+    };
 
     for (const token of mutation.removeLossyTokens) {
       await this.removeLossyPostingIfPresent(token, indexField, docId);
@@ -291,7 +279,8 @@ export class FullTextS3Backend
       } satisfies ExactPosting);
     }
 
-    const next = applyMutationToState(previous, mutation);
+    const next =
+      mutation.reconciledState ?? applyMutationToState(previous, mutation);
     const key = stateKey(indexField, docId);
     if (
       !next.normalizedContent &&
@@ -306,7 +295,20 @@ export class FullTextS3Backend
         indexField,
       } satisfies StoredDocumentState);
     }
-  }
+  };
+
+  reconcileDocumentArtifacts = (
+    docId: DocId,
+    indexField: string,
+    content: string,
+    repair: boolean,
+  ) =>
+    this.documentWriter.reconcileDocumentArtifacts(
+      docId,
+      indexField,
+      content,
+      repair,
+    );
 
   async writeDocument(
     document: DocumentRecord,
@@ -364,10 +366,7 @@ export class FullTextS3Backend
     };
   }
 
-  async loadLossyPostings(
-    token: string,
-    indexField: string,
-  ): Promise<DocId[]> {
+  async loadLossyPostings(token: string, indexField: string): Promise<DocId[]> {
     const docIds: DocId[] = [];
     let exclusiveStartDocId: DocId | undefined;
     do {
@@ -471,10 +470,12 @@ export class FullTextS3Backend
     return {
       documents: values.flatMap((entry) =>
         entry
-          ? [{
-              docId: entry.value.docId,
-              indexField: entry.value.indexField,
-            }]
+          ? [
+              {
+                docId: entry.value.docId,
+                indexField: entry.value.indexField,
+              },
+            ]
           : [],
       ),
       ...(page.cursor ? { cursor: page.cursor } : {}),
@@ -488,10 +489,7 @@ export class FullTextS3Backend
     return (await this.loadState(docId, indexField))?.normalizedContent;
   }
 
-  async removeDocumentIndex(
-    docId: DocId,
-    indexField: string,
-  ): Promise<void> {
+  async removeDocumentIndex(docId: DocId, indexField: string): Promise<void> {
     const current = await this.loadState(docId, indexField);
     if (!current) {
       return;

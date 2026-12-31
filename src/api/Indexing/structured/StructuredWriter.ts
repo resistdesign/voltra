@@ -188,7 +188,8 @@ function structurallyEqual(left: unknown, right: unknown): boolean {
   );
 }
 
-function buildTermEntries(
+/** Build the postings shared by writes and integrity inspection. */
+export function buildTermEntries(
   docId: DocId,
   fields: StructuredDocFieldsRecord,
   options: StructuredWriterOptions,
@@ -219,7 +220,8 @@ function buildTermEntries(
   return entries;
 }
 
-function buildRangeEntries(
+/** Build the ordered value rows shared by writes and integrity inspection. */
+export function buildRangeEntries(
   docId: DocId,
   fields: StructuredDocFieldsRecord,
 ): RangeEntry[] {

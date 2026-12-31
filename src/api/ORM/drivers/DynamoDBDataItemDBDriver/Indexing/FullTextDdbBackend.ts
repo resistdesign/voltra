@@ -45,10 +45,7 @@ import {
   decodeIndexScalarIdentity,
 } from "../../../../Indexing/IndexTable";
 import { INDEX_TABLE_KIND_ATTRIBUTE } from "../../../../Indexing/IndexTable";
-import {
-  assertIndexTableConfig,
-  type IndexTableConfig,
-} from "./IndexTable";
+import { assertIndexTableConfig, type IndexTableConfig } from "./IndexTable";
 import { listDynamoIndexItemsByKind } from "./MaintenanceEnumeration";
 import { IndexMutationCoordinator } from "./IndexMutationCoordinator";
 import type {
@@ -115,11 +112,12 @@ function decodeMirrorDocumentId(value: unknown): DocId | undefined {
     return undefined;
   }
 
-  const prefix = [
-    INDEX_KEY_VERSION,
-    INDEX_ITEM_KINDS.fullTextDocumentMirror,
-    INDEX_KEY_PARTS.document,
-  ].join(INDEX_KEY_SEPARATOR) + INDEX_KEY_SEPARATOR;
+  const prefix =
+    [
+      INDEX_KEY_VERSION,
+      INDEX_ITEM_KINDS.fullTextDocumentMirror,
+      INDEX_KEY_PARTS.document,
+    ].join(INDEX_KEY_SEPARATOR) + INDEX_KEY_SEPARATOR;
 
   if (!value.startsWith(prefix)) {
     return undefined;
@@ -209,19 +207,12 @@ export class FullTextDdbWriter {
         indexField,
         candidates,
       ): Promise<FullTextDocumentState> => {
-        const state = await this.loadPersistedIndexState(
+        return this.loadPersistedIndexState(
           docId,
           indexField,
           candidates.lossyTokens,
           candidates.exactTokens,
         );
-        return {
-          lossyTokens: Array.from(state.lossyTokens),
-          exactTokens: Array.from(
-            state.positions,
-            ([token, positions]) => ({ token, positions }),
-          ),
-        };
       },
       applyDocumentMutation: (docId, indexField, mutation) =>
         this.applyDocumentMutation(docId, indexField, mutation),
@@ -305,6 +296,7 @@ export class FullTextDdbWriter {
   ): Promise<string | undefined> {
     const response = await this.client.getItem({
       TableName: this.mirrorTableName,
+      ConsistentRead: true,
       Key: {
         [fullTextDocMirrorSchema.partitionKey]: encodeDocMirrorKey(
           indexField,
@@ -318,102 +310,82 @@ export class FullTextDdbWriter {
     return typeof raw === "string" ? raw : undefined;
   }
 
-  private async loadPersistedIndexState(
+  private loadPersistedIndexState = async (
     docId: DocId,
     indexField: string,
     lossyTokens: string[],
     exactTokens: string[],
-  ): Promise<{
-    lossyTokens: Set<string>;
-    positions: Map<string, number[]>;
-  }> {
-    const keys: Record<string, unknown>[] = [];
-    const keyTypes = new Map<
-      string,
-      { kind: "lossy" | "positions"; token: string }
-    >();
-
-    for (const token of new Set(lossyTokens)) {
-      const key = {
-        [docTokensSchema.partitionKey]: encodeDocKey(docId),
-        [docTokensSchema.sortKey]: encodeDocTokenSortKey(indexField, token),
+  ): Promise<FullTextDocumentState> => {
+    const postingKey = (token: string, kind: "lossy" | "exact") => ({
+      pk: encodeTokenKey(indexField, token, kind),
+      sk: encodeTokenDocSortKey(docId),
+    });
+    const membershipKey = (token: string) => ({
+      pk: encodeDocKey(docId),
+      sk: encodeDocTokenSortKey(indexField, token),
+    });
+    const positionsKey = (token: string) => ({
+      ...membershipKey(token),
+      pk: encodeDocKey(docId, "positions"),
+    });
+    const membership = Array.from(new Set([...lossyTokens, ...exactTokens]));
+    const keys = [
+      ...lossyTokens.map((token) => postingKey(token, "lossy")),
+      ...exactTokens.flatMap((token) => [
+        postingKey(token, "exact"),
+        positionsKey(token),
+      ]),
+      ...membership.map(membershipKey),
+    ];
+    const identity = (key: { pk: unknown; sk: unknown }) =>
+      buildDocTokenItemKey(String(key.pk), String(key.sk));
+    const items = new Map<string, Record<string, unknown>>();
+    for (const chunk of chunkArray(keys, 100)) {
+      let pending: Record<string, KeysAndAttributes> | undefined = {
+        [this.docTokensTableName]: { Keys: chunk, ConsistentRead: true },
       };
-      keys.push(key);
-      keyTypes.set(buildDocTokenItemKey(String(key.pk), String(key.sk)), {
-        kind: "lossy",
-        token,
-      });
-    }
-
-    for (const token of new Set(exactTokens)) {
-      const key = {
-        [docTokenPositionsSchema.partitionKey]: encodeDocKey(
-          docId,
-          "positions",
-        ),
-        [docTokenPositionsSchema.sortKey]: encodeDocTokenSortKey(
-          indexField,
-          token,
-        ),
-      };
-      keys.push(key);
-      keyTypes.set(buildDocTokenItemKey(String(key.pk), String(key.sk)), {
-        kind: "positions",
-        token,
-      });
-    }
-
-    const persistedLossyTokens = new Set<string>();
-    const persistedPositions = new Map<string, number[]>();
-
-    for (const keyChunk of chunkArray(keys, 100)) {
-      let unprocessed: Record<string, KeysAndAttributes> | undefined = {
-        [this.docTokensTableName]: {
-          Keys: keyChunk,
-          ConsistentRead: true,
-        },
-      };
-
-      while (unprocessed && Object.keys(unprocessed).length > 0) {
+      for (
+        let attempt = 0;
+        pending?.[this.docTokensTableName]?.Keys.length;
+        attempt++
+      ) {
+        if (attempt >= 5)
+          throw new Error("Full-text artifact read did not complete");
         const response = await this.client.batchGetItem({
-          RequestItems: unprocessed,
+          RequestItems: pending,
         });
-
-        for (const item of response.Responses?.[this.docTokensTableName] ?? []) {
-          const partitionKey = item[docTokensSchema.partitionKey];
-          const sortKey = item[docTokensSchema.sortKey];
-          if (typeof partitionKey !== "string" || typeof sortKey !== "string") {
-            continue;
-          }
-
-          const keyType = keyTypes.get(
-            buildDocTokenItemKey(partitionKey, sortKey),
-          );
-          if (keyType?.kind === "lossy") {
-            persistedLossyTokens.add(keyType.token);
-          } else if (keyType?.kind === "positions") {
-            const rawPositions =
-              item[docTokenPositionsSchema.positionsAttribute];
-            if (Array.isArray(rawPositions)) {
-              persistedPositions.set(
-                keyType.token,
-                rawPositions.filter(
-                  (value): value is number => typeof value === "number",
-                ),
-              );
-            }
-          }
+        for (const item of response.Responses?.[this.docTokensTableName] ??
+          []) {
+          items.set(identity({ pk: item.pk, sk: item.sk }), item);
         }
-
-        unprocessed = response.UnprocessedKeys;
+        pending = response.UnprocessedKeys;
       }
     }
-
     return {
-      lossyTokens: persistedLossyTokens,
-      positions: persistedPositions,
+      lossyTokens: lossyTokens.filter((token) =>
+        items.has(identity(postingKey(token, "lossy"))),
+      ),
+      membershipTokens: membership.filter((token) =>
+        items.has(identity(membershipKey(token))),
+      ),
+      exactTokens: exactTokens.flatMap((token) => {
+        const forward = items.get(
+          identity(postingKey(token, "exact")),
+        )?.positions;
+        const reverse = items.get(identity(positionsKey(token)))?.positions;
+        if (!Array.isArray(forward) && !Array.isArray(reverse)) return [];
+        // An empty positions list records observed but incomplete artifact evidence.
+        const positions =
+          Array.isArray(forward) &&
+          Array.isArray(reverse) &&
+          forward.length === reverse.length &&
+          forward.every((value, i) => value === reverse[i])
+            ? forward
+            : [];
+        return [{ token, positions }];
+      }),
     };
-  }
+  };
 
   protected async applyDocumentMutation(
     docId: DocId,
@@ -425,11 +397,11 @@ export class FullTextDdbWriter {
     const positionsDocKey = encodeDocKey(docId, "positions");
 
     const statWrites = await Promise.all([
-      ...mutation.removeLossyTokens.map((token) =>
-        this.buildTokenStatsWrite(token, indexField, -1),
+      ...(mutation.frequencyChanges?.remove ?? mutation.removeLossyTokens).map(
+        (token) => this.buildTokenStatsWrite(token, indexField, -1),
       ),
-      ...mutation.addLossyTokens.map((token) =>
-        this.buildTokenStatsWrite(token, indexField, 1),
+      ...(mutation.frequencyChanges?.add ?? mutation.addLossyTokens).map(
+        (token) => this.buildTokenStatsWrite(token, indexField, 1),
       ),
     ]);
 
@@ -612,6 +584,19 @@ export class FullTextDdbWriter {
   /**
    * Apply generic full-text document semantics through DynamoDB persistence.
    */
+  reconcileDocumentArtifacts = (
+    docId: DocId,
+    indexField: string,
+    content: string,
+    repair: boolean,
+  ) =>
+    this.documentWriter.reconcileDocumentArtifacts(
+      docId,
+      indexField,
+      content,
+      repair,
+    );
+
   async writeDocument(
     document: DocumentRecord,
     primaryField: string,
@@ -627,7 +612,6 @@ export class FullTextDdbWriter {
       previousDocument,
     );
   }
-
 }
 
 /**
@@ -745,10 +729,7 @@ export class FullTextDdbBackend extends FullTextDdbWriter {
    * @param indexField Fully qualified persisted field.
    * @returns Promise resolved when cleanup is complete.
    */
-  async removeDocumentIndex(
-    docId: DocId,
-    indexField: string,
-  ): Promise<void> {
+  async removeDocumentIndex(docId: DocId, indexField: string): Promise<void> {
     await this.writeDocument(
       { __healthDocId: docId, __healthContent: "" },
       "__healthDocId",

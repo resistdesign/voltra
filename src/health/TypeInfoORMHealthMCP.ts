@@ -120,24 +120,6 @@ const HEALTH_MCP_RESULT_TYPE_INFO_MAP: TypeInfoMap = {
         readonly: true,
         optional: false,
       },
-      schemaDriftFindingCount: {
-        type: "number",
-        array: false,
-        readonly: true,
-        optional: false,
-      },
-      confirmedSchemaDriftCount: {
-        type: "number",
-        array: false,
-        readonly: true,
-        optional: false,
-      },
-      schemaReconciledItemCount: {
-        type: "number",
-        array: false,
-        readonly: true,
-        optional: false,
-      },
       missingIndexFindingCount: {
         type: "number",
         array: false,
@@ -335,12 +317,6 @@ const HEALTH_MCP_PROGRESS_TYPE_INFO_MAP: TypeInfoMap = {
         optional: false,
       },
       canonicalComplete: {
-        type: "boolean",
-        array: false,
-        readonly: true,
-        optional: false,
-      },
-      schemaReconcileComplete: {
         type: "boolean",
         array: false,
         readonly: true,
@@ -696,7 +672,7 @@ export const addTypeInfoORMHealthMCPToRouteMap = (
         path: "healthPreview",
         authConfig: config.authConfig,
         description:
-          "Run one bounded, non-destructive Voltra ORM/index health pass. Reports orphaned indexes, schema drift, suspicious state, and retention cleanup. continuation=true only when the index/schema audit requires another run; retention backlog does not block audit completion.",
+          "Run one bounded, non-destructive Voltra ORM/index health pass. Reports orphaned indexes, suspicious state, and retention cleanup. continuation=true only when the index audit requires another run; retention backlog does not block audit completion.",
         outputTypeInfo: HEALTH_MCP_RESULT_TYPE_INFO_PACK,
         annotations: PREVIEW_ANNOTATIONS,
         handler: async (): Promise<TypeInfoORMHealthMonitorRunResult> =>
@@ -708,7 +684,7 @@ export const addTypeInfoORMHealthMCPToRouteMap = (
               path: "healthRepair",
               authConfig: config.authConfig,
               description:
-                "Run one bounded Voltra ORM/index health pass and apply only strongly validated repairs. Returns continuation=true only when additional index/schema audit work remains; retention cleanup continues opportunistically without blocking completion.",
+                "Run one bounded Voltra ORM/index health pass and apply only strongly validated repairs. Returns continuation=true only when additional index audit work remains; retention cleanup continues opportunistically without blocking completion.",
               outputTypeInfo: HEALTH_MCP_RESULT_TYPE_INFO_PACK,
               annotations: REPAIR_ANNOTATIONS,
               handler: async (): Promise<TypeInfoORMHealthMonitorRunResult> =>

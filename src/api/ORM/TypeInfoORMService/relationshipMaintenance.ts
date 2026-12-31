@@ -1,5 +1,4 @@
 import { canonicalRelationName } from "../../Indexing/rel/relationIdentity";
-import type { TypeInfoORMIndexMaintenanceTypeDescriptor } from "./Types";
 import { relationalCandidateSource } from "../../Indexing/rel/candidateSource";
 import { encodeRelationEntityId } from "../../Indexing/rel/entityIdentity";
 import { validateRelationshipOperation } from "./validation";
@@ -107,8 +106,6 @@ export const inspectRelationshipRecord = async (
   service: ORMServiceContext,
   record: RelationalStorageRecord,
   repair = false,
-  allowSchemaRepair = false,
-  previousDescriptors: TypeInfoORMIndexMaintenanceTypeDescriptor[] = [],
 ) => {
   if (
     !Number.isSafeInteger(record.version) ||
@@ -143,22 +140,7 @@ export const inspectRelationshipRecord = async (
       ? { ...relationalRecordEdge(current).key, to: current.pending.to }
       : relationalRecordEdge(current).key;
   const descriptor = resolveRelationshipEdge(service, observedEdge);
-  let schemaInvalid = !descriptor || descriptor.single !== current.single;
-  const decode = decodeRelationEntityId;
-  const priorMatches = previousDescriptors.flatMap((type) =>
-    (type.relationshipFields ?? []).flatMap((field) => {
-      if (field.relation !== current.relation) return [];
-      try {
-        decode(type.typeName, observedEdge.from);
-        decode(field.toTypeName, observedEdge.to);
-        return [field];
-      } catch {
-        return [];
-      }
-    }),
-  );
-  const schemaOwned = !!descriptor || priorMatches.length === 1;
-  if (!schemaOwned)
+  if (!descriptor)
     return {
       issues: [
         "unscopedRelationship",
@@ -168,47 +150,52 @@ export const inspectRelationshipRecord = async (
       strong: false,
     };
 
-  const from = descriptor
-    ? await verifyRelationshipEndpoint(
-        service,
-        descriptor.fromTypeName,
-        descriptor.fromId,
-      )
-    : undefined;
-  const to = descriptor
-    ? await verifyRelationshipEndpoint(
-        service,
-        descriptor.toTypeName,
-        descriptor.toId,
-      )
-    : undefined;
-  schemaInvalid ||= !!(from?.schemaInvalid || to?.schemaInvalid);
-  const endpointInvalid =
-    !!descriptor && !schemaInvalid && (!from?.exists || !to?.exists);
-  const strong = schemaInvalid || !!(from?.strong && to?.strong);
-  const issues =
-    current.active || current.pending
-      ? [
-          ...(schemaInvalid
-            ? ["relationshipSchemaDrift"]
-            : endpointInvalid
-              ? ["relationshipEndpointMissing"]
-              : []),
-          ...(await backend.inspectRecord(current)),
-        ]
-      : [];
+  const from = await verifyRelationshipEndpoint(
+    service,
+    descriptor.fromTypeName,
+    descriptor.fromId,
+  );
+  const to = await verifyRelationshipEndpoint(
+    service,
+    descriptor.toTypeName,
+    descriptor.toId,
+  );
+  const definitionInvalid =
+    descriptor.single !== current.single ||
+    from.schemaInvalid ||
+    to.schemaInvalid;
+  const endpointInvalid = !definitionInvalid && (!from.exists || !to.exists);
+  const strong = definitionInvalid || (from.strong && to.strong);
+  const issues = [
+    ...(definitionInvalid
+      ? ["relationshipDefinitionMismatch"]
+      : endpointInvalid
+        ? ["relationshipEndpointMissing"]
+        : []),
+    ...(await backend.inspectRecord(current)),
+  ];
+  let repairAttempted = false;
+  const attempt = async (operation: () => Promise<boolean>) => {
+    repairAttempted = true;
+    try {
+      return await operation();
+    } catch {
+      issues.push("relationshipRepairFailed");
+      return false;
+    }
+  };
   if (
     current.direction === "state" &&
     current.pending &&
     current.active &&
-    !schemaInvalid &&
+    !definitionInvalid &&
     !endpointInvalid
   ) {
     const pending = resolveRelationshipEdge(service, {
       ...observedEdge,
       to: current.pending.to,
     });
-    let invalid = !pending && allowSchemaRepair;
+    let invalid = false;
     if (pending) {
       const a = await verifyRelationshipEndpoint(
           service,
@@ -221,55 +208,49 @@ export const inspectRelationshipRecord = async (
           pending.toId,
         );
       invalid =
-        a.schemaInvalid || b.schemaInvalid
-          ? allowSchemaRepair
-          : a.strong && b.strong && (!a.exists || !b.exists);
+        !a.schemaInvalid &&
+        !b.schemaInvalid &&
+        a.strong &&
+        b.strong &&
+        (!a.exists || !b.exists);
     }
     if (invalid) {
       issues.push("pendingEndpointInvalid");
-      return {
-        issues,
-        strong: true,
-        repaired: !!(
-          repair &&
-          backend.cancelPending &&
-          (await backend.cancelPending(current))
-        ),
-      };
+      const repaired =
+        repair && backend.cancelPending
+          ? await attempt(() => backend.cancelPending!(current))
+          : false;
+      return { issues, strong: true, repaired, repairAttempted };
     }
   }
   let repaired = false;
   if (repair && strong && issues.length) {
-    if (
-      current.direction === "state" &&
-      ((schemaInvalid && allowSchemaRepair) || endpointInvalid)
-    ) {
+    if (current.direction === "state" && endpointInvalid) {
       // Re-read canonical evidence immediately before the version-guarded invalidation.
       const fresh = resolveRelationshipEdge(service, observedEdge);
-      let stillInvalid = !fresh && schemaInvalid && allowSchemaRepair;
-      if (fresh) {
-        if (fresh.single !== current.single) stillInvalid = allowSchemaRepair;
-        else {
-          const a = await verifyRelationshipEndpoint(
-            service,
-            fresh.fromTypeName,
-            fresh.fromId,
-          );
-          const b = await verifyRelationshipEndpoint(
-            service,
-            fresh.toTypeName,
-            fresh.toId,
-          );
-          stillInvalid =
-            a.schemaInvalid || b.schemaInvalid
-              ? allowSchemaRepair
-              : a.strong && b.strong && (!a.exists || !b.exists);
-        }
+      let stillInvalid = false;
+      if (fresh && fresh.single === current.single) {
+        const a = await verifyRelationshipEndpoint(
+          service,
+          fresh.fromTypeName,
+          fresh.fromId,
+        );
+        const b = await verifyRelationshipEndpoint(
+          service,
+          fresh.toTypeName,
+          fresh.toId,
+        );
+        stillInvalid =
+          !a.schemaInvalid &&
+          !b.schemaInvalid &&
+          a.strong &&
+          b.strong &&
+          (!a.exists || !b.exists);
       }
       if (stillInvalid && backend.invalidateRecord)
-        repaired = await backend.invalidateRecord(current);
+        repaired = await attempt(() => backend.invalidateRecord!(current));
     } else if (
-      (!schemaInvalid && !endpointInvalid) ||
+      (!definitionInvalid && !endpointInvalid) ||
       (current.direction !== "state" && issues.includes("staleMirror")) ||
       (current.direction === "locator" &&
         issues.some((issue) =>
@@ -280,10 +261,10 @@ export const inspectRelationshipRecord = async (
           ].includes(issue),
         ))
     ) {
-      repaired = await backend.repairRecord(current);
+      repaired = await attempt(() => backend.repairRecord!(current));
     }
   }
-  return { issues, repaired, strong };
+  return { issues, repaired, strong, repairAttempted };
 };
 
 /** ORM-bound native source for later relational expressions; no new public criteria syntax. */

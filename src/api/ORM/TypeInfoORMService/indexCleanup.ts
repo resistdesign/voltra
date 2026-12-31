@@ -9,8 +9,6 @@ import type { ORMServiceContext } from "./ServiceContext";
 import type {
   TypeInfoORMOrphanIndexCleanupConfig,
   TypeInfoORMOrphanIndexCleanupResult,
-  TypeInfoORMRemovedTypeIndexCleanupConfig,
-  TypeInfoORMRemovedTypeIndexCleanupResult,
 } from "./Types";
 import { buildIndexWriteContext } from "./indexFields";
 
@@ -196,103 +194,45 @@ export const cleanupOrphanedIndexState = async (
   };
 };
 
-/**
- * Remove one removed-Type index identity after the schema removal has been
- * independently confirmed by Health monitoring.
- *
- * This method never touches canonical data. It only removes index artifacts
- * belonging to the prior type namespace.
- *
- * @param primaryFieldValue Persisted document identity.
- * @param config Prior type descriptor and audited index state.
- */
-export const cleanupRemovedTypeIndexState = async (
+/** Remove only an observed obsolete text field in a currently owned type namespace. */
+export const cleanupObsoleteTextIndex = async (
   service: ORMServiceContext,
-  primaryFieldValue: LiteralValue,
-  config: TypeInfoORMRemovedTypeIndexCleanupConfig,
-): Promise<TypeInfoORMRemovedTypeIndexCleanupResult> => {
+  typeName: string,
+  docId: string | number,
+  indexField: string,
+): Promise<boolean> => {
+  const descriptor = service.api
+    .getIndexMaintenanceTypeDescriptors()
+    .find((entry) => entry.typeName === typeName);
   const indexing = service.config.indexing;
-  if (!indexing) {
-    return {
-      status: "maintenanceUnsupported",
-      cleanupAttempted: false,
-    };
-  }
-
-  const { previousDescriptor } = config;
-  const docId = normalizeDocId(
-    primaryFieldValue,
-    previousDescriptor.primaryField,
-  );
-
+  const text = indexing?.backend.text;
   if (
-    config.structuredVersion !== undefined ||
-    (await indexing.backend.values.terms.has?.(
-      typeIdentityField(previousDescriptor.typeName),
-      "eq",
-      true,
+    !descriptor ||
+    !indexField.startsWith(descriptor.qualifiedFieldPrefix) ||
+    descriptor.textFields.includes(indexField) ||
+    !text?.readDocumentIndex ||
+    !text.removeDocumentIndex
+  )
+    return false;
+  const cleanup = async () => {
+    const evidence = await service.api.verifyStoredItemForIndexMaintenance(
+      typeName,
       docId,
-    ))
-  ) {
-    const structuredWriter = indexing.backend.valueWriter;
-    if (!structuredWriter) {
-      return {
-        status: "maintenanceUnsupported",
-        cleanupAttempted: false,
-      };
-    }
-
-    try {
-      await structuredWriter.write(
-        docId,
-        {},
-        {
-          typeName: previousDescriptor.typeName,
-          deleted: true,
-          expectedVersion: config.structuredVersion,
-        },
-      );
-    } catch (error) {
-      if (error instanceof StructuredIndexVersionMismatchError) {
-        return {
-          status: "indexChanged",
-          cleanupAttempted: true,
-        };
-      }
-
-      throw error;
-    }
-  }
-
-  const textFields = Array.from(
-    new Set(config.textIndexFields ?? previousDescriptor.textFields),
-  );
-  if (
-    textFields.some(
-      (field) => !field.startsWith(previousDescriptor.qualifiedFieldPrefix),
-    )
-  ) {
-    throw new Error(
-      "Removed-Type text index field does not belong to the prior type namespace.",
     );
-  }
-
-  if (textFields.length > 0) {
-    const textMaintenance = indexing.backend.text;
-    if (!textMaintenance?.removeDocumentIndex) {
-      return {
-        status: "maintenanceUnsupported",
-        cleanupAttempted: config.structuredVersion !== undefined,
-      };
+    if (evidence.consistency !== "strong" || !evidence.exists) return false;
+    if ((await text.readDocumentIndex!(docId, indexField)) !== undefined) {
+      const reconciled = await text.reconcileDocumentArtifacts?.(
+        docId,
+        indexField,
+        "",
+        true,
+      );
+      if (reconciled === undefined)
+        await text.removeDocumentIndex!(docId, indexField);
     }
-    for (const indexField of textFields) {
-      await textMaintenance.removeDocumentIndex(docId, indexField);
-    }
-  }
-
-  return {
-    status: "cleaned",
-    cleanupAttempted:
-      config.structuredVersion !== undefined || textFields.length > 0,
+    return (await text.readDocumentIndex!(docId, indexField)) === undefined;
   };
+  return indexing?.mutationCoordinator
+    ? indexing.mutationCoordinator.run(cleanup)
+    : cleanup();
 };

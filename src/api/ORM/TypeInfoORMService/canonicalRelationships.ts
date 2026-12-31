@@ -5,7 +5,6 @@ import {
 } from "./relationshipIdentity";
 import type { CandidateSource } from "../../Indexing/query/Types";
 import { compareDocId } from "../../Indexing/docId";
-import type { TypeInfoORMIndexMaintenanceTypeDescriptor } from "./Types";
 import { DATA_ITEM_DB_DRIVER_ERRORS } from "../drivers/common";
 /** Canonical relationship collections: native keyset enumeration and snapshot safety. */
 import type {
@@ -197,7 +196,6 @@ export const listCanonicalRelationshipSnapshots = async (
   options: {
     limit: number;
     cursor?: string;
-    previousDescriptors?: TypeInfoORMIndexMaintenanceTypeDescriptor[];
   },
 ) => {
   if (!service.config.getRelationshipDriver) return undefined;
@@ -241,8 +239,6 @@ export const inspectCanonicalRelationship = async (
   service: ORMServiceContext,
   snapshot: CanonicalRelationshipSnapshot,
   repair: boolean,
-  allowSchemaRepair = false,
-  previousDescriptors: TypeInfoORMIndexMaintenanceTypeDescriptor[] = [],
 ) => {
   const driver = getRelationshipDriverInternal(
     service,
@@ -300,16 +296,7 @@ export const inspectCanonicalRelationship = async (
       d.fromTypeName === current.fromTypeName &&
       d.fieldName === current.fromTypeFieldName,
   );
-  const previousOwners = previousDescriptors.flatMap((d) =>
-    (d.relationshipFields ?? []).filter(
-      (field) =>
-        d.typeName === current.fromTypeName &&
-        field.fieldName === current.fromTypeFieldName &&
-        field.toTypeName === stored.toTypeName &&
-        field.single === !stored.multiple,
-    ),
-  );
-  if (!currentOwner && previousOwners.length !== 1)
+  if (!currentOwner)
     return { issues: ["unscopedRelationship"], strong: false, repaired: false };
   const evidence = async () => {
     const descriptor = relationshipDescriptors(service).find(
@@ -338,7 +325,7 @@ export const inspectCanonicalRelationship = async (
       !!(from?.schemaInvalid || to?.schemaInvalid);
     const strong = schemaInvalid || !!(from?.strong && to?.strong);
     const issues = schemaInvalid
-      ? ["relationshipSchemaDrift"]
+      ? ["relationshipDefinitionMismatch"]
       : !from?.exists || !to?.exists
         ? ["relationshipEndpointMissing"]
         : [];
@@ -349,38 +336,42 @@ export const inspectCanonicalRelationship = async (
     ? await driver.inspectRelationshipEndpointIndex(snapshot.item, false)
     : { issues: ["endpointIndexInspectionUnsupported"], repaired: false };
   let repaired = false;
+  let repairAttempted = false;
+  const attempt = async (operation: () => Promise<boolean>) => {
+    repairAttempted = true;
+    try {
+      return await operation();
+    } catch {
+      initial.issues.push("relationshipRepairFailed");
+      return false;
+    }
+  };
   if (
     !initial.issues.length &&
     discovery.issues.length &&
     repair &&
     initial.strong &&
     driver.inspectRelationshipEndpointIndex
-  )
-    repaired = (
-      await driver.inspectRelationshipEndpointIndex(snapshot.item, true)
-    ).repaired;
+  ) {
+    repaired = await attempt(
+      async () =>
+        (await driver.inspectRelationshipEndpointIndex!(snapshot.item, true))
+          .repaired,
+    );
+  }
   initial.issues.push(...discovery.issues);
   if (
     repair &&
     initial.strong &&
-    initial.issues.some(
-      (issue) =>
-        issue !== "canonicalEndpointIndexMissing" &&
-        issue !== "endpointIndexInspectionUnsupported",
-    ) &&
-    (!initial.schemaInvalid || allowSchemaRepair) &&
+    initial.issues.includes("relationshipEndpointMissing") &&
     driver.deleteItemIfUnchanged
   ) {
     const fresh = await evidence();
-    if (
-      fresh.strong &&
-      fresh.issues.length &&
-      (!fresh.schemaInvalid || allowSchemaRepair)
-    )
-      repaired = await driver.deleteItemIfUnchanged(
-        snapshot.item.id,
-        snapshot.item,
+    if (fresh.strong && fresh.issues.includes("relationshipEndpointMissing")) {
+      repaired = await attempt(() =>
+        driver.deleteItemIfUnchanged!(snapshot.item.id, snapshot.item),
       );
+    }
   }
   return {
     issues:
@@ -389,5 +380,6 @@ export const inspectCanonicalRelationship = async (
         : initial.issues,
     strong: initial.strong,
     repaired,
+    repairAttempted,
   };
 };
