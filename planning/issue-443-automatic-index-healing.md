@@ -87,3 +87,9 @@ No historical TypeInfo or schema descriptor baseline/candidate/signature/confirm
 ## Deferred deployed evidence
 
 The implementation and local checks are complete. The owner can verify the EventBridge rule, IAM invocation and scheduled pass progress after an authorized deployment. The automatic smoke will report bounded Person/Car sample coverage for that revision. Record any resulting evidence separately from local tests. The manual #433 confirmation, live fault injection, release, deployment and Engayge changes are outside this implementation run. Archive after owner acceptance.
+
+## Health monitor decomposition review
+
+- [~] Move the monitor implementation into cohesive companion modules on #444 while preserving the public API and audit behavior.
+- [ ] Verify source-file sizes, operation order, and the existing test, type, build, and export checks on the combined stack.
+- [ ] Update both PRs and issue #443 with the results, keeping the active plan and the existing dependent scope on #445.
