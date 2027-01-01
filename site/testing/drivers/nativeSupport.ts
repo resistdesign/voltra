@@ -26,7 +26,7 @@ import {
   measureNative,
 } from "./fixtureStorage";
 
-import type { SupportRequest } from "../privateEvent";
+import { isSupportAction, type SupportRequest } from "../privateEvent";
 /** Execute one fixed action at an exact inventory position; clock injection is local-test-only. */
 export async function handlePrivateSupport(
   event: SupportRequest,
@@ -53,17 +53,7 @@ export async function handlePrivateSupport(
     },
   };
   const orm = new TypeInfoORMService(config);
-  if (
-    ![
-      "seed",
-      "edges",
-      "cleanup",
-      "diagnostics",
-      "absence",
-      "negativeEvidence",
-    ].includes(request.action)
-  )
-    throw new Error("INVALID_TEST_ACTION");
+  if (!isSupportAction(request.action)) throw new Error("INVALID_TEST_ACTION");
   const start = request.start ?? 0;
   if (!Number.isInteger(start) || start < 0 || start >= LIVE_LIMITS.fixtures)
     throw new Error("INVALID_TEST_POSITION");

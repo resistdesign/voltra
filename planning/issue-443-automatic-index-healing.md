@@ -2,7 +2,7 @@
 
 Issue: https://github.com/resistdesign/voltra/issues/443
 Planning baseline: Voltra main `e4928a6344f6e24ca11e63cdcb44500c0d2529c5`; investigation 2026-12-31.
-Status: The repository owner accepted the implementation on 2026-12-31. The plan is complete. Deployed verification awaits owner-authorized deployment.
+Status: The repository owner accepted the earlier implementation on 2026-12-31. The demo routing correction is active for review. Deployed verification awaits owner-authorized deployment.
 
 ## Goal
 
@@ -116,4 +116,11 @@ Live verification remains pending owner-authorized deployment.
 
 - [x] The final technical review verified implementation commit `a01d75ef4d9e36755078bfb271492b81a5639e94` and found no remaining technical changes. [Final technical review](https://github.com/resistdesign/voltra/pull/445#pullrequestreview-6580840072)
 - [x] GitHub CI for that commit passed in 3m20s on Node 24.24.0. All 1,141 VEST cases passed, along with the offline recovery, build, type, generated IaC, shared-bundle ZIP, export, and consumer checks. The scheduled rehearsal took 109 ms and the readiness negative checks took 4 ms. The manual DBX job was skipped in PR CI and all six cases passed locally. [GitHub Actions run](https://github.com/resistdesign/voltra/actions/runs/53080065500)
-- [x] the repository owner explicitly accepted the implementation on 2026-12-31. This plan is archived in PR #445. Live activation, scheduled execution, and bounded list readiness await an authorized deployment. Optional manual cloud confirmation requires separate authorization.
+- [x] The repository owner explicitly accepted the earlier implementation on 2026-12-31. This plan was archived in PR #445 before the routing correction. Live activation, scheduled execution, and bounded list readiness await an authorized deployment. Optional manual cloud confirmation requires separate authorization.
+
+## Demo cloud-function routing correction
+
+- [x] Synchronize to sanitized PR #445 head `10e4f8a4412b4a9836f06d13f4b22a6bbc27b98f` and restore this plan to active status. The local and replacement trees matched and the local branch had no independent work.
+- [x] The demo entrypoint now uses `handleCloudFunctionEvent` for both request sources. The HTTP map retains the AWS normalizer, CORS, auth, error filter, and disabled payload logging. Exact direct envelopes select a separate IAM-only map; paths and arguments are supplied by the adapter. The existing Lambda callers already reject non-200 application statuses and preserve measured support failures for accounting. The scheduled worker remains separate. Added the public-capability reuse rule to AGENTS.md. [API Gateway proxy event format](https://docs.aws.amazon.com/apigateway/latest/developerguide/set-up-lambda-proxy-integrations.html#api-gateway-simple-proxy-for-lambda-input-format)
+- [x] On Node 24.13.0, the offline suite passed in 168 seconds. The exported API handler accepted ordinary HTTP and both direct envelopes, preserved HTTP auth and CORS, rejected malformed and HTTP lookalike requests, and preserved routed status errors and measured support failures. All 1,141 VEST cases, live-runner type checks, the package build, export and consumer smoke checks, and the full compiled-bundle deployment preflight passed. The preflight checked the compiled API revision route without AWS and rejected an HTTP event at the worker guard. The synthesized IaC SHA-256 remained `7df3f6234ec00e9d092ceda5afe7e3657a078ed046ae204de1b16eb2b669ec3d`.
+- [x] Recorded verification for PR #445 against main. The PR verification section tracks CI for this correction. This plan remains active pending the repository owner's acceptance. Live deployment and confirmation remain pending authorization.

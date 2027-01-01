@@ -48,6 +48,8 @@ Finish all open plans, subplans and review checklists assigned to the current PR
 
 ## Project Structure & Module Organization
 
+- Demos, examples, and consuming reference implementations must demonstrate and reuse Voltra's existing public capabilities, including cloud-function routing, event normalization, auth, and response handling. Inspect the existing generic APIs before adding equivalents. Keep application-specific authorization and IO boundaries intact. Request routing applies to request handlers. Scheduled jobs and other non-request handlers may use their native event contracts. Duplicating or bypassing an existing capability requires explicit repository-owner approval.
+
 - `src/` holds the TypeScript source. Key areas include `src/api/`, `src/app/`, `src/common/`, and `src/iac/`.
 - Tests are JSON specs alongside code, matched by `src/**/*.spec.json`.
 - API docs are generated into `docs/` (TypeDoc output) and copied into `site-dist/` for the documentation site.

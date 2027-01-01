@@ -125,17 +125,36 @@ export function installLocalSdkDouble(client: DynamoDBClient) {
     const rows = table(input.TableName),
       id = JSON.stringify(input.Key?.id ?? input.Item?.id);
     const current = rows.get(id);
-    if (command === "GetItemCommand") {
-      let row = current ? structuredClone(current) : undefined;
-      if (row && input.ProjectionExpression)
-        row = Object.fromEntries(
-          input.ProjectionExpression.split(", ")
-            .map((p: string) => input.ExpressionAttributeNames[p])
-            .filter((p: string) => p in row)
-            .map((p: string) => [p, row[p]]),
-        );
+    const project = (row: Record<string, unknown>) =>
+      input.ProjectionExpression
+        ? Object.fromEntries(
+            input.ProjectionExpression.split(", ")
+              .map((p: string) => input.ExpressionAttributeNames[p])
+              .filter((p: string) => p in row)
+              .map((p: string) => [p, row[p]]),
+          )
+        : row;
+    // Readiness only requests the first, bounded canonical page.
+    if (
+      command === "ScanCommand" &&
+      !input.ExclusiveStartKey &&
+      !input.FilterExpression &&
+      input.Limit > 0
+    ) {
+      const page = [...rows.values()].slice(0, input.Limit);
       return {
-        Item: row ? marshall(row, { removeUndefinedValues: true }) : undefined,
+        Items: page.map((row) =>
+          marshall(project(row), { removeUndefinedValues: true }),
+        ),
+        LastEvaluatedKey:
+          page.length < rows.size ? marshall({ id: page.at(-1).id }) : undefined,
+      };
+    }
+    if (command === "GetItemCommand") {
+      return {
+        Item: current
+          ? marshall(project(current), { removeUndefinedValues: true })
+          : undefined,
       };
     }
     if (command === "PutItemCommand") {
