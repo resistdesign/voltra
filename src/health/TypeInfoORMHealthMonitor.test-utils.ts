@@ -472,7 +472,7 @@ export const runHealthLegacyMaintenanceCursorResetScenario = async () => {
   );
   const store = createHealthStore();
 
-  await store.putRecord("health:index-audit", {
+  await store.putRecord("health:index-audit:preview", {
     kind: "checkpoint",
     status: "running",
     operation: "indexAudit",
@@ -480,7 +480,6 @@ export const runHealthLegacyMaintenanceCursorResetScenario = async () => {
       structuredCursor: "legacy-maintenance-cursor",
       structuredComplete: false,
       textComplete: true,
-      schemaReconcileComplete: true,
       canonicalComplete: true,
     },
   });
@@ -491,7 +490,7 @@ export const runHealthLegacyMaintenanceCursorResetScenario = async () => {
     maxIndexDocumentsPerRun: 10,
   });
   const result = await monitor.preview();
-  const checkpoint = await store.readRecord("health:index-audit");
+  const checkpoint = await store.readRecord("health:index-audit:preview");
 
   return {
     completed: !result.continuation,
@@ -532,14 +531,14 @@ export const runHealthRetentionDoesNotBlockContinuationScenario = async () => {
   });
 
   const first = await monitor.preview();
-  const firstCheckpoint = await store.readRecord("health:index-audit");
+  const firstCheckpoint = await store.readRecord("health:index-audit:preview");
   const firstRetentionCursor =
     typeof firstCheckpoint?.data?.retentionCursor === "string"
       ? firstCheckpoint.data.retentionCursor
       : undefined;
 
   const second = await monitor.preview();
-  const secondCheckpoint = await store.readRecord("health:index-audit");
+  const secondCheckpoint = await store.readRecord("health:index-audit:preview");
   const secondRetentionCursor =
     typeof secondCheckpoint?.data?.retentionCursor === "string"
       ? secondCheckpoint.data.retentionCursor
@@ -556,7 +555,7 @@ export const runHealthRetentionDoesNotBlockContinuationScenario = async () => {
   };
 };
 
-export const runHealthSchemaDriftScenario = async () => {
+export const runHealthCurrentDefinitionScenario = async () => {
   let bookCounter = 0;
   let legacyCounter = 0;
   const bookDriver = new InMemoryDataItemDBDriver<Book, "id">({
@@ -577,6 +576,7 @@ export const runHealthSchemaDriftScenario = async () => {
   const structuredBackend = new StructuredInMemoryBackend();
   const store = createHealthStore();
   const v1Map = mergeTypeInfoMaps(getBookTypeInfoV1(), getLegacyTypeInfo());
+  v1Map.Book.fields!.title.tags!.indexed = { text: true, exact: true };
   const ormV1 = createOrm(v1Map, drivers, fullTextBackend, structuredBackend);
   const bookId = await ormV1.create("Book", {
     title: "Old Title",
@@ -600,40 +600,33 @@ export const runHealthSchemaDriftScenario = async () => {
     orm: ormV2,
     store,
     maxIndexDocumentsPerRun: 50,
-    maxSchemaItemsPerRun: 50,
     maxRepairsPerRun: 50,
   });
 
-  const firstObservation = await monitorV2.preview();
-  const repair = await monitorV2.repair();
-
-  const legacyCanonicalStillExists = await legacyDriver.readItem(legacyId);
-
+  const before = await bookDriver.readItem(bookId);
+  let repairs = 0;
+  for (let pass = 0; pass < 12; pass++) {
+    const result = await monitorV2.repair();
+    repairs += result.repairedCount + result.reindexedItemCount;
+    if (!result.continuation) break;
+  }
+  const legacy = await legacyDriver.readItem(legacyId);
   return {
-    firstObservation: {
-      driftCount: firstObservation.schemaDriftFindingCount,
-      confirmedCount: firstObservation.confirmedSchemaDriftCount,
-    },
-    repair: {
-      confirmedCount: repair.confirmedSchemaDriftCount,
-      reconciledCount: repair.schemaReconciledItemCount,
-    },
-    bookIndexes: {
-      oldTitle: await queryTextIds(fullTextBackend, "Book", "title", "Old"),
-      newSlug: await queryTextIds(fullTextBackend, "Book", "slug", "new"),
-      rating: await queryStructuredIds(structuredBackend, "Book", "rating", 5),
-    },
-    removedTypeIndexes: {
-      text: await queryTextIds(fullTextBackend, "Legacy", "label", "Legacy"),
-      structured: await queryStructuredIds(
-        structuredBackend,
-        "Legacy",
-        "rank",
-        4,
-      ),
-    },
-    removedTypeCanonicalId: legacyCanonicalStillExists.id,
-    bookId,
+    repairs,
+    oldTitle: await queryTextIds(fullTextBackend, "Book", "title", "Old"),
+    oldExact: await queryStructuredIds(
+      structuredBackend,
+      "Book",
+      "title",
+      "Old Title",
+    ),
+    newSlug: await queryTextIds(fullTextBackend, "Book", "slug", "new"),
+    rating: await queryStructuredIds(structuredBackend, "Book", "rating", 5),
+    unrelated: await queryTextIds(fullTextBackend, "Legacy", "label", "Legacy"),
+    canonicalUnchanged:
+      JSON.stringify(before) ===
+      JSON.stringify(await bookDriver.readItem(bookId)),
+    unrelatedCanonical: legacy.id,
   };
 };
 
@@ -978,76 +971,63 @@ export const runHealthMissingIndexRequiresStrongReadScenario = async () => {
   };
 };
 
-export const runHealthIndexRelevantSchemaScopeScenario = async () => {
-  const bookDriver = new InMemoryDataItemDBDriver<Book, "id">({
-    tableName: "ScopedBooks",
+export const runHealthCurrentIndexNeedsNoRepair = async () => {
+  const driver = new InMemoryDataItemDBDriver<Book, "id">({
+    tableName: "CurrentBooks",
     uniquelyIdentifyingFieldName: "id",
-    generateUniqueIdentifier: () => "unused-book",
+    generateUniqueIdentifier: () => "book",
   });
-  const plainDriver = new InMemoryDataItemDBDriver<
-    { id: string; name: string },
-    "id"
-  >({
-    tableName: "PlainRecords",
-    uniquelyIdentifyingFieldName: "id",
-    generateUniqueIdentifier: () => "unused-plain",
+  const text = new FullTextMemoryBackend();
+  const values = new StructuredInMemoryBackend();
+  const old = getBookTypeInfoV1();
+  const orm = createOrm(old, { Book: driver }, text, values);
+  const id = await orm.create("Book", {
+    title: "exact title",
+    slug: "old",
+    rating: 5,
   });
-  const fullTextBackend = new FullTextMemoryBackend();
-  const structuredBackend = new StructuredInMemoryBackend();
-  const plainTypeInfo: TypeInfoMap = {
-    Plain: {
-      primaryField: "id",
-      fields: {
-        id: {
-          type: "string",
-          array: false,
-          readonly: false,
-          optional: false,
-          tags: { primaryField: true },
-        },
-        name: {
-          type: "string",
-          array: false,
-          readonly: false,
-          optional: false,
-        },
-      },
-    },
-  };
-  const changedUnindexedBook: TypeInfoMap =
-    structuredClone(getBookTypeInfoV1());
-  const changedBookFields = changedUnindexedBook.Book.fields;
-  if (!changedBookFields) {
-    throw new Error("Book TypeInfo fields are required for this scenario.");
-  }
-  changedBookFields.slug.type = "number";
-
-  const ormA = createOrm(
-    mergeTypeInfoMaps(getBookTypeInfoV1(), plainTypeInfo),
-    {
-      Book: bookDriver,
-      Plain: plainDriver,
-    },
-    fullTextBackend,
-    structuredBackend,
+  const stored = await driver.readItem(id);
+  const current = getBookTypeInfoV1();
+  current.Book.fields!.slug.type = "number";
+  current.Book.fields!.rating.readonly = true;
+  const changed = createOrm(current, { Book: driver }, text, values);
+  const monitor = new TypeInfoORMHealthMonitor({
+    orm: changed,
+    store: createHealthStore(),
+  });
+  const healthy = await monitor.repair();
+  await text.removeExactPositions(
+    "exact",
+    qualifyIndexField("Book", "title"),
+    id,
   );
-  const ormB = createOrm(
-    mergeTypeInfoMaps(changedUnindexedBook, plainTypeInfo),
-    {
-      Book: bookDriver,
-      Plain: plainDriver,
-    },
-    fullTextBackend,
-    structuredBackend,
+  const before = await text.loadExactPositions(
+    "exact",
+    qualifyIndexField("Book", "title"),
+    id,
   );
-
-  const descriptorsA = ormA.getIndexMaintenanceTypeDescriptors();
-  const descriptorsB = ormB.getIndexMaintenanceTypeDescriptors();
-
+  const fixed = await monitor.repair();
+  const after = await text.loadExactPositions(
+    "exact",
+    qualifyIndexField("Book", "title"),
+    id,
+  );
+  current.Book.fields!.rating.type = "string";
+  const incompatible = await new TypeInfoORMHealthMonitor({
+    orm: createOrm(current, { Book: driver }, text, values),
+    store: createHealthStore(),
+  }).repair();
   return {
-    typeNames: descriptorsA.map((descriptor) => descriptor.typeName),
-    unindexedFieldChangeKeepsFingerprint:
-      descriptorsA[0]?.indexFingerprint === descriptorsB[0]?.indexFingerprint,
+    noHealthyRewrite:
+      healthy.reindexedItemCount === 0 &&
+      healthy.missingIndexFindingCount === 0,
+    postingRestored:
+      !before && after?.[0] === 0 && fixed.reindexedItemCount === 1,
+    incompatibleReported:
+      incompatible.missingIndexFindingCount === 1 &&
+      incompatible.reindexedItemCount === 0,
+    canonicalUnchanged:
+      JSON.stringify(stored) === JSON.stringify(await driver.readItem(id)),
   };
 };
 
@@ -1291,5 +1271,77 @@ export const runHealthLegacyStructuredIdentityScenario = async () => {
     legacyReported: result.suspiciousCount > 0,
     typed: await values.documents?.get(id, "Book"),
     legacy: await values.documents?.get(id),
+  };
+};
+
+/** A failed write must consume budget and let a later record make progress. */
+export const runHealthFailedRepairProgress = async () => {
+  let next = 0;
+  const driver = new InMemoryDataItemDBDriver<Book, "id">({
+    tableName: "FailedRepairBooks",
+    uniquelyIdentifyingFieldName: "id",
+    generateUniqueIdentifier: () => `book-${++next}`,
+  });
+  const values = new StructuredInMemoryBackend();
+  const text = new FullTextMemoryBackend();
+  const map = getBookTypeInfoV1();
+  const baseline = createOrm(map, { Book: driver }, text, values);
+  const first = await baseline.create("Book", {
+    title: "first",
+    slug: "first",
+    rating: 1,
+  });
+  const second = await baseline.create("Book", {
+    title: "second",
+    slug: "second",
+    rating: 2,
+  });
+  await baseline.removeItemIndexes("Book", await driver.readItem(first));
+  await baseline.removeItemIndexes("Book", await driver.readItem(second));
+  const store = createHealthStore();
+  await store.putRecord("health:index-schema:candidate", {
+    kind: "checkpoint",
+    status: "running",
+    data: { signature: "irrelevant" },
+  });
+  const monitor = () => {
+    const orm = createOrm(map, { Book: driver }, text, values);
+    const reindex = orm.reindexStoredItem;
+    orm.reindexStoredItem = async (type, id, options) => {
+      if (id === first) throw new Error("Injected repair failure");
+      return reindex(type, id, options);
+    };
+    return new TypeInfoORMHealthMonitor({
+      orm,
+      store,
+      maxRepairsPerRun: 1,
+      maxCanonicalItemsPerRun: 10,
+    });
+  };
+  const failed = await monitor().repair();
+  const progress = await monitor().progress("apply");
+  await monitor().preview();
+  const previewIsolated =
+    JSON.stringify(progress) ===
+    JSON.stringify(await monitor().progress("apply"));
+  const repaired = await monitor().repair();
+  const later = await baseline.verifyStoredItemIndexesForMaintenance(
+    "Book",
+    second,
+  );
+  for (let tick = 0; tick < 20; tick++) {
+    const current = await monitor().progress("apply");
+    if (!current.continuation) break;
+    await monitor().repair();
+  }
+  return {
+    failureVisible:
+      failed.reindexedItemCount === 0 && failed.suspiciousCount === 1,
+    previewIsolated,
+    resumed:
+      failed.runId === repaired.runId && repaired.reindexedItemCount === 1,
+    laterHealthy: later.issues.length === 0,
+    sweepCompleted: !(await monitor().progress("apply")).continuation,
+    originalStillPresent: (await driver.readItem(first)).rating === 1,
   };
 };

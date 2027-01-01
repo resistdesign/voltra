@@ -21,7 +21,7 @@ jobs:
       - name: Set up Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: 20.x
+          node-version: 24.x
           cache: yarn
 
       - name: Install dependencies
@@ -64,8 +64,17 @@ jobs:
       - name: Build demo app
         run: yarn site:build:app
 
-      - name: Build demo IaC
-        run: yarn site:build:iac
+      - name: Build and verify demo IaC
+        run: |
+          yarn site:build:iac
+          yarn site:check-iac
+
+      - name: Verify and package the shared demo Lambda bundle
+        shell: bash
+        run: |
+          yarn site:verify-api
+          (cd site-dist/api && zip -qr "$RUNNER_TEMP/api.zip" .)
+          unzip -tq "$RUNNER_TEMP/api.zip"
 
       - name: Run export checks
         run: yarn test:exports
@@ -83,7 +92,7 @@ jobs:
       - name: Set up Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: 20.x
+          node-version: 24.x
           cache: yarn
 
       - name: Install dependencies

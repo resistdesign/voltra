@@ -15,12 +15,13 @@
 ## Core Architecture: Storage Driver Isolation
 
 - **SEVERE CORE OBJECTIVE:** Voltra's ORM, indexing, health, query planning, maintenance, and other generic API behavior must remain storage/backend agnostic.
-- The generic API owns semantics and strategy: query planning, exact/range/membership behavior, full-text behavior, ordering, pagination, occupancy, maintenance, repair, schema-drift handling, and related invariants.
+- The generic API owns semantics and strategy: query planning, exact/range/membership behavior, full-text behavior, ordering, pagination, occupancy, maintenance, repair, current-state integrity, and related invariants.
 - A storage driver owns only what is necessary to communicate with its backing storage system and implement Voltra's generic contracts.
 - **Nothing storage/driver specific may live outside a `drivers/` folder.** This includes DynamoDB-, S3-, SQL-, in-memory-, or future-backend-specific clients, request/response shapes, adapters, commands, marshalling, consistency knobs, storage queries, and persistence implementations.
 - Generic API modules must not import driver-specific modules or expose driver-specific types in generic contracts.
 - All supported drivers, including in-memory drivers, must receive the same Voltra indexing semantics by implementing the same generic driver contracts. Never remove or weaken generic functionality merely to separate storage concerns.
 - Treat any backend-specific contamination of generic API code as an architectural regression requiring correction before completion.
+- The current authoritative TypeInfoMap and canonical evidence define durable index repair. Health must never use historical schema signatures, descriptors, version markers, or change-confirmation state to decide whether to heal.
 
 ## Core Architecture: Stateless Position-Only Pagination
 
@@ -46,6 +47,8 @@
 Finish all open plans, subplans and review checklists assigned to the current PR/scope before reporting merge readiness. No required unchecked/in-progress tasks, unresolved blocking reviews, deferred essential fixes or unverified claims. A PR's existence does not complete a phase. Reconcile implementation and plan, record actual checks and deliver completed plans for owner review/archival under the existing acceptance rule. If blocked, keep plans incomplete and report the blocker. Explicitly scheduled independent later issues (#430, #431, then #433) remain future phases outside #434's merge checklist; do not start or close them early.
 
 ## Project Structure & Module Organization
+
+- Demos, examples, and consuming reference implementations must demonstrate and reuse Voltra's existing public capabilities, including cloud-function routing, event normalization, auth, and response handling. Inspect the existing generic APIs before adding equivalents. Keep application-specific authorization and IO boundaries intact. Request routing applies to request handlers. Scheduled jobs and other non-request handlers may use their native event contracts. Duplicating or bypassing an existing capability requires explicit repository-owner approval.
 
 - `src/` holds the TypeScript source. Key areas include `src/api/`, `src/app/`, `src/common/`, and `src/iac/`.
 - Tests are JSON specs alongside code, matched by `src/**/*.spec.json`.

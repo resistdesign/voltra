@@ -1,9 +1,6 @@
 import { estimateCost } from "../../site/testing/cost";
 import fs from "node:fs/promises";
 import path from "node:path";
-import os from "node:os";
-import { execFile } from "node:child_process";
-import { promisify } from "node:util";
 import { pathToFileURL } from "node:url";
 import type { SupportRequest } from "../../site/testing/privateEvent";
 import { randomBytes } from "node:crypto";
@@ -25,8 +22,10 @@ import {
   type NativeWork,
 } from "../../site/testing/drivers/fixtureStorage";
 
-const exec = promisify(execFile),
-  report = new ConfirmationReport();
+import { invokeDemoApi } from "../../site/deploy/awsCli";
+import { prepareCloudConfirmation } from "../../site/deploy/confirmationWindow";
+
+const report = new ConfirmationReport();
 export async function main(
   dependencies: {
     supportInvoker?: (event: SupportRequest) => Promise<any>;
@@ -39,7 +38,7 @@ export async function main(
   const now = dependencies.now ?? Date.now;
   const startedAt = now();
   const expectedRevision = process.env.VOLTRA_REVISION ?? "";
-  const functionName = process.env.VOLTRA_API_FUNCTION ?? "";
+
   const run =
     process.env.VOLTRA_TEST_RUN ?? `e2e-${randomBytes(12).toString("hex")}`;
   const m = fixtureManifest(run);
@@ -59,14 +58,28 @@ export async function main(
     throw new Error(
       "Use an explicit HTTPS API origin without credentials or a path",
     );
-  if (!/^[a-f0-9]{40}$/.test(expectedRevision) || !functionName)
-    throw new Error(
-      "VOLTRA_REVISION (full deployed SHA) and VOLTRA_API_FUNCTION are required; no deployment is performed",
-    );
+  if (!/^[a-f0-9]{40}$/.test(expectedRevision))
+    throw new Error("VOLTRA_REVISION (full deployed SHA) is required");
   const recovery = process.argv.includes("--cleanup");
   if (recovery && !process.env.VOLTRA_TEST_RUN)
     throw new Error("Recovery requires the exact original VOLTRA_TEST_RUN");
-  const dir = await fs.mkdtemp(path.join(os.tmpdir(), "voltra-confirmation-"));
+  const deployed = dependencies.supportInvoker
+    ? undefined
+    : await prepareCloudConfirmation(expectedRevision);
+  const functionName = deployed?.api ?? process.env.VOLTRA_API_FUNCTION ?? "";
+  const recoveryCommand = [
+    "AWS_STACK_NAME='<deployed-stack-name>'",
+    "VOLTRA_HEALTH_PAUSED_AT='<confirmed-UTC-timestamp>'",
+    `VOLTRA_REVISION=${expectedRevision}`,
+    "VOLTRA_API_FUNCTION='<original-function-from-run.json>'",
+    `VOLTRA_TEST_RUN=${run}`,
+    "yarn test:live --cleanup",
+  ].join(" ");
+  const recoveryPrerequisites =
+    "Use the original stack, the function recorded in run.json, and a checkout of the original revision. " +
+    "Supply the confirmed UTC timestamp for a still-valid Health quiet window. If either pause was lifted, " +
+    "disable the Health rule and set worker reserved concurrency to zero again, confirm both, and wait 12 minutes from the new timestamp. " +
+    "Keep both pauses in place through recovery.";
   await fs.mkdir(output, { recursive: true });
   await fs.writeFile(
     path.join(output, "run.json"),
@@ -128,7 +141,8 @@ export async function main(
           cleanup,
           privateInvocations,
           native,
-          recovery: `VOLTRA_REVISION=${expectedRevision} VOLTRA_API_FUNCTION=${functionName} VOLTRA_TEST_RUN=${run} yarn test:live --cleanup`,
+          recovery: recoveryCommand,
+          recoveryPrerequisites,
         },
         null,
         2,
@@ -337,52 +351,13 @@ export async function main(
     positions[action] = { start };
     let receivedWork = false;
     try {
-      const payloadPath = path.join(dir, "payload.json"),
-        responsePath = path.join(dir, "response.json");
-      await fs.writeFile(
-        payloadPath,
-        JSON.stringify({
-          voltraLiveE2E: { revision: expectedRevision, run, action, start },
-        }),
-      );
-      // Use the existing AWS CLI/IAM path; credentials never enter files, arguments or reports.
-      let result: any;
-      if (dependencies.supportInvoker) {
-        result = await dependencies.supportInvoker({
-          voltraLiveE2E: { revision: expectedRevision, run, action, start },
-        });
-      } else {
-        const { stdout } = await exec(
-          "aws",
-          [
-            "lambda",
-            "invoke",
-            "--function-name",
-            functionName,
-            "--cli-binary-format",
-            "raw-in-base64-out",
-            "--payload",
-            `fileb://${payloadPath}`,
-            "--cli-connect-timeout",
-            "5",
-            "--cli-read-timeout",
-            "35",
-            responsePath,
-          ],
-          {
-            timeout: 40000,
-            maxBuffer: 1024 * 1024,
-            env: { ...process.env, AWS_MAX_ATTEMPTS: "1", AWS_PAGER: "" },
-          },
-        );
-        const metadata = JSON.parse(stdout),
-          response = JSON.parse(await fs.readFile(responsePath, "utf8"));
-        if (metadata.FunctionError || response.statusCode !== 200)
-          throw new Error(
-            `Private ${action} failed: ${response.errorType ?? "unexpected response"}; inspect Lambda evidence without logging credentials`,
-          );
-        result = JSON.parse(response.body);
-      }
+      const event: SupportRequest = {
+        voltraLiveE2E: { revision: expectedRevision, run, action, start },
+      };
+      if (action === "diagnostics") await deployed?.verifyQuiet();
+      const result = dependencies.supportInvoker
+        ? await dependencies.supportInvoker(event)
+        : await invokeDemoApi<any>(functionName, event);
       if (
         !result?.value ||
         !result.work ||
@@ -760,7 +735,7 @@ export async function main(
         },
       );
       if (cleanup !== "complete")
-        cleanup = `FAILED — recover with VOLTRA_TEST_RUN=${run} yarn test:live --cleanup`;
+        cleanup = `FAILED. ${recoveryPrerequisites} Then run: ${recoveryCommand}`;
     } else cleanup = "No mutation started; readiness blocked";
     const metadata = {
       evidence:
@@ -817,7 +792,6 @@ export async function main(
     );
     if (process.env.GITHUB_STEP_SUMMARY)
       await fs.appendFile(process.env.GITHUB_STEP_SUMMARY, markdown);
-    await fs.rm(dir, { recursive: true, force: true });
     if (!report.successful) process.exitCode = 1;
   }
 }

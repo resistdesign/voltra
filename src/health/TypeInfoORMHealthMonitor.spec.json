@@ -58,7 +58,7 @@
       "operation": "DEEP_EQUALS",
       "expectation": {
         "completed": true,
-        "checkpointCursorVersion": 4,
+        "checkpointCursorVersion": 5,
         "staleStructuredCursorCleared": true
       }
     },
@@ -74,29 +74,18 @@
       }
     },
     {
-      "export": "runHealthSchemaDriftScenario",
+      "export": "runHealthCurrentDefinitionScenario",
       "conditions": [],
       "operation": "DEEP_EQUALS",
       "expectation": {
-        "firstObservation": {
-          "driftCount": 2,
-          "confirmedCount": 0
-        },
-        "repair": {
-          "confirmedCount": 2,
-          "reconciledCount": 1
-        },
-        "bookIndexes": {
-          "oldTitle": [],
-          "newSlug": ["schema-book-1"],
-          "rating": ["schema-book-1"]
-        },
-        "removedTypeIndexes": {
-          "text": [],
-          "structured": []
-        },
-        "removedTypeCanonicalId": "legacy-1",
-        "bookId": "schema-book-1"
+        "repairs": 2,
+        "oldTitle": [],
+        "oldExact": [],
+        "newSlug": ["schema-book-1"],
+        "rating": ["schema-book-1"],
+        "unrelated": ["legacy-1"],
+        "canonicalUnchanged": true,
+        "unrelatedCanonical": "legacy-1"
       }
     },
     {
@@ -206,12 +195,14 @@
       }
     },
     {
-      "export": "runHealthIndexRelevantSchemaScopeScenario",
+      "export": "runHealthCurrentIndexNeedsNoRepair",
       "conditions": [],
       "operation": "DEEP_EQUALS",
       "expectation": {
-        "typeNames": ["Book", "Plain"],
-        "unindexedFieldChangeKeepsFingerprint": true
+        "noHealthyRewrite": true,
+        "postingRestored": true,
+        "incompatibleReported": true,
+        "canonicalUnchanged": true
       }
     },
     {
@@ -281,6 +272,19 @@
         "legacy": {
           "f1#Book#rating": 99
         }
+      }
+    },
+    {
+      "export": "runHealthFailedRepairProgress",
+      "conditions": [],
+      "operation": "DEEP_EQUALS",
+      "expectation": {
+        "failureVisible": true,
+        "previewIsolated": true,
+        "resumed": true,
+        "laterHealthy": true,
+        "sweepCompleted": true,
+        "originalStillPresent": true
       }
     }
   ]

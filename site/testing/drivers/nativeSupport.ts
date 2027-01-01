@@ -26,7 +26,7 @@ import {
   measureNative,
 } from "./fixtureStorage";
 
-import type { SupportRequest } from "../privateEvent";
+import { isSupportAction, type SupportRequest } from "../privateEvent";
 /** Execute one fixed action at an exact inventory position; clock injection is local-test-only. */
 export async function handlePrivateSupport(
   event: SupportRequest,
@@ -53,17 +53,7 @@ export async function handlePrivateSupport(
     },
   };
   const orm = new TypeInfoORMService(config);
-  if (
-    ![
-      "seed",
-      "edges",
-      "cleanup",
-      "diagnostics",
-      "absence",
-      "negativeEvidence",
-    ].includes(request.action)
-  )
-    throw new Error("INVALID_TEST_ACTION");
+  if (!isSupportAction(request.action)) throw new Error("INVALID_TEST_ACTION");
   const start = request.start ?? 0;
   if (!Number.isInteger(start) || start < 0 || start >= LIVE_LIMITS.fixtures)
     throw new Error("INVALID_TEST_POSITION");
@@ -635,15 +625,17 @@ export async function handlePrivateSupport(
       );
       await report.scenario(
         "Health",
-        "guarded old/new relationship schema evidence",
-        "Preview reports drift; no apply without schema permission; guarded invalidation never revives old authority",
+        "relationship outside the maintained model projection",
+        "Reports unscoped authority and preserves the existing edge",
         async () => {
           await owned("CommunityPost", id("p2"));
           await owned("CommunityMember", id("a"));
           const map = structuredClone(config.typeInfoMap);
           delete map.CommunityPost.fields!.author;
-          const drift = new TypeInfoORMService({ ...config, typeInfoMap: map });
-          const previousDescriptors = orm.getIndexMaintenanceTypeDescriptors();
+          const partial = new TypeInfoORMService({
+            ...config,
+            typeInfoMap: map,
+          });
           const edge = {
             from: encodeRelationEntityId("CommunityPost", id("p2")),
             to: encodeRelationEntityId("CommunityMember", id("a")),
@@ -653,47 +645,14 @@ export async function handlePrivateSupport(
             relationAuthorityKey(edge, true),
           );
           if (!state?.active) throw new Error("MISSING_AUTHORITY");
-          try {
-            const preview = await drift.inspectRelationshipIndexRecord(
-              { kind: "native", record: state },
-              { previousDescriptors },
-            );
-            if (!preview.issues.includes("relationshipSchemaDrift"))
-              throw new Error("MISSING_SCHEMA_DRIFT_FINDING");
-            await drift.inspectRelationshipIndexRecord(
-              { kind: "native", record: state },
-              { previousDescriptors, repair: true },
-            );
-            equal(
-              await relationalBackend.hasEdge(edge, { single: true }),
-              true,
-            );
-            await drift.inspectRelationshipIndexRecord(
-              { kind: "native", record: state },
-              { previousDescriptors, repair: true, allowSchemaRepair: true },
-            );
-            equal(
-              await relationalBackend.hasEdge(edge, { single: true }),
-              false,
-            );
-            await relationalBackend.repairRecord!(state);
-            equal(
-              await relationalBackend.hasEdge(edge, { single: true }),
-              false,
-            );
-            return {
-              issues: preview.issues,
-              explicitSchemaApplyRequired: true,
-              obsoleteAuthorityRevived: false,
-            };
-          } finally {
-            await orm.createRelationship({
-              fromTypeName: "CommunityPost",
-              fromTypeFieldName: "author",
-              fromTypePrimaryFieldValue: id("p2"),
-              toTypePrimaryFieldValue: id("a"),
-            });
-          }
+          const result = await partial.inspectRelationshipIndexRecord(
+            { kind: "native", record: state },
+            { repair: true },
+          );
+          equal(result.issues.includes("unscopedRelationship"), true);
+          equal(result.repaired, false);
+          equal(await relationalBackend.hasEdge(edge, { single: true }), true);
+          return { issues: result.issues, authorityPreserved: true };
         },
       );
       await report.scenario(

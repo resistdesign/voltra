@@ -1,3 +1,11 @@
+import { DEMO_HEALTH_EVENT } from "../../site/common/Constants";
+import { ComparisonOperators } from "../../src/common/SearchTypes";
+import { createDemoHealthHandler } from "../../site/api/healthPass";
+import { readDemoListReadiness } from "../../site/api/readiness";
+import { TypeInfoORMHealthMonitor } from "../../src/health/TypeInfoORMHealthMonitor";
+import assert from "node:assert/strict";
+import { verifyListReadiness } from "./readiness";
+import { verifyReadinessRejections } from "./readinessTransport";
 import {
   localFixture,
   localHealthStore,
@@ -24,6 +32,12 @@ equal(
   false,
 );
 equal(isPrivateSupportEvent({ voltraLiveE2E: { run }, rawPath: "/" }), false);
+await report.scenario(
+  "Local Health",
+  "readiness rejects malformed list coverage",
+  "Detect duplicate identities, short pages and unexpected rows in at most two RPC pages",
+  verifyReadinessRejections,
+);
 const { orm, config } = await localFixture(run);
 const { confirmScopedHealth } = await import("../../site/testing/scopedHealth");
 await report.scenario(
@@ -47,6 +61,187 @@ await report.scenario(
     }
   },
 );
+await report.scenario(
+  "Local Health",
+  "scheduled pass repairs existing empty and partial identity partitions",
+  "Canonical snapshots and relationship survive real sweep resumption and preview interleaving",
+  async () => {
+    const { orm, config, drivers } = await localFixture(run, {
+      rows: [
+        ...m.rows.filter(({ type }) => type === "Person" || type === "Car"),
+        ...m.rows.filter(({ type }) => type === "CommunityPost").slice(0, 30),
+      ],
+      edges: m.edges.filter(({ fromTypeName }) => fromTypeName === "Person"),
+    });
+    const person = m.rows.find((row) => row.type === "Person")!.item;
+    const car = m.rows.find((row) => row.type === "Car")!.item;
+    const sibling = { ...car, id: `${car.id}-sibling`, year: 2023 };
+    const extra = {
+      ...car,
+      id: `${car.id}-another`,
+      make: "Another make",
+      year: 2024,
+    };
+    const store = await localHealthStore();
+    const previewMonitor = new TypeInfoORMHealthMonitor({
+      orm,
+      store,
+      maxCanonicalItemsPerRun: 25,
+    });
+    const carDriver = drivers.get("Car")!;
+    await carDriver.createItem(sibling);
+    await orm.indexItemIndexes("Car", sibling);
+    await carDriver.createItem(extra);
+    await orm.indexItemIndexes("Car", extra);
+    try {
+      await orm.removeItemIndexes("Car", car);
+      await orm.removeItemIndexes("Person", person);
+      equal(
+        (await orm.list("Car", { itemsPerPage: 2 }, ["id"])).items.map(
+          (item) => item.id,
+        ),
+        [extra.id, sibling.id],
+      );
+      equal((await orm.list("Person", { itemsPerPage: 2 }, ["id"])).items, []);
+      const damaged = await readDemoListReadiness(config);
+      equal(
+        damaged.map(({ sampled, memberships }) => [sampled, memberships]),
+        [
+          [1, 0],
+          [3, 2],
+        ],
+      );
+      const revision = "local";
+      const transport = async (url: string, payload?: unknown[]) => {
+        if (url.endsWith("/revision")) return { revision };
+        assert.ok(payload && typeof payload[0] === "string");
+        return orm.list(
+          payload[0],
+          payload[1] as Parameters<typeof orm.list>[1],
+          payload[2] as string[],
+        );
+      };
+      await assert.rejects(
+        verifyListReadiness(
+          { revision, samples: damaged },
+          revision,
+          transport,
+        ),
+        /missing identity membership/,
+      );
+
+      const originals = await Promise.all([
+        drivers.get("Person")!.readItem(person.id),
+        carDriver.readItem(car.id),
+        carDriver.readItem(sibling.id),
+      ]);
+      const invoke = () =>
+        createDemoHealthHandler(config, store)(DEMO_HEALTH_EVENT);
+      await rejects(
+        () =>
+          createDemoHealthHandler(
+            config,
+            store,
+          )({ body: DEMO_HEALTH_EVENT, requestContext: {} }),
+        "Expected the scheduled Voltra Health event",
+      );
+      let result = await invoke();
+      const auditId = result.runId;
+      const applyPosition = await previewMonitor.progress("apply");
+      await previewMonitor.preview();
+      equal(await previewMonitor.progress("apply"), applyPosition);
+      let passes = 1;
+      let repaired = result.reindexedItemCount;
+      while (result.continuation && passes < 20) {
+        result = await invoke();
+        equal(result.runId, auditId);
+        assert.ok(result.repairedCount + result.reindexedItemCount <= 8);
+        repaired += result.reindexedItemCount;
+        passes++;
+      }
+      equal(result.continuation, false);
+      assert.ok(passes > 1, "Scheduled sweep must resume across invocations");
+      equal(repaired, 2);
+
+      const healed = await readDemoListReadiness(config);
+      equal(
+        healed.map(({ sampled, memberships }) => [sampled, memberships]),
+        [
+          [1, 1],
+          [3, 3],
+        ],
+      );
+      await verifyListReadiness(
+        { revision, samples: healed },
+        revision,
+        transport,
+      );
+      await assert.rejects(
+        verifyListReadiness(
+          {
+            revision,
+            samples: [healed[0], { ...healed[1], memberships: 1 }],
+          },
+          revision,
+          transport,
+        ),
+        /Car: missing identity membership/,
+      );
+      const filter: Parameters<typeof orm.list>[1] = {
+        itemsPerPage: 1,
+        criteria: {
+          fieldName: "make",
+          operator: ComparisonOperators.EQUALS,
+          value: car.make,
+        },
+      };
+      const first = await orm.list("Car", filter, ["id"]);
+      const second = await orm.list(
+        "Car",
+        { ...filter, cursor: first.cursor },
+        ["id"],
+      );
+      equal(
+        first.items.map((item) => item.id),
+        [car.id],
+      );
+      equal(
+        second.items.map((item) => item.id),
+        [sibling.id],
+      );
+      equal(second.cursor, undefined);
+      equal(
+        (
+          await orm.listRelatedItems(
+            {
+              relationshipItemOrigin: {
+                fromTypeName: "Person",
+                fromTypeFieldName: "car",
+                fromTypePrimaryFieldValue: person.id,
+              },
+              itemsPerPage: 1,
+            },
+            ["id"],
+          )
+        ).items.map((item) => item.id),
+        [car.id],
+      );
+      equal(
+        await Promise.all([
+          drivers.get("Person")!.readItem(person.id),
+          carDriver.readItem(car.id),
+          carDriver.readItem(sibling.id),
+        ]),
+        originals,
+      );
+      return { passes, repaired, samples: healed };
+    } finally {
+      await orm.delete("Car", sibling.id);
+      await orm.delete("Car", extra.id);
+    }
+  },
+);
+
 const { mappedScalarScenario, rootFirstScalarScenario, planChangeScenario } =
   await import("../../site/testing/advancedScenarios");
 await report.scenario(

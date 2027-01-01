@@ -3,6 +3,7 @@ import os from "node:os";
 import path from "node:path";
 import { localEnvironment } from "../../site/testing/drivers/localEnvironment";
 import { equal } from "../../site/testing/report";
+import { verifyDemoRouting } from "./routing-local";
 const run = "e2e-2123456789abcdef01234567",
   revision = "a".repeat(40);
 const output = await fs.mkdtemp(path.join(os.tmpdir(), "voltra-runner-local-"));
@@ -96,6 +97,11 @@ globalThis.fetch = (async (input: any, init: RequestInit = {}) => {
   });
 }) as typeof fetch;
 try {
+  if (process.argv.length === 2) {
+    Object.assign(globalThis, { __VOLTRA_DEPLOYED_REVISION__: revision });
+    await verifyDemoRouting(handler, revision, run);
+    console.log("LOCAL demo routing: HTTP, IAM-only envelopes, isolation and failure response verified.");
+  }
   const { main } = await import("./run");
   await main({
     supportInvoker: async (event) => {
@@ -256,6 +262,27 @@ try {
     }
     if (interrupted || deadlineFailure) {
       equal(report.metadata.cleanup.startsWith("FAILED"), true);
+      const progress = JSON.parse(
+        await fs.readFile(path.join(output, "progress.json"), "utf8"),
+      );
+      equal(
+        progress.recovery,
+        [
+          "AWS_STACK_NAME='<deployed-stack-name>'",
+          "VOLTRA_HEALTH_PAUSED_AT='<confirmed-UTC-timestamp>'",
+          `VOLTRA_REVISION=${revision}`,
+          "VOLTRA_API_FUNCTION='<original-function-from-run.json>'",
+          `VOLTRA_TEST_RUN=${run}`,
+          "yarn test:live --cleanup",
+        ].join(" "),
+      );
+      equal(progress.cleanup, report.metadata.cleanup);
+      equal(progress.recoveryPrerequisites.includes("wait 12 minutes"), true);
+      equal(
+        report.metadata.cleanup.includes(progress.recoveryPrerequisites),
+        true,
+      );
+      equal(report.metadata.cleanup.endsWith(progress.recovery), true);
       equal(
         report.metadata.recoveryPositions.some((p: string) =>
           p.includes(deadlineFailure ? "unvisited" : "ambiguous"),

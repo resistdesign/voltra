@@ -37,7 +37,7 @@
       "conditions": [],
       "operation": "DEEP_EQUALS",
       "expectation": {
-        "removedFieldInvalidated": true,
+        "removedFieldPreserved": true,
         "ambiguityReported": true,
         "weakReadNoDelete": true
       }
@@ -82,7 +82,7 @@
       "expectation": {
         "canonicalCreateRace": true,
         "nativeCreateRace": true,
-        "schemaWaits": true,
+        "incompatibleEndpointPreserved": true,
         "identityDriftReported": true
       }
     }

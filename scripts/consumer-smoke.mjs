@@ -66,7 +66,7 @@ const run = async () => {
         "@resistdesign/voltra": tarballPath,
       },
       devDependencies: {
-        "@types/node": "^20.11.6",
+        "@types/node": "^24.13.0",
         "@types/react": "^19.1.1",
         "react-native": "^0.84.0",
       },

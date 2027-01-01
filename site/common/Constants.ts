@@ -8,3 +8,13 @@ export const DOMAINS = {
   API: `api.${BASE_DOMAIN}`,
   API_FILES: `api-files.${BASE_DOMAIN}`,
 };
+
+/** Event accepted by the dedicated Health worker through its IAM-only handler. */
+export const DEMO_HEALTH_EVENT = { voltraScheduledHealth: true } as const;
+/** Lambda runtime shared by the demo API and scheduled Health worker. */
+export const DEMO_LAMBDA_RUNTIME = "nodejs24.x";
+export const DEMO_HEALTH_TIMEOUT_SECONDS = 120;
+export const DEMO_HEALTH_EVENT_MAX_AGE_SECONDS = 300;
+
+/** Read-only direct invocation used by the deployment readiness check. */
+export const DEMO_READINESS_EVENT = { voltraReadiness: true } as const;
