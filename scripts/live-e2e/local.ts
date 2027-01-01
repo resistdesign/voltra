@@ -64,12 +64,16 @@ await report.scenario(
 await report.scenario(
   "Local Health",
   "scheduled pass repairs existing empty and partial identity partitions",
-  "Canonical snapshots and relationship survive real sweep resumption and preview interleaving",
+  "64 first-pass repairs, canonical snapshots and relationship survive sweep resumption and preview interleaving",
   async () => {
+    const posts = m.rows
+      .filter(({ type }) => type === "CommunityPost")
+      .slice(0, 64);
+    equal(posts.length, 64);
     const { orm, config, drivers } = await localFixture(run, {
       rows: [
         ...m.rows.filter(({ type }) => type === "Person" || type === "Car"),
-        ...m.rows.filter(({ type }) => type === "CommunityPost").slice(0, 30),
+        ...posts,
       ],
       edges: m.edges.filter(({ fromTypeName }) => fromTypeName === "Person"),
     });
@@ -96,6 +100,9 @@ await report.scenario(
     try {
       await orm.removeItemIndexes("Car", car);
       await orm.removeItemIndexes("Person", person);
+      for (const { type, item } of posts) {
+        await orm.removeItemIndexes(type, item);
+      }
       equal(
         (await orm.list("Car", { itemsPerPage: 2 }, ["id"])).items.map(
           (item) => item.id,
@@ -135,6 +142,10 @@ await report.scenario(
         carDriver.readItem(car.id),
         carDriver.readItem(sibling.id),
       ]);
+      const postDriver = drivers.get("CommunityPost")!;
+      const originalPosts = await Promise.all(
+        posts.map(({ item }) => postDriver.readItem(item.id)),
+      );
       const invoke = () =>
         createDemoHealthHandler(config, store)(DEMO_HEALTH_EVENT);
       await rejects(
@@ -146,6 +157,8 @@ await report.scenario(
         "Expected the scheduled Voltra Health event",
       );
       let result = await invoke();
+      equal(result.reindexedItemCount, 64);
+      equal(result.continuation, true);
       const auditId = result.runId;
       const applyPosition = await previewMonitor.progress("apply");
       await previewMonitor.preview();
@@ -155,13 +168,23 @@ await report.scenario(
       while (result.continuation && passes < 20) {
         result = await invoke();
         equal(result.runId, auditId);
-        assert.ok(result.repairedCount + result.reindexedItemCount <= 8);
+        assert.ok(result.repairedCount + result.reindexedItemCount <= 64);
         repaired += result.reindexedItemCount;
         passes++;
       }
       equal(result.continuation, false);
       assert.ok(passes > 1, "Scheduled sweep must resume across invocations");
-      equal(repaired, 2);
+      equal(repaired, posts.length + 2);
+      equal(
+        (await orm.list("CommunityPost", { itemsPerPage: 64 }, ["id"])).items
+          .map(({ id }) => id)
+          .sort(),
+        posts.map(({ item }) => item.id).sort(),
+      );
+      equal(
+        await Promise.all(posts.map(({ item }) => postDriver.readItem(item.id))),
+        originalPosts,
+      );
 
       const healed = await readDemoListReadiness(config);
       equal(

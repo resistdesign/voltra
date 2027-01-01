@@ -171,13 +171,17 @@ concurrency and leaves resumption with the owner.
 
 The deployment installs one IAM-only worker with concurrency set to one. It
 uses the demo API bundle and authoritative persisted map, then runs one apply
-pass every 15 minutes. Each invocation budgets 25 canonical items, 40
-deterministic index records and 8 repair attempts. It uses the existing index
+pass every five minutes. Each invocation budgets 250 canonical items, 5,000
+deterministic index records and 64 repair attempts, with 64-item index pages and
+100-record retention pages. The worker has a 120-second timeout and resumes
+from its last checkpoint. These are configured limits, not a guaranteed sweep
+duration. It uses the existing index
 and Health tables and grants canonical read access only. The public MCP Health
 preview has its own checkpoint and caps of 10 canonical items, 40 deterministic index records and zero probes per pass.
 
 `yarn test:live:local` invokes the same worker handler with isolated in-memory
-drivers. It removes existing Person and Car index entries, then exercises
+drivers. It removes existing Person and Car index entries and the indexes for
+64 CommunityPost fixtures, proves 64 repairs in the first pass, then exercises
 bounded resume, interleaved preview, independent sample counts, RPC-shaped
 listing, filtered cursors, canonical snapshots and the valid Person–Car edge.
 

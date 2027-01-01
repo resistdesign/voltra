@@ -24,11 +24,11 @@ export const createDemoHealthHandler =
       orm: new TypeInfoORMService(config),
       store,
       repairMode: "apply",
-      maxCanonicalItemsPerRun: 25,
-      maxIndexDocumentsPerRun: 40,
-      maxRepairsPerRun: 8,
-      indexPageSize: 20,
-      retentionPageSize: 20,
+      maxCanonicalItemsPerRun: 250,
+      maxIndexDocumentsPerRun: 5000,
+      maxRepairsPerRun: 64,
+      indexPageSize: 64,
+      retentionPageSize: 100,
     });
     const result = await monitor.repair();
     console.info("Demo Health pass", result);

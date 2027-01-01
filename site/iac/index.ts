@@ -217,7 +217,7 @@ export const IaC = new SimpleCFT({
         DemoHealthSchedule: {
           Type: "AWS::Events::Rule",
           Properties: {
-            ScheduleExpression: "rate(15 minutes)",
+            ScheduleExpression: "rate(5 minutes)",
             State: "ENABLED",
             Targets: [
               {
