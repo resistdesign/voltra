@@ -171,7 +171,7 @@ concurrency and leaves resumption with the owner.
 
 The deployment installs one IAM-only worker with concurrency set to one. It
 uses the demo API bundle and authoritative persisted map, then runs one apply
-pass every five minutes. Each invocation budgets 250 canonical items, 5,000
+pass every 15 minutes. Each invocation budgets 250 canonical items, 5,000
 deterministic index records and 64 repair attempts, with 64-item index pages and
 100-record retention pages. The worker has a 120-second timeout and resumes
 from its last checkpoint. These are configured limits, not a guaranteed sweep

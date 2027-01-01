@@ -119,7 +119,7 @@ const verifyWorker = ({ Resources, Outputs }: Template): void => {
   assert.deepEqual(DemoHealthSchedule, {
     Type: "AWS::Events::Rule",
     Properties: {
-      ScheduleExpression: "rate(5 minutes)",
+      ScheduleExpression: "rate(15 minutes)",
       State: "ENABLED",
       Targets: [
         {
