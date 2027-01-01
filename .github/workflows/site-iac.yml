@@ -75,8 +75,6 @@ jobs:
           aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
           aws-region: ${{ env.AWS_REGION }}
           role-session-name: voltra-demo-github-actions
-      - name: Retire legacy AWS build pipeline state
-        run: yarn site:retire-legacy-build
       - name: Deploy to AWS CloudFormation
         uses: aws-actions/aws-cloudformation-github-deploy@v2.2.0
         with:

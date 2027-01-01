@@ -101,7 +101,6 @@
     "site:check-iac": "tsx scripts/live-e2e/check-iac.ts",
     "site:verify-api": "tsx site/deploy/packageApi.ts",
     "site:prepare-deploy": "yarn site:build:demo-types && yarn site:build:api && yarn site:build:app && yarn site:build:iac && yarn site:check-iac && yarn site:verify-api",
-    "site:retire-legacy-build": "tsx site/deploy/retireLegacyBuild.ts",
     "site:sample-readiness": "tsx site/deploy/sampleReadiness.ts",
     "site:verify-readiness": "tsx site/deploy/verifyReadiness.ts",
     "site:build:demo-types": "tsx ./site/build-demo-types.ts",

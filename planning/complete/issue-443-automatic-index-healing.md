@@ -135,3 +135,7 @@ Live verification remains pending owner-authorized deployment.
 
 - [x] Copied “Package demo API”, “Resolve API Lambda”, and “Deploy demo API” directly from main `e3498e32da842eb7de6801efcd9abf31482769c3` and verified that all three steps are byte-for-byte identical. The existing Node 24 deployment job checks archive integrity before configuring AWS credentials. A separate step resolves the Health worker and uploads and waits using the same `$RUNNER_TEMP/api.zip`. Readiness uses the restored `API_FUNCTION_NAME` environment output.
 - [x] Removed the TypeScript archive module and ZIP handling. The existing compiled app/API/worker check runs under `site:verify-api`, with ZIP creation and integrity checks in YAML. The local Node 24.13.0 deployment preflight passed in 41 seconds. Bash syntax and an offline execution of the workflow blocks verified the shared ZIP, API environment output, worker lookup and waiter failures, and the existing CI bundle and ZIP checks. Live verification remains pending an authorized deployment.
+
+## Obsolete legacy build retirement removed
+
+- [x] The repository owner confirmed that the demo stack no longer includes the legacy pipeline or bucket. Removed the retirement workflow step and its dedicated script and Yarn entry. Verified that the remaining workflow and package configuration match the preceding revision, their YAML and JSON parse, the remaining deployment Bash passes syntax checks, and the three restored API steps still match main byte for byte.
