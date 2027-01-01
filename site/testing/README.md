@@ -11,23 +11,24 @@ The owner chooses when to run live confirmation, for example after material chan
 After the API and app have deployed the same revision:
 
 1. Open **Actions → Demo Site Deployment → Run workflow** and select the branch containing the manual confirmation workflow, normally `main`.
-2. Set **confirmation_only** to true and enter the full 40-character deployed SHA in **deployed_revision**, then select **Run workflow**.
+2. Establish the Health quiet window below. Set **confirmation_only** to true, enter the full deployed SHA in **deployed_revision** and the confirmed pause timestamp in **health_paused_at**, then select **Run workflow**.
 3. Open **Confirm deployed cloud behavior** and inspect its summary and `voltra-cloud-confirmation` artifact. Deployment jobs should be skipped. Both deployed revision markers must match the checkout. A missing, invalid or mismatched SHA prevents fixture mutation.
 4. Require a successful run with all 65 scenarios passing and complete cleanup. **FAIL** identifies a failed assertion or operation. **BLOCKED** identifies work prevented by a safety stop, and **SKIP** identifies missing required evidence. Investigate the original failure and check the recovery positions before considering another run.
 
 The shared `voltra-demo-production` concurrency group serializes this dispatch with ordinary deployments. For local invocation or recovery, wait until any deployment or confirmation has finished.
 
-Manual execution requires Yarn, Node 20+, the AWS CLI and the existing authorized IAM credentials with `lambda:InvokeFunction` for the demo function. Do not put credentials in arguments, output or repository files. Use the full SHA of the deployed code and a checkout of that SHA:
+Manual execution requires Yarn, Node 20+, the AWS CLI, and authorized IAM credentials. The runner reads stack outputs, EventBridge rule state and worker concurrency. It invokes the demo API function through IAM. Do not put credentials in arguments, output or repository files. Use the full SHA of the deployed code and a checkout of that SHA:
 
 ```sh
 VOLTRA_REVISION=<full-deployed-sha> \
-VOLTRA_API_FUNCTION=<deployed-demo-function-name> \
+AWS_STACK_NAME=<deployed-stack-name> \
+VOLTRA_HEALTH_PAUSED_AT=<confirmed-UTC-timestamp> \
 AWS_REGION=us-east-1 yarn test:live
 ```
 
 The optional origins are `DEMO_API_ORIGIN` (default `https://api.voltra.app`) and `DEMO_APP_ORIGIN` (default `https://docs.voltra.app`). Both deployed revision markers must match the requested SHA. Readiness has twelve attempts, five seconds apart; only readiness reads are retried. Failed assertions and mutations are never retried by the runner. The AWS CLI has one attempt; the existing DynamoDB SDK has its bounded default retry policy (normally three total attempts); S3 uses two total attempts. Actual successful DynamoDB response attempts are counted. The runner never replays a failed assertion. Errors/timeouts can make native counts lower bounds; they never become a pass.
 
-For confirmation without redeployment, manually dispatch `site-iac.yml`, set `confirmation_only=true`, and supply `deployed_revision=<full-sha>`. The workflow checks out that revision and verifies the checkout. This still uses the existing deployment concurrency group. Do not invoke the deployment path merely to run tests.
+For confirmation without redeployment, manually dispatch `site-iac.yml`, set `confirmation_only=true`, and supply `deployed_revision=<full-sha>` and `health_paused_at=<confirmed-UTC-timestamp>`. The workflow verifies the quiet window and checkout before launching the harness at that revision. This still uses the existing deployment concurrency group. Do not invoke the deployment path merely to run tests.
 
 `yarn test:live:local` rehearses consumer scenarios and the scoped Health/mapping/planner paths using actual Voltra memory adapters, an offline SDK double and the actual router/client with intercepted service transports. It also verifies a foreign ambient post and foreign numeric-zero conflict survive teardown, plus nonzero failure reporting and finally cleanup after an injected transport error. `yarn test:live:types` checks the runner as well as its imported code. Neither command supplies AWS evidence. Public routes use the normal `TypeInfoORMClient` RPC contract with request deadlines. Private support uses direct IAM-authenticated Lambda invocation and real deployed services/drivers; it is not an HTTP route. HTTP request bodies, bearer strings and knowledge of a namespace cannot authorize it.
 
@@ -133,6 +134,8 @@ After cancellation, timeout or interruption, download `run.json` and use the exa
 VOLTRA_TEST_RUN=e2e-<original-24-hex> \
 VOLTRA_REVISION=<original-deployed-sha> \
 VOLTRA_API_FUNCTION=<original-function> \
+AWS_STACK_NAME=<deployed-stack-name> \
+VOLTRA_HEALTH_PAUSED_AT=<confirmed-UTC-timestamp> \
 AWS_REGION=us-east-1 yarn test:live --cleanup
 ```
 
@@ -145,6 +148,25 @@ Local rehearsal initially produced 34 PASS/2 FAIL: numeric-primary comparison wi
 The owner-authorized planner correction admits bounded lazy expansions to conjunction selectivity probes instead of automatically letting a broad exact scope win. It preserves selective singleton/text drivers, passive diagnostics, bounded replay and logical positions. The regression assertions and fixture size were not changed; the [archived regression findings](../../planning/complete/issue-433-live-cloud-e2e.md#historical-planner-selectivity-regression) record the original evidence and added native and generic coverage.
 
 
+## Owner-managed Health quiet window
+
+The fault-injection confirmation observes deliberately missing postings before
+its scoped repair. Before dispatching it, the owner disables the
+`DemoHealthSchedule` EventBridge rule and sets `DemoHealthFunction` reserved
+concurrency to **0**. Confirm both settings, record the UTC time in ISO 8601
+with a `Z` suffix, and wait at least 12 minutes from that time. The drain
+allows 300 seconds for each of the two event queues plus the worker's 120-second
+timeout. Keep both settings in effect during confirmation. The runner checks
+the actual rule and concurrency before fixture work and again before diagnostics.
+The workflow checks the window from its own checkout before invoking a selected
+revision's harness.
+
+After success, failure, cancellation or timeout, the owner checks the report and
+completes any exact-manifest recovery before restoring reserved concurrency to
+one and enabling the rule. If recovery is needed, keep or re-establish the quiet
+window for the original run. The workflow never changes the schedule or
+concurrency and leaves resumption with the owner.
+
 ## Scheduled Health and deployment readiness
 
 The deployment installs one IAM-only worker with concurrency set to one. It
@@ -152,17 +174,24 @@ uses the demo API bundle and authoritative persisted map, then runs one apply
 pass every 15 minutes. Each invocation budgets 25 canonical items, 40
 deterministic index records and 8 repair attempts. It uses the existing index
 and Health tables and grants canonical read access only. The public MCP Health
-preview has its own checkpoint.
+preview has its own checkpoint and caps of 10 canonical items, 40 deterministic index records and zero probes per pass.
 
 `yarn test:live:local` invokes the same worker handler with isolated in-memory
 drivers. It removes existing Person and Car index entries, then exercises
 bounded resume, interleaved preview, independent sample counts, RPC-shaped
 listing, filtered cursors, canonical snapshots and the valid Person–Car edge.
 
-The automatic deployment job verifies the selected Lambda and public API/app
-revisions. It scans up to eight existing canonical records per type, checks
-every sampled identity membership and checks up to two ordinary RPC list
-pages per type. A zero-row canonical sample is recorded separately. A nonempty
+The deployment builds and validates the app, API archive and IaC before AWS
+changes or Pages publication. The shared archive runs on Node.js 24 during
+preflight. Activation compares Lambda's read-only archive digest for both
+functions to the packaged digest before publishing the app.
+
+After publication, the deploy job invokes the read-only sampler against the
+activated API. It scans up to eight canonical records per type and checks each
+sampled membership. The readiness job receives the counts and revision, uses
+no AWS credentials, and checks the public API/app revisions and up to two
+ordinary RPC list pages per type. It rejects duplicate IDs on any page and requires exact row
+counts when the complete canonical sample fits within two RPC pages. A zero-row canonical sample is recorded separately. A nonempty
 sample with missing memberships fails the job even if the list itself is
 nonempty. The sample covers only the records it checked. The manual `#433`
 cloud confirmation retains its own dispatch and fixture lifecycle.

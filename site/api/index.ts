@@ -16,6 +16,8 @@ import { demoHealthStore } from "./health";
 import { createDemoHealthHandler } from "./healthPass";
 import { readDemoListReadiness } from "./readiness";
 
+import { DEMO_READINESS_EVENT } from "../common/Constants";
+
 declare const __VOLTRA_DEPLOYED_REVISION__: string;
 
 const allowedErrors = new Set<string>([
@@ -62,7 +64,7 @@ export const handler = async (event: any): Promise<CloudFunctionResponse> => {
   if (
     event &&
     Object.keys(event).length === 1 &&
-    event.voltraReadiness === true
+    event.voltraReadiness === DEMO_READINESS_EVENT.voltraReadiness
   ) {
     const samples = await readDemoListReadiness(DEMO_ORM_CONFIG);
     return {

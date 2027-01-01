@@ -15,6 +15,10 @@ import { fileURLToPath } from "url";
 import {
   BASE_DOMAIN,
   DEMO_HEALTH_MCP_ROUTE_PATH,
+  DEMO_HEALTH_EVENT,
+  DEMO_HEALTH_RUNTIME,
+  DEMO_HEALTH_TIMEOUT_SECONDS,
+  DEMO_HEALTH_EVENT_MAX_AGE_SECONDS,
   DEMO_MCP_ROUTE_PATH,
   DOMAINS,
 } from "../common/Constants";
@@ -24,7 +28,6 @@ import {
 } from "../common/DemoCollections";
 import { INDEXING_TABLE_ENV_VAR } from "../common/IndexingTable";
 import { HEALTH_TABLE_ENV_VAR } from "../common/HealthTable";
-import { DEMO_HEALTH_EVENT } from "../api/healthPass";
 
 const moduleDirname =
   typeof __dirname === "string"
@@ -163,11 +166,11 @@ export const IaC = new SimpleCFT({
       handler: "index.healthHandler",
       code: {
         ZipFile:
-          'exports.healthHandler = async () => ({ status: "awaiting code activation" });',
+          'exports.healthHandler = async () => { throw new Error("Demo Health worker code is not activated"); };',
       },
-      runtime: "nodejs20.x" as any,
+      runtime: DEMO_HEALTH_RUNTIME,
       memorySize: 512,
-      timeout: 120,
+      timeout: DEMO_HEALTH_TIMEOUT_SECONDS,
       policies: [
         {
           PolicyName: "demo-index-health",
@@ -222,7 +225,7 @@ export const IaC = new SimpleCFT({
                 Id: "Health",
                 Input: JSON.stringify(DEMO_HEALTH_EVENT),
                 RetryPolicy: {
-                  MaximumEventAgeInSeconds: 300,
+                  MaximumEventAgeInSeconds: DEMO_HEALTH_EVENT_MAX_AGE_SECONDS,
                   MaximumRetryAttempts: 0,
                 },
               },
@@ -243,7 +246,7 @@ export const IaC = new SimpleCFT({
           Properties: {
             FunctionName: { Ref: "DemoHealthFunction" },
             Qualifier: "$LATEST",
-            MaximumEventAgeInSeconds: 300,
+            MaximumEventAgeInSeconds: DEMO_HEALTH_EVENT_MAX_AGE_SECONDS,
             MaximumRetryAttempts: 0,
           },
         },

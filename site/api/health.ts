@@ -45,12 +45,13 @@ export const addDemoHealthMCPToRouteMap = (
     orm,
     store: demoHealthStore,
     repairMode: "preview",
-    maxIndexDocumentsPerRun: 100,
-    indexProbeCount: 2,
-    maxProbeIndexDocumentsPerRun: 100,
+    maxIndexDocumentsPerRun: 40,
+    maxCanonicalItemsPerRun: 10,
+    indexProbeCount: 0,
+    maxProbeIndexDocumentsPerRun: 0,
     maxRepairsPerRun: 0,
-    indexPageSize: 50,
-    retentionPageSize: 50,
+    indexPageSize: 20,
+    retentionPageSize: 20,
   });
 
   return addTypeInfoORMHealthMCPToRouteMap(routeMap, {

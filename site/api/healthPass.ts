@@ -5,8 +5,7 @@ import {
 import { TypeInfoORMHealthMonitor } from "../../src/health/TypeInfoORMHealthMonitor";
 import type { HealthStore } from "../../src/health/Types";
 
-/** Constant payload accepted by the dedicated scheduled Lambda. */
-export const DEMO_HEALTH_EVENT = { voltraScheduledHealth: true } as const;
+import { DEMO_HEALTH_EVENT } from "../common/Constants";
 
 /** Build one bounded apply pass for the IAM-only demo worker. */
 export const createDemoHealthHandler =
@@ -17,7 +16,7 @@ export const createDemoHealthHandler =
       typeof event !== "object" ||
       Object.keys(event).length !== 1 ||
       !("voltraScheduledHealth" in event) ||
-      event.voltraScheduledHealth !== true
+      event.voltraScheduledHealth !== DEMO_HEALTH_EVENT.voltraScheduledHealth
     ) {
       throw new Error("Expected the scheduled Voltra Health event");
     }

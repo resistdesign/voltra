@@ -21,7 +21,7 @@ jobs:
       - name: Set up Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: 20.x
+          node-version: 24.x
           cache: yarn
 
       - name: Install dependencies
@@ -67,7 +67,10 @@ jobs:
       - name: Build and verify demo IaC
         run: |
           yarn site:build:iac
-          node scripts/live-e2e/check-iac.mjs
+          yarn site:check-iac
+
+      - name: Verify shared bundle on the Health worker runtime
+        run: yarn site:package-api
 
       - name: Run export checks
         run: yarn test:exports

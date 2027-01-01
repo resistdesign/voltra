@@ -1,12 +1,11 @@
+import { DEMO_HEALTH_EVENT } from "../../site/common/Constants";
 import { ComparisonOperators } from "../../src/common/SearchTypes";
-import {
-  createDemoHealthHandler,
-  DEMO_HEALTH_EVENT,
-} from "../../site/api/healthPass";
+import { createDemoHealthHandler } from "../../site/api/healthPass";
 import { readDemoListReadiness } from "../../site/api/readiness";
 import { TypeInfoORMHealthMonitor } from "../../src/health/TypeInfoORMHealthMonitor";
 import assert from "node:assert/strict";
 import { verifyListReadiness } from "./readiness";
+import { verifyReadinessRejections } from "./readinessTransport";
 import {
   localFixture,
   localHealthStore,
@@ -33,6 +32,12 @@ equal(
   false,
 );
 equal(isPrivateSupportEvent({ voltraLiveE2E: { run }, rawPath: "/" }), false);
+await report.scenario(
+  "Local Health",
+  "readiness rejects malformed list coverage",
+  "Detect duplicate identities, short pages and unexpected rows in at most two RPC pages",
+  verifyReadinessRejections,
+);
 const { orm, config } = await localFixture(run);
 const { confirmScopedHealth } = await import("../../site/testing/scopedHealth");
 await report.scenario(

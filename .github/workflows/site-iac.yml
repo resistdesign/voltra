@@ -11,6 +11,10 @@ on:
         description: "Full deployed SHA for confirmation-only (checkout this same revision)"
         type: string
         required: false
+      health_paused_at:
+        description: "UTC timestamp when the owner confirmed the schedule disabled and worker concurrency zero"
+        type: string
+        required: false
   push:
     branches:
       - main
@@ -25,7 +29,7 @@ on:
       - "yarn.lock"
 
 permissions:
-  contents: write
+  contents: read
 
 concurrency:
   group: voltra-demo-production
@@ -33,86 +37,35 @@ concurrency:
 
 env:
   AWS_REGION: us-east-1
-  AWS_STACK_NAME: ${{ secrets.AWS_STACK_NAME }}
 
 jobs:
-  deploy-iac:
+  deploy:
     if: ${{ !inputs.confirmation_only }}
-    name: Deploy IaC
+    name: Build, validate and deploy demo
+    env:
+      AWS_STACK_NAME: ${{ secrets.AWS_STACK_NAME }}
+    permissions:
+      contents: write
+    outputs:
+      readiness: ${{ steps.sample.outputs.readiness }}
     runs-on: ubuntu-latest
-
     steps:
-      - name: Check out repository
-        uses: actions/checkout@v4
-
-      - name: Set up Node.js
-        uses: actions/setup-node@v4
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
         with:
-          node-version: 20.x
+          node-version: 24.x
           cache: yarn
-
-      - name: Install dependencies
-        run: yarn install --frozen-lockfile
-        env:
-          CI: true
-
-      - name: Build demo TypeInfo
-        run: yarn site:build:demo-types
-
-      - name: Build demo IaC
-        run: yarn site:build:iac
-        env:
-          CI: true
-
-      - name: Configure AWS credentials
-        uses: aws-actions/configure-aws-credentials@v4
+      - run: yarn install --frozen-lockfile
+      - name: Build and validate all deployment artifacts
+        run: yarn site:prepare-deploy
+      - uses: aws-actions/configure-aws-credentials@v4
         with:
           aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
           aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
           aws-region: ${{ env.AWS_REGION }}
           role-session-name: voltra-demo-github-actions
-
       - name: Retire legacy AWS build pipeline state
-        shell: bash
-        run: |
-          set -euo pipefail
-
-          legacy_pipeline="$(
-            aws cloudformation describe-stack-resource \
-              --stack-name "$AWS_STACK_NAME" \
-              --logical-resource-id APIBuildPipelinePipeline \
-              --query "StackResourceDetail.PhysicalResourceId" \
-              --output text 2>/dev/null || true
-          )"
-
-          if [[ -n "$legacy_pipeline" && "$legacy_pipeline" != "None" ]]; then
-            for execution_id in $(
-              aws codepipeline list-pipeline-executions \
-                --pipeline-name "$legacy_pipeline" \
-                --query "pipelineExecutionSummaries[?status=='InProgress'].pipelineExecutionId" \
-                --output text 2>/dev/null || true
-            ); do
-              aws codepipeline stop-pipeline-execution \
-                --pipeline-name "$legacy_pipeline" \
-                --pipeline-execution-id "$execution_id" \
-                --abandon \
-                --reason "Moving Voltra demo deployment to GitHub Actions" \
-                >/dev/null || true
-            done
-          fi
-
-          legacy_bucket="$(
-            aws cloudformation describe-stack-resource \
-              --stack-name "$AWS_STACK_NAME" \
-              --logical-resource-id APIBuildPipelinePipelineBucket \
-              --query "StackResourceDetail.PhysicalResourceId" \
-              --output text 2>/dev/null || true
-          )"
-
-          if [[ -n "$legacy_bucket" && "$legacy_bucket" != "None" ]]; then
-            aws s3 rm "s3://$legacy_bucket/" --recursive || true
-          fi
-
+        run: yarn site:retire-legacy-build
       - name: Deploy to AWS CloudFormation
         uses: aws-actions/aws-cloudformation-github-deploy@v2.2.0
         with:
@@ -122,193 +75,71 @@ jobs:
           fail-on-empty-changeset: false
           parameter-overrides: >-
             HostedZoneId=${{ secrets.HOSTEDZONEID }}
-
-  deploy-api:
-    name: Build and deploy API
-    needs: deploy-iac
-    runs-on: ubuntu-latest
-
-    steps:
-      - name: Check out repository
-        uses: actions/checkout@v4
-
-      - name: Set up Node.js
-        uses: actions/setup-node@v4
-        with:
-          node-version: 20.x
-          cache: yarn
-
-      - name: Install dependencies
-        run: yarn install --frozen-lockfile
-        env:
-          CI: true
-
-      - name: Build demo TypeInfo
-        run: yarn site:build:demo-types
-
-      - name: Build demo API
-        run: yarn site:build:api
-
-      - name: Package demo API
-        shell: bash
-        run: |
-          set -euo pipefail
-          test -d site-dist/api
-          (
-            cd site-dist/api
-            zip -qr "$RUNNER_TEMP/api.zip" .
-          )
-
-      - name: Configure AWS credentials
-        uses: aws-actions/configure-aws-credentials@v4
-        with:
-          aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
-          aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
-          aws-region: ${{ env.AWS_REGION }}
-          role-session-name: voltra-demo-api-github-actions
-
-      - name: Resolve API Lambda
-        shell: bash
-        run: |
-          set -euo pipefail
-
-          api_function_name="$(
-            aws cloudformation describe-stacks \
-              --stack-name "$AWS_STACK_NAME" \
-              --query "Stacks[0].Outputs[?OutputKey=='APIFunctionName'].OutputValue | [0]" \
-              --output text
-          )"
-
-          if [[ -z "$api_function_name" || "$api_function_name" == "None" ]]; then
-            echo "APIFunctionName output not found in stack $AWS_STACK_NAME." >&2
-            exit 1
-          fi
-
-          health_function_name="$(
-            aws cloudformation describe-stacks \
-              --stack-name "$AWS_STACK_NAME" \
-              --query "Stacks[0].Outputs[?OutputKey=='DemoHealthFunctionName'].OutputValue | [0]" \
-              --output text
-          )"
-          [[ -n "$health_function_name" && "$health_function_name" != "None" ]]
-          echo "API_FUNCTION_NAME=$api_function_name" >> "$GITHUB_ENV"
-          echo "HEALTH_FUNCTION_NAME=$health_function_name" >> "$GITHUB_ENV"
-
-      - name: Deploy demo API and Health worker
-        shell: bash
-        run: |
-          set -euo pipefail
-
-          for function_name in "$API_FUNCTION_NAME" "$HEALTH_FUNCTION_NAME"; do
-            aws lambda update-function-code \
-              --function-name "$function_name" \
-              --zip-file "fileb://$RUNNER_TEMP/api.zip" \
-              >/dev/null
-            aws lambda wait function-updated --function-name "$function_name"
-          done
-
-  deploy-app:
-    name: Build and deploy app
-    needs: deploy-iac
-    runs-on: ubuntu-latest
-
-    steps:
-      - name: Check out repository
-        uses: actions/checkout@v4
-
-      - name: Set up Node.js
-        uses: actions/setup-node@v4
-        with:
-          node-version: 20.x
-          cache: yarn
-
-      - name: Install dependencies
-        run: yarn install --frozen-lockfile
-        env:
-          CI: true
-
-      - name: Build demo app
-        run: yarn site:build:app
-
-      - name: Deploy demo app
+      - name: Activate and verify the built API and Health worker
+        id: activate
+        run: yarn site:activate-api
+      - name: Publish the built demo app
         uses: JamesIves/github-pages-deploy-action@v4
         with:
           folder: site-dist/app
+      - name: Sample existing canonical records and memberships
+        id: sample
+        env:
+          VOLTRA_API_FUNCTION: ${{ steps.activate.outputs.api_function }}
+        run: yarn site:sample-readiness
 
   verify-readiness:
     name: Verify existing demo list readiness
-    needs: [deploy-api, deploy-app]
+    needs: deploy
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: 22.x
-      - uses: aws-actions/configure-aws-credentials@v4
-        with:
-          aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
-          aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
-          aws-region: ${{ env.AWS_REGION }}
-          role-session-name: voltra-demo-readiness
+          node-version: 24.x
+          cache: yarn
+      - run: yarn install --frozen-lockfile
       - name: Check bounded existing data sample and public RPC pages
-        shell: bash
-        run: |
-          set -euo pipefail
-          function_name="$(aws cloudformation describe-stacks --stack-name "$AWS_STACK_NAME" --query "Stacks[0].Outputs[?OutputKey=='APIFunctionName'].OutputValue | [0]" --output text)"
-          [[ -n "$function_name" && "$function_name" != "None" ]]
-          aws lambda invoke --function-name "$function_name" \
-            --cli-binary-format raw-in-base64-out --payload '{"voltraReadiness":true}' \
-            "$RUNNER_TEMP/demo-list-readiness.json" > "$RUNNER_TEMP/demo-list-invoke.json"
-          jq -e '.StatusCode == 200 and (has("FunctionError") | not)' "$RUNNER_TEMP/demo-list-invoke.json"
-          node scripts/live-e2e/readiness.ts "$RUNNER_TEMP/demo-list-readiness.json" "$GITHUB_SHA"
+        env:
+          DEMO_READINESS_REPORT: ${{ needs.deploy.outputs.readiness }}
+        run: yarn site:verify-readiness
 
   confirm-live:
     name: Confirm deployed cloud behavior
-    needs: [deploy-api, deploy-app]
-    if: ${{ always() && github.event_name == 'workflow_dispatch' && inputs.confirmation_only }}
+    env:
+      AWS_STACK_NAME: ${{ secrets.AWS_STACK_NAME }}
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.confirmation_only }}
     runs-on: ubuntu-latest
     timeout-minutes: 55
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
         with:
+          path: deployed
           ref: ${{ inputs.deployed_revision }}
-      - name: Verify deployed revision checkout
-        env:
-          DEPLOYED_REVISION: ${{ inputs.deployed_revision }}
-        shell: bash
-        run: |
-          set -euo pipefail
-          [[ "$DEPLOYED_REVISION" =~ ^[a-f0-9]{40}$ ]] || { echo "A full deployed revision is required" >&2; exit 1; }
-          [[ "$(git rev-parse HEAD)" == "$DEPLOYED_REVISION" ]] || { echo "Runner checkout differs from expected deployment" >&2; exit 1; }
-          echo "VOLTRA_REVISION=$DEPLOYED_REVISION" >> "$GITHUB_ENV"
       - uses: actions/setup-node@v4
         with:
-          node-version: 20.x
+          node-version: 24.x
           cache: yarn
-      - run: yarn install --frozen-lockfile
-        env:
-          CI: true
+          cache-dependency-path: deployed/yarn.lock
+      - run: yarn --cwd deployed install --frozen-lockfile
       - uses: aws-actions/configure-aws-credentials@v4
         with:
           aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
           aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
           aws-region: ${{ env.AWS_REGION }}
           role-session-name: voltra-demo-confirmation
-      - name: Resolve explicitly identified deployment
-        shell: bash
-        run: |
-          set -euo pipefail
-          function_name="$(aws cloudformation describe-stacks --stack-name "$AWS_STACK_NAME" --query "Stacks[0].Outputs[?OutputKey=='APIFunctionName'].OutputValue | [0]" --output text)"
-          [[ -n "$function_name" && "$function_name" != "None" ]]
-          echo "VOLTRA_API_FUNCTION=$function_name" >> "$GITHUB_ENV"
-      - name: Run bounded live confirmation
-        run: yarn test:live
+      - name: Verify revision and owner-managed quiet window, then run confirmation
+        env:
+          VOLTRA_REVISION: ${{ inputs.deployed_revision }}
+          VOLTRA_HEALTH_PAUSED_AT: ${{ inputs.health_paused_at }}
+        run: yarn --cwd deployed tsx ../site/deploy/confirmLive.ts
       - name: Preserve readable report and exact recovery manifest
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: voltra-cloud-confirmation
-          path: live-e2e-results/
+          path: deployed/live-e2e-results/
           retention-days: 7
           if-no-files-found: warn

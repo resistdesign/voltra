@@ -1,12 +1,12 @@
 import assert from "node:assert/strict";
-import { readFile } from "node:fs/promises";
-import { pathToFileURL } from "node:url";
 import type { readDemoListReadiness } from "../../site/api/readiness";
 
-const apiOrigin = "https://api.voltra.app";
-const appOrigin = "https://docs.voltra.app";
+import { DEMO_ORM_ROUTE_PATH, DOMAINS } from "../../site/common/Constants";
 
-async function json(url: string, payload?: unknown[]): Promise<unknown> {
+const apiOrigin = `https://${DOMAINS.API}`;
+const appOrigin = `https://${DOMAINS.APP}`;
+
+const json = async (url: string, payload?: unknown[]): Promise<unknown> => {
   const response = await fetch(url, {
     ...(payload === undefined
       ? {}
@@ -23,20 +23,20 @@ async function json(url: string, payload?: unknown[]): Promise<unknown> {
     `${new URL(url).pathname} returned ${response.status}`,
   );
   return response.json();
-}
+};
 
-type ReadinessReport = {
+export type ReadinessReport = {
   revision: string;
   samples: Awaited<ReturnType<typeof readDemoListReadiness>>;
 };
 type RPCPage = { items: Record<string, unknown>[]; cursor?: string };
 
 /** Verify the fixed deployment and both the canonical sample and public list pages. */
-export async function verifyListReadiness(
+export const verifyListReadiness = async (
   report: ReadinessReport,
   revision: string,
   request: typeof json = json,
-) {
+): Promise<void> => {
   assert.equal(report.revision, revision, "Direct Lambda revision");
   assert.equal(
     ((await request(`${apiOrigin}/revision`, [])) as { revision?: string })
@@ -63,7 +63,7 @@ export async function verifyListReadiness(
     );
     const pageSize = 2;
     const list = async (cursor?: string) =>
-      (await request(`${apiOrigin}/db/list`, [
+      (await request(`${apiOrigin}${DEMO_ORM_ROUTE_PATH}/list`, [
         type,
         { itemsPerPage: pageSize, cursor },
         [primary],
@@ -74,23 +74,10 @@ export async function verifyListReadiness(
       `${type}: first RPC page is incomplete`,
     );
     assert.ok(first.items.length <= pageSize);
-    assert.ok(
-      first.items.every(
-        (item) =>
-          typeof item[primary] === "string" ||
-          typeof item[primary] === "number",
-      ),
-    );
-    if (!sampled && !moreCanonical)
-      assert.equal(
-        first.items.length,
-        0,
-        `${type}: unexpected rows for empty canonical sample`,
-      );
     if (sampled > pageSize)
       assert.ok(first.cursor, `${type}: missing RPC continuation`);
-    if (first.cursor) {
-      const second = await list(first.cursor);
+    const second = first.cursor ? await list(first.cursor) : undefined;
+    if (second) {
       assert.ok(
         second.items.length > 0 && second.items.length <= pageSize,
         `${type}: invalid second RPC page`,
@@ -98,17 +85,7 @@ export async function verifyListReadiness(
       assert.ok(
         second.items.length >=
           Math.min(Math.max(0, sampled - pageSize), pageSize),
-      );
-      const ids = [...first.items, ...second.items].map(
-        (item) => item[primary],
-      );
-      assert.ok(
-        ids.every((id) => typeof id === "string" || typeof id === "number"),
-      );
-      assert.equal(
-        new Set(ids).size,
-        ids.length,
-        `${type}: duplicate RPC pagination identity`,
+        `${type}: second RPC page is incomplete`,
       );
       assert.notEqual(
         second.cursor,
@@ -116,20 +93,37 @@ export async function verifyListReadiness(
         `${type}: RPC cursor did not advance`,
       );
     }
+    const ids = [...first.items, ...(second?.items ?? [])].map(
+      (item) => item[primary],
+    );
+    assert.ok(
+      ids.every((id) => typeof id === "string" || typeof id === "number"),
+      `${type}: invalid RPC identity`,
+    );
+    assert.equal(
+      new Set(ids).size,
+      ids.length,
+      `${type}: duplicate RPC identity`,
+    );
+    if (!moreCanonical && sampled <= 2 * pageSize) {
+      assert.equal(
+        ids.length,
+        sampled,
+        `${type}: unexpected RPC cardinality for complete canonical sample`,
+      );
+      assert.ok(
+        !(second ? second.cursor : first.cursor),
+        `${type}: unexpected RPC continuation for complete canonical sample`,
+      );
+    }
     console.log(
       `${type}: ${sampled} sampled canonical rows, ${memberships} identity memberships; RPC pagination checked${moreCanonical ? " (additional canonical rows may exist)" : ""}`,
     );
   }
-}
+};
 
-if (
-  process.argv[1] &&
-  pathToFileURL(process.argv[1]).href === import.meta.url
-) {
-  const [, , responseFile, revision] = process.argv;
-  assert.match(revision ?? "", /^[a-f0-9]{40}$/);
-  const response = JSON.parse(await readFile(responseFile, "utf8"));
-  assert.equal(response.statusCode, 200);
+/** Bound the wait for GitHub Pages to serve the published revision. */
+export const verifyAppRevision = async (revision: string): Promise<void> => {
   for (let attempt = 0; ; attempt++) {
     const current = await json(
       `${appOrigin}/revision.json?expected=${revision}`,
@@ -138,5 +132,4 @@ if (
     assert.ok(attempt < 11, "Public app revision did not activate");
     await new Promise((resolve) => setTimeout(resolve, 5_000));
   }
-  await verifyListReadiness(JSON.parse(response.body), revision);
-}
+};
