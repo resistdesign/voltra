@@ -2,7 +2,7 @@
 
 Issue: https://github.com/resistdesign/voltra/issues/443
 Planning baseline: Voltra main `e4928a6344f6e24ca11e63cdcb44500c0d2529c5`; investigation 2026-12-31.
-Status: implementation and local verification complete for owner review. Deployed verification awaits owner-authorized deployment.
+Status: The repository owner accepted the implementation on 2026-12-31. The plan is complete. Deployed verification awaits owner-authorized deployment.
 
 ## Goal
 
@@ -86,7 +86,7 @@ No historical TypeInfo or schema descriptor baseline/candidate/signature/confirm
 
 ## Deferred deployed evidence
 
-The implementation and local checks are complete. The owner can verify the EventBridge rule, IAM invocation and scheduled pass progress after an authorized deployment. The automatic smoke will report bounded Person/Car sample coverage for that revision. Record any resulting evidence separately from local tests. The manual #433 confirmation, live fault injection, release, deployment and Engayge changes are outside this implementation run. Archive after owner acceptance.
+The implementation and local checks are complete. The owner can verify Lambda activation, the EventBridge rule, IAM invocation and scheduled pass progress after an authorized deployment. The automatic smoke will report bounded Person/Car sample coverage for that revision. Record any resulting evidence separately from local tests. The optional manual #433 confirmation and its live fault injection require separate owner authorization.
 
 ## Health monitor decomposition review
 
@@ -97,7 +97,7 @@ The implementation and local checks are complete. The owner can verify the Event
 
 Live verification remains pending owner-authorized deployment.
 
-## PR #445 rollout review
+## PR #445 rollout review before the Node 24 standardization
 
 - [x] Reduced the deployment workflow from 314 to 145 lines. One job builds the app, API and IaC, checks the template and revision markers, and validates the shared bundle and ZIP on Node 24 before acquiring AWS credentials. It reuses those artifacts for activation and publication. The public readiness job receives count-only evidence from the deploy job and runs without AWS credentials. Legacy pipeline cleanup and manual confirmation remain in the serialized workflow.
 - [x] Migrated the checker to TypeScript under `yarn site:check-iac`. Compared actual generated templates from main `e3498e32da842eb7de6801efcd9abf31482769c3` and this PR. The checker found 34 existing resources and three existing outputs unchanged, including the API environment, canonical tables, index and IAM. Exactly five worker resources and one output were added. Reproduce by generating `yarn site:build:iac` in a checkout of that main commit, then giving its `site-dist/iac/index.yml` to `VOLTRA_BASELINE_IAC` when running the checker on the PR template. The template hashes were `db0a7328a2d04ae674ad18bf552465d8c521bd72fcb2f5f460e63e8b54d0fc5c` before and `85135bef507f652cabe0c9bdf90901d2b074ce9a907adace304acb282ba1e905` after. Normal CI runs the lightweight exact worker and IAM checks.
@@ -105,11 +105,15 @@ Live verification remains pending owner-authorized deployment.
 - [x] Enforced RPC uniqueness on every checked page and exact cardinality for complete samples covered in two pages. Six offline negative transport cases cover duplicates, missing results and extra rows. Public preview allows 10 canonical items, 40 deterministic index records and zero probes per pass. The manual confirmation gate requires the owner-confirmed schedule disablement, reserved concurrency zero and a 12-minute drain. The owner resumes after confirmation and any recovery. Offline AWS CLI doubles rejected a short drain, an enabled rule and a runnable worker.
 - [x] Ran the existing checks locally. `yarn test` passed 1,083 core and 58 native VEST cases in 77 seconds. `yarn test:live:types`, `yarn test:live:local`, `yarn build`, `yarn test:exports`, `yarn test:consumer`, and the full `yarn site:prepare-deploy` preflight passed. The offline suite took 201 seconds, including the scheduled-healing scenario at 428 ms and the readiness negative cases at 14 ms. Preflight took 87 seconds. The PR records fresh GitHub CI and review responses.
 
-The plan remains active pending the repository owner's acceptance. Deployment, scheduled execution, live list readiness and real-cloud fault-injection evidence remain pending owner authorization.
-
 ## Node 24 baseline and final PR #445 review
 
 - [x] Standardized the demo API Lambda, scheduled worker, and esbuild target on Node 24. Aligned the DBX-scale and seeding workflows and direct Node type declarations. The standard test, deployment, and release workflows already selected Node 24. The full deployment preflight passed in 68 seconds on Node 24.13.0, including the real compiled API revision route, the worker event guard, and ZIP packaging. An offline AWS CLI double accepted valid activation metadata and independently rejected a wrong runtime, handler, or digest for either Lambda.
 - [x] Synthesized actual main `e3498e32da842eb7de6801efcd9abf31482769c3` and the revised PR with `yarn site:build:iac`. The checker with `VOLTRA_BASELINE_IAC` verified 34 existing resources and three existing outputs. The sole existing change is `APIFunction.Properties.Runtime` from `nodejs20.x` to `nodejs24.x`. Exactly five worker resources and one output were added. Both functions explicitly assert Node 24. A test copy with an unrelated API memory change failed the comparison. Template SHA-256 values were `db0a7328a2d04ae674ad18bf552465d8c521bd72fcb2f5f460e63e8b54d0fc5c` (main) and `7df3f6234ec00e9d092ceda5afe7e3657a078ed046ae204de1b16eb2b669ec3d` (PR).
 - [x] The generated `progress.json` command and cleanup failure report carry the original run ID and revision and prompt for the original stack and function, plus a confirmed still-valid UTC quiet-window timestamp. They describe establishing and draining a new window if necessary and keeping the pauses in place throughout recovery. The existing offline cleanup-interruption and deadline cases check the command and report before resuming the exact original inventory.
-- [x] Verified on Node 24.13.0. Frozen install, build and declarations, export checks, the packaged consumer smoke, live-runner type checks, and the deployment preflight passed. VEST passed 1,083 core and 58 native cases in 60 seconds. The manual-workflow DBX MED command passed all six cases locally. The full offline confirmation suite passed in 190 seconds, including seven scheduled passes with two repairs, readiness rejections, and both exact-run cleanup recovery cases. PR #445 remains the review and CI record. The plan remains active pending the repository owner's acceptance. Live Lambda activation and deployed confirmation still await owner authorization.
+- [x] Verified on Node 24.13.0. Frozen install, build and declarations, export checks, the packaged consumer smoke, live-runner type checks, and the deployment preflight passed. VEST passed 1,083 core and 58 native cases in 60 seconds. The manual-workflow DBX MED command passed all six cases locally. The full offline confirmation suite passed in 190 seconds, including seven scheduled passes with two repairs, readiness rejections, and both exact-run cleanup recovery cases.
+
+## Owner acceptance and plan archival
+
+- [x] The final technical review verified implementation commit `a01d75ef4d9e36755078bfb271492b81a5639e94` and found no remaining technical changes. [Final technical review](https://github.com/resistdesign/voltra/pull/445#pullrequestreview-6580840072)
+- [x] GitHub CI for that commit passed in 3m20s on Node 24.24.0. All 1,141 VEST cases passed, along with the offline recovery, build, type, generated IaC, shared-bundle ZIP, export, and consumer checks. The scheduled rehearsal took 109 ms and the readiness negative checks took 4 ms. The manual DBX job was skipped in PR CI and all six cases passed locally. [GitHub Actions run](https://github.com/resistdesign/voltra/actions/runs/53080065500)
+- [x] the repository owner explicitly accepted the implementation on 2026-12-31. This plan is archived in PR #445. Live activation, scheduled execution, and bounded list readiness await an authorized deployment. Optional manual cloud confirmation requires separate authorization.
