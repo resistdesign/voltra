@@ -17,7 +17,7 @@ After the API and app have deployed the same revision:
 
 The shared `voltra-demo-production` concurrency group serializes this dispatch with ordinary deployments. For local invocation or recovery, wait until any deployment or confirmation has finished.
 
-Manual execution requires Yarn, Node 20+, the AWS CLI, and authorized IAM credentials. The runner reads stack outputs, EventBridge rule state and worker concurrency. It invokes the demo API function through IAM. Do not put credentials in arguments, output or repository files. Use the full SHA of the deployed code and a checkout of that SHA:
+Manual execution requires Yarn, Node.js 24 LTS, the AWS CLI, and authorized IAM credentials. The runner reads stack outputs, EventBridge rule state and worker concurrency. It invokes the demo API function through IAM. Do not put credentials in arguments, output or repository files. Use the full SHA of the deployed code and a checkout of that SHA:
 
 ```sh
 VOLTRA_REVISION=<full-deployed-sha> \

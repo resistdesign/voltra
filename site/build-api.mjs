@@ -11,7 +11,7 @@ await build({
   entryPoints: ["site/api/index.ts"],
   bundle: true,
   platform: "node",
-  target: "node20",
+  target: "node24",
   format: "esm",
   outfile: outputFile,
   sourcemap: true,

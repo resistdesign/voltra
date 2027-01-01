@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { appendFile } from "node:fs/promises";
-import { DEMO_HEALTH_RUNTIME } from "../common/Constants";
+import { DEMO_LAMBDA_RUNTIME } from "../common/Constants";
 import { aws, awsJson, resolveDemoFunctions } from "./awsCli";
 import { DEMO_API_ARCHIVE, demoArchiveDigest } from "./artifacts";
 
@@ -34,7 +34,7 @@ const activateApi = async (): Promise<void> => {
       config.Handler,
       name === worker ? "index.healthHandler" : "index.handler",
     );
-    if (name === worker) assert.equal(config.Runtime, DEMO_HEALTH_RUNTIME);
+    assert.equal(config.Runtime, DEMO_LAMBDA_RUNTIME, "Activated Lambda runtime");
     console.log(
       `Verified activated ${name === worker ? "Health worker" : "API"} artifact from Lambda configuration`,
     );

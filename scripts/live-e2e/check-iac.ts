@@ -28,6 +28,7 @@ const verifyWorker = ({ Resources, Outputs }: Template): void => {
   assert.deepEqual(worker.Role, arn("DemoHealthFunctionRole"));
   assert.equal(worker.Handler, "index.healthHandler");
   assert.equal(worker.Runtime, "nodejs24.x");
+  assert.equal(Resources.APIFunction.Properties.Runtime, "nodejs24.x");
   assert.equal(worker.Timeout, 120);
   assert.equal(worker.ReservedConcurrentExecutions, 1);
   assert.deepEqual(worker.Code, {
@@ -187,16 +188,18 @@ const verifyBaseline = (before: Template, after: Template): void => {
   const existing = structuredClone(after);
   for (const id of addedResources) delete existing.Resources[id];
   for (const id of addedOutputs) delete existing.Outputs[id];
+  assert.equal(before.Resources.APIFunction.Properties.Runtime, "nodejs20.x");
+  existing.Resources.APIFunction.Properties.Runtime = "nodejs20.x";
   assert.deepEqual(existing, before, "Existing template definitions");
   console.log(
-    `PASS: preserved ${Object.keys(before.Resources).length} resources and ${Object.keys(before.Outputs).length} outputs; added exactly five worker resources and one output`,
+    `PASS: compared ${Object.keys(before.Resources).length} existing resources and ${Object.keys(before.Outputs).length} outputs; only APIFunction.Properties.Runtime changed (nodejs20.x to nodejs24.x); added exactly five worker resources and one output`,
   );
 };
 
 const after = readTemplate("site-dist/iac/index.yml");
 verifyWorker(after);
 console.log(
-  "PASS: worker timeout, concurrency, retry limits, scoped invocation and exact storage IAM",
+  "PASS: both Lambda runtimes, worker timeout, concurrency, retry limits, scoped invocation and exact storage IAM",
 );
 if (process.env.VOLTRA_BASELINE_IAC) {
   verifyBaseline(readTemplate(process.env.VOLTRA_BASELINE_IAC), after);

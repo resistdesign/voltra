@@ -256,6 +256,27 @@ try {
     }
     if (interrupted || deadlineFailure) {
       equal(report.metadata.cleanup.startsWith("FAILED"), true);
+      const progress = JSON.parse(
+        await fs.readFile(path.join(output, "progress.json"), "utf8"),
+      );
+      equal(
+        progress.recovery,
+        [
+          "AWS_STACK_NAME='<deployed-stack-name>'",
+          "VOLTRA_HEALTH_PAUSED_AT='<confirmed-UTC-timestamp>'",
+          `VOLTRA_REVISION=${revision}`,
+          "VOLTRA_API_FUNCTION='<original-function-from-run.json>'",
+          `VOLTRA_TEST_RUN=${run}`,
+          "yarn test:live --cleanup",
+        ].join(" "),
+      );
+      equal(progress.cleanup, report.metadata.cleanup);
+      equal(progress.recoveryPrerequisites.includes("wait 12 minutes"), true);
+      equal(
+        report.metadata.cleanup.includes(progress.recoveryPrerequisites),
+        true,
+      );
+      equal(report.metadata.cleanup.endsWith(progress.recovery), true);
       equal(
         report.metadata.recoveryPositions.some((p: string) =>
           p.includes(deadlineFailure ? "unvisited" : "ambiguous"),

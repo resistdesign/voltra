@@ -3,13 +3,13 @@ import { execFileSync } from "node:child_process";
 import { readFile, rm } from "node:fs/promises";
 import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
-import { DEMO_HEALTH_RUNTIME } from "../common/Constants";
+import { DEMO_LAMBDA_RUNTIME } from "../common/Constants";
 import { DEMO_API_ARCHIVE } from "./artifacts";
 
 const packageApi = async (): Promise<void> => {
   assert.equal(
     `nodejs${process.versions.node.split(".")[0]}.x`,
-    DEMO_HEALTH_RUNTIME,
+    DEMO_LAMBDA_RUNTIME,
   );
   const revision =
     process.env.GITHUB_SHA ?? process.env.VOLTRA_REVISION ?? "local";

@@ -67,6 +67,19 @@ export async function main(
     ? undefined
     : await prepareCloudConfirmation(expectedRevision);
   const functionName = deployed?.api ?? process.env.VOLTRA_API_FUNCTION ?? "";
+  const recoveryCommand = [
+    "AWS_STACK_NAME='<deployed-stack-name>'",
+    "VOLTRA_HEALTH_PAUSED_AT='<confirmed-UTC-timestamp>'",
+    `VOLTRA_REVISION=${expectedRevision}`,
+    "VOLTRA_API_FUNCTION='<original-function-from-run.json>'",
+    `VOLTRA_TEST_RUN=${run}`,
+    "yarn test:live --cleanup",
+  ].join(" ");
+  const recoveryPrerequisites =
+    "Use the original stack, the function recorded in run.json, and a checkout of the original revision. " +
+    "Supply the confirmed UTC timestamp for a still-valid Health quiet window. If either pause was lifted, " +
+    "disable the Health rule and set worker reserved concurrency to zero again, confirm both, and wait 12 minutes from the new timestamp. " +
+    "Keep both pauses in place through recovery.";
   await fs.mkdir(output, { recursive: true });
   await fs.writeFile(
     path.join(output, "run.json"),
@@ -128,7 +141,8 @@ export async function main(
           cleanup,
           privateInvocations,
           native,
-          recovery: `VOLTRA_REVISION=${expectedRevision} VOLTRA_API_FUNCTION=${functionName} VOLTRA_TEST_RUN=${run} yarn test:live --cleanup`,
+          recovery: recoveryCommand,
+          recoveryPrerequisites,
         },
         null,
         2,
@@ -721,7 +735,7 @@ export async function main(
         },
       );
       if (cleanup !== "complete")
-        cleanup = `FAILED — recover with VOLTRA_TEST_RUN=${run} yarn test:live --cleanup`;
+        cleanup = `FAILED. ${recoveryPrerequisites} Then run: ${recoveryCommand}`;
     } else cleanup = "No mutation started; readiness blocked";
     const metadata = {
       evidence:

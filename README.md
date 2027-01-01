@@ -14,6 +14,9 @@
 yarn add @resistdesign/voltra
 ```
 
+Node.js 24 LTS is Voltra's supported and tested baseline for Node tooling, CI,
+and the demo Lambdas. Applications choose their own runtime.
+
 Runtime peer dependencies:
 
 - Consumers must provide `react` (required).

@@ -69,7 +69,7 @@ jobs:
           yarn site:build:iac
           yarn site:check-iac
 
-      - name: Verify shared bundle on the Health worker runtime
+      - name: Verify and package the shared demo Lambda bundle
         run: yarn site:package-api
 
       - name: Run export checks
@@ -88,7 +88,7 @@ jobs:
       - name: Set up Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: 20.x
+          node-version: 24.x
           cache: yarn
 
       - name: Install dependencies

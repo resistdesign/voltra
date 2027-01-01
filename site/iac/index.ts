@@ -16,7 +16,7 @@ import {
   BASE_DOMAIN,
   DEMO_HEALTH_MCP_ROUTE_PATH,
   DEMO_HEALTH_EVENT,
-  DEMO_HEALTH_RUNTIME,
+  DEMO_LAMBDA_RUNTIME,
   DEMO_HEALTH_TIMEOUT_SECONDS,
   DEMO_HEALTH_EVENT_MAX_AGE_SECONDS,
   DEMO_MCP_ROUTE_PATH,
@@ -157,7 +157,7 @@ export const IaC = new SimpleCFT({
           S3_API_BUCKET_NAME: { Ref: IDS.API.FILE_STORAGE },
         },
       },
-      runtime: "nodejs20.x" as any,
+      runtime: DEMO_LAMBDA_RUNTIME,
       memorySize: 512,
     });
     cft.applyPack(addCloudFunction, {
@@ -168,7 +168,7 @@ export const IaC = new SimpleCFT({
         ZipFile:
           'exports.healthHandler = async () => { throw new Error("Demo Health worker code is not activated"); };',
       },
-      runtime: DEMO_HEALTH_RUNTIME,
+      runtime: DEMO_LAMBDA_RUNTIME,
       memorySize: 512,
       timeout: DEMO_HEALTH_TIMEOUT_SECONDS,
       policies: [

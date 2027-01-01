@@ -11,7 +11,8 @@ export const DOMAINS = {
 
 /** Event accepted by the dedicated Health worker through its IAM-only handler. */
 export const DEMO_HEALTH_EVENT = { voltraScheduledHealth: true } as const;
-export const DEMO_HEALTH_RUNTIME = "nodejs24.x";
+/** Lambda runtime shared by the demo API and scheduled Health worker. */
+export const DEMO_LAMBDA_RUNTIME = "nodejs24.x";
 export const DEMO_HEALTH_TIMEOUT_SECONDS = 120;
 export const DEMO_HEALTH_EVENT_MAX_AGE_SECONDS = 300;
 
