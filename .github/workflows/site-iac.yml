@@ -75,8 +75,8 @@ jobs:
           fail-on-empty-changeset: false
           parameter-overrides: >-
             HostedZoneId=${{ secrets.HOSTEDZONEID }}
-      - name: Activate and verify the built API and Health worker
-        id: activate
+      - name: Upload and verify Lambda function code
+        id: upload_code
         shell: bash
         run: |
           set -euo pipefail
@@ -118,7 +118,7 @@ jobs:
       - name: Sample existing canonical records and memberships
         id: sample
         env:
-          VOLTRA_API_FUNCTION: ${{ steps.activate.outputs.api_function }}
+          VOLTRA_API_FUNCTION: ${{ steps.upload_code.outputs.api_function }}
         run: yarn site:sample-readiness
 
   verify-readiness:
