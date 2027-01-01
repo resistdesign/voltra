@@ -1,12 +1,10 @@
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
-import { readFile, rm } from "node:fs/promises";
+import { readFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { DEMO_LAMBDA_RUNTIME } from "../common/Constants";
-import { DEMO_API_ARCHIVE } from "./artifacts";
 
-const packageApi = async (): Promise<void> => {
+const verifyApi = async (): Promise<void> => {
   assert.equal(
     `nodejs${process.versions.node.split(".")[0]}.x`,
     DEMO_LAMBDA_RUNTIME,
@@ -38,14 +36,9 @@ const packageApi = async (): Promise<void> => {
     healthHandler({ httpMethod: "POST", body: "{}" }),
     /Expected the scheduled Voltra Health event/,
   );
-  await rm(DEMO_API_ARCHIVE, { force: true });
-  execFileSync("zip", ["-q", "-r", resolve(DEMO_API_ARCHIVE), "."], {
-    cwd: "site-dist/api",
-  });
-  execFileSync("unzip", ["-tq", DEMO_API_ARCHIVE]);
   console.log(
-    `Verified and packaged demo revision ${revision} on Node ${process.versions.node}`,
+    `Verified demo revision ${revision} on Node ${process.versions.node}`,
   );
 };
 
-await packageApi();
+await verifyApi();

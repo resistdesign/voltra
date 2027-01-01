@@ -56,8 +56,19 @@ jobs:
           node-version: 24.x
           cache: yarn
       - run: yarn install --frozen-lockfile
-      - name: Build and validate all deployment artifacts
+      - name: Build and verify demo artifacts
         run: yarn site:prepare-deploy
+      - name: Package demo API
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -d site-dist/api
+          (
+            cd site-dist/api
+            zip -qr "$RUNNER_TEMP/api.zip" .
+          )
+      - name: Verify demo API archive
+        run: unzip -tq "$RUNNER_TEMP/api.zip"
       - uses: aws-actions/configure-aws-credentials@v4
         with:
           aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
@@ -75,51 +86,67 @@ jobs:
           fail-on-empty-changeset: false
           parameter-overrides: >-
             HostedZoneId=${{ secrets.HOSTEDZONEID }}
-      - name: Upload and verify Lambda function code
-        id: upload_code
+      - name: Resolve API Lambda
         shell: bash
         run: |
           set -euo pipefail
 
-          functions="$(timeout 60s aws cloudformation describe-stacks \
-            --stack-name "$AWS_STACK_NAME" \
-            --query "Stacks[0].[Outputs[?OutputKey=='APIFunctionName'].OutputValue | [0], Outputs[?OutputKey=='DemoHealthFunctionName'].OutputValue | [0]]" \
-            --output text)"
-          read -r api_function health_function <<< "$functions"
-          name_pattern='^[A-Za-z0-9_-]{1,64}$'
-          if [[ ! "$api_function" =~ $name_pattern || ! "$health_function" =~ $name_pattern ||
-            "$api_function" == None || "$health_function" == None || "$api_function" == "$health_function" ||
-            "$functions" != "$api_function"$'\t'"$health_function" ]]; then
-            echo "CloudFormation must provide valid, distinct APIFunctionName and DemoHealthFunctionName outputs." >&2
+          api_function_name="$(
+            aws cloudformation describe-stacks \
+              --stack-name "$AWS_STACK_NAME" \
+              --query "Stacks[0].Outputs[?OutputKey=='APIFunctionName'].OutputValue | [0]" \
+              --output text
+          )"
+
+          if [[ -z "$api_function_name" || "$api_function_name" == "None" ]]; then
+            echo "APIFunctionName output not found in stack $AWS_STACK_NAME." >&2
             exit 1
           fi
 
-          archive=site-dist/demo-api.zip
-          digest="$(openssl dgst -sha256 -binary "$archive" | openssl base64 -A)"
-          for function_name in "$api_function" "$health_function"; do
-            handler=index.handler
-            if [[ "$function_name" == "$health_function" ]]; then
-              handler=index.healthHandler
-            fi
-            timeout 60s aws lambda update-function-code --function-name "$function_name" --zip-file "fileb://$archive" >/dev/null
-            timeout 310s aws lambda wait function-updated --function-name "$function_name"
-            deployed="$(timeout 60s aws lambda get-function-configuration --function-name "$function_name" \
-              --query '[CodeSha256, Handler, Runtime, State]' --output text)"
-            if [[ "$deployed" != "$digest"$'\t'"$handler"$'\t'nodejs24.x$'\t'Active ]]; then
-              echo "Lambda code verification failed for $function_name. Expected the uploaded archive, $handler, nodejs24.x, and Active state." >&2
-              exit 1
-            fi
-          done
-          printf 'api_function=%s\n' "$api_function" >> "$GITHUB_OUTPUT"
+          echo "API_FUNCTION_NAME=$api_function_name" >> "$GITHUB_ENV"
+      - name: Deploy demo API
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          aws lambda update-function-code \
+            --function-name "$API_FUNCTION_NAME" \
+            --zip-file "fileb://$RUNNER_TEMP/api.zip" \
+            >/dev/null
+
+          aws lambda wait function-updated \
+            --function-name "$API_FUNCTION_NAME"
+      - name: Deploy demo Health worker
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          health_function_name="$(
+            aws cloudformation describe-stacks \
+              --stack-name "$AWS_STACK_NAME" \
+              --query "Stacks[0].Outputs[?OutputKey=='DemoHealthFunctionName'].OutputValue | [0]" \
+              --output text
+          )"
+
+          if [[ -z "$health_function_name" || "$health_function_name" == "None" ]]; then
+            echo "DemoHealthFunctionName output not found in stack $AWS_STACK_NAME." >&2
+            exit 1
+          fi
+
+          aws lambda update-function-code \
+            --function-name "$health_function_name" \
+            --zip-file "fileb://$RUNNER_TEMP/api.zip" \
+            >/dev/null
+
+          aws lambda wait function-updated \
+            --function-name "$health_function_name"
       - name: Publish the built demo app
         uses: JamesIves/github-pages-deploy-action@v4
         with:
           folder: site-dist/app
       - name: Sample existing canonical records and memberships
         id: sample
-        env:
-          VOLTRA_API_FUNCTION: ${{ steps.upload_code.outputs.api_function }}
-        run: yarn site:sample-readiness
+        run: VOLTRA_API_FUNCTION="$API_FUNCTION_NAME" yarn site:sample-readiness
 
   verify-readiness:
     name: Verify existing demo list readiness

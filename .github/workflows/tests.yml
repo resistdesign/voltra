@@ -70,7 +70,11 @@ jobs:
           yarn site:check-iac
 
       - name: Verify and package the shared demo Lambda bundle
-        run: yarn site:package-api
+        shell: bash
+        run: |
+          yarn site:verify-api
+          (cd site-dist/api && zip -qr "$RUNNER_TEMP/api.zip" .)
+          unzip -tq "$RUNNER_TEMP/api.zip"
 
       - name: Run export checks
         run: yarn test:exports
