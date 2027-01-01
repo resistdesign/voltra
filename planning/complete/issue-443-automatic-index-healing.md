@@ -2,7 +2,7 @@
 
 Issue: https://github.com/resistdesign/voltra/issues/443
 Planning baseline: Voltra main `e4928a6344f6e24ca11e63cdcb44500c0d2529c5`; investigation 2026-12-31.
-Status: The implementation and routing correction are complete. The repository owner directed closure of this plan in PR #445. Deployed verification awaits owner-authorized deployment.
+Status: Implementation and local verification are complete, including the Lambda deployment workflow correction. The plan is archived for PR review. Deployed verification awaits owner-authorized deployment.
 
 ## Goal
 
@@ -125,3 +125,8 @@ Live verification remains pending owner-authorized deployment.
 - [x] On Node 24.13.0, the offline suite passed in 168 seconds. The exported API handler accepted ordinary HTTP and both direct envelopes, preserved HTTP auth and CORS, rejected malformed and HTTP lookalike requests, and preserved routed status errors and measured support failures. All 1,141 VEST cases, live-runner type checks, the package build, export and consumer smoke checks, and the full compiled-bundle deployment preflight passed. The preflight checked the compiled API revision route without AWS and rejected an HTTP event at the worker guard. The synthesized IaC SHA-256 remained `7df3f6234ec00e9d092ceda5afe7e3657a078ed046ae204de1b16eb2b669ec3d`.
 - [x] GitHub CI passed on routing commit `f0a796ad513736c4638618326c8afab914fed337` in 3m13s on Node 24.24.0. All 1,141 VEST cases, the exported-handler routing and offline recovery rehearsal, type checks, package and demo builds, IaC validation, shared-bundle packaging, exports, and consumer checks passed. The manual DBX-scale job was skipped for this PR run. [Routing correction CI](https://github.com/resistdesign/voltra/actions/runs/53085293544)
 - [x] Closed and archived the plan in PR #445 at the repository owner's direction. Live deployment and confirmation remain pending authorization.
+
+## Lambda deployment workflow correction
+
+- [x] The existing `activate` step resolves both function names in one CloudFormation CLI query and validates them before uploading the preflight ZIP. Each bounded upload is followed by the bounded Lambda waiter, which requires a successful update, and one configuration query that verifies the SHA-256, handler, runtime, and active state. The step publishes `api_function` after both checks. Removed the activation-only TypeScript script, Yarn entry, and digest utility. The artifact path and shared AWS CLI helpers still serve packaging and confirmation. [Lambda waiter contract](https://docs.aws.amazon.com/cli/latest/reference/lambda/wait/function-updated.html)
+- [x] Parsed the workflow YAML and verified that only the existing activation step changed. Bash syntax, formatting, and diff checks passed. Ran the exact Bash step using AWS CLI 2.44.6 against a loopback mock. Both uploads used identical ZIP bytes and the API output appeared only after both functions verified. Missing, invalid, and duplicate stack outputs, upload and waiter failures, wrong digest, handler, runtime, or state, and a missing ZIP all failed without publishing the output. The full Node 24.13.0 deployment preflight passed in 40 seconds. Live activation remains pending an authorized deployment. The plan is archived for review in PR #445.

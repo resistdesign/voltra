@@ -77,7 +77,40 @@ jobs:
             HostedZoneId=${{ secrets.HOSTEDZONEID }}
       - name: Activate and verify the built API and Health worker
         id: activate
-        run: yarn site:activate-api
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          functions="$(timeout 60s aws cloudformation describe-stacks \
+            --stack-name "$AWS_STACK_NAME" \
+            --query "Stacks[0].[Outputs[?OutputKey=='APIFunctionName'].OutputValue | [0], Outputs[?OutputKey=='DemoHealthFunctionName'].OutputValue | [0]]" \
+            --output text)"
+          read -r api_function health_function <<< "$functions"
+          name_pattern='^[A-Za-z0-9_-]{1,64}$'
+          if [[ ! "$api_function" =~ $name_pattern || ! "$health_function" =~ $name_pattern ||
+            "$api_function" == None || "$health_function" == None || "$api_function" == "$health_function" ||
+            "$functions" != "$api_function"$'\t'"$health_function" ]]; then
+            echo "CloudFormation must provide valid, distinct APIFunctionName and DemoHealthFunctionName outputs." >&2
+            exit 1
+          fi
+
+          archive=site-dist/demo-api.zip
+          digest="$(openssl dgst -sha256 -binary "$archive" | openssl base64 -A)"
+          for function_name in "$api_function" "$health_function"; do
+            handler=index.handler
+            if [[ "$function_name" == "$health_function" ]]; then
+              handler=index.healthHandler
+            fi
+            timeout 60s aws lambda update-function-code --function-name "$function_name" --zip-file "fileb://$archive" >/dev/null
+            timeout 310s aws lambda wait function-updated --function-name "$function_name"
+            deployed="$(timeout 60s aws lambda get-function-configuration --function-name "$function_name" \
+              --query '[CodeSha256, Handler, Runtime, State]' --output text)"
+            if [[ "$deployed" != "$digest"$'\t'"$handler"$'\t'nodejs24.x$'\t'Active ]]; then
+              echo "Lambda code verification failed for $function_name. Expected the uploaded archive, $handler, nodejs24.x, and Active state." >&2
+              exit 1
+            fi
+          done
+          printf 'api_function=%s\n' "$api_function" >> "$GITHUB_OUTPUT"
       - name: Publish the built demo app
         uses: JamesIves/github-pages-deploy-action@v4
         with:
